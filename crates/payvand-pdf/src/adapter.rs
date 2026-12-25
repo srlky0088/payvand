@@ -202,8 +202,7 @@ impl PdfSignatureEngine for PdfSignerEngine {
             .map_err(|err| SigningError::Rejected(format!("signing engine: {err}")))?;
 
         // Fail closed: never publish output that does not re-verify.
-        let report = self
-            .verify_bytes(&signed_bytes)
+        let report = Self::verify_bytes(&signed_bytes)
             .map_err(|msg| SigningError::Rejected(format!("post-sign verification: {msg}")))?;
         if !report.all_valid() {
             return Err(SigningError::Rejected(
@@ -241,7 +240,7 @@ impl PdfSignatureEngine for PdfSignerEngine {
             PdfAdapterError::TooLarge(_) => VerifyError::LimitsExceeded,
             other => VerifyError::Rejected(other.to_string()),
         })?;
-        let report = self.verify_bytes(&bytes).map_err(VerifyError::Rejected)?;
+        let report = Self::verify_bytes(&bytes).map_err(VerifyError::Rejected)?;
         Ok(map_report(
             &report,
             hex_lower(&sha256_digest(&bytes)),
