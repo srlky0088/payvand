@@ -43,7 +43,7 @@ jobs:
       - name: Clippy workspace (diagnose)
         run: |
           if ! CARGO_TERM_COLOR=never cargo clippy --workspace --all-targets --locked -- -D warnings 2> /tmp/clippy.err; then
-            echo "::error::CLIPPY WORKSPACE FAILED: $(grep -A8 '^error' /tmp/clippy.err | head -c 1700 | tr '\n' ' ')"
+            echo "::error::CLIPPY WORKSPACE FAILED: $(grep -E '^error| --> ' /tmp/clippy.err | head -24 | tr '\n' ' ' | head -c 1700)"
             exit 1
           fi
       - name: Clippy with Phase 0 feature adapters (diagnose)
@@ -51,7 +51,7 @@ jobs:
           for spec in "payvand-crypto sha256" "payvand-identity rustcrypto" "payvand-pdf pdf-signer" "payvand-pdf-create printpdf" "payvand-cli signing" "payvand-app gui"; do
             set -- $spec
             if ! CARGO_TERM_COLOR=never cargo clippy -p "$1" --features "$2" --all-targets --locked -- -D warnings 2> /tmp/clippy.err; then
-              echo "::error::CLIPPY $1 FAILED: $(grep -A8 '^error' /tmp/clippy.err | head -c 1700 | tr '\n' ' ')"
+              echo "::error::CLIPPY $1 FAILED: $(grep -E '^error| --> ' /tmp/clippy.err | head -24 | tr '\n' ' ' | head -c 1700)"
               exit 1
             fi
           done
