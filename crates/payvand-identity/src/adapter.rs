@@ -127,7 +127,7 @@ impl DocumentSigner for Pkcs12Signer {
     }
 
     fn sign_digest_sha256(&self, digest: &[u8; 32]) -> Result<Vec<u8>, SignerError> {
-        use p256::ecdsa::signature::PrehashSigner as _;
+        use p256::ecdsa::signature::hazmat::PrehashSigner as _;
         self.signing_key
             .sign_digest(digest.as_slice())
             .map(|signature| signature.to_bytes().to_vec())
@@ -222,7 +222,7 @@ pub fn create_identity(
     params
         .distinguished_name
         .push(rcgen::DnType::CommonName, subject_name);
-    let key_pair = rcgen::KeyPair::generate(&rcgen::PKCS_ECDSA_P256_SHA256)
+    let key_pair = rcgen::KeyPair::generate_for(&rcgen::PKCS_ECDSA_P256_SHA256)
         .map_err(|_| IdentityAdapterError::GenerationFailed)?;
     let cert = params
         .self_signed(&key_pair)
