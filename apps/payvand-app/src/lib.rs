@@ -28,6 +28,10 @@ pub fn headless_report() -> String {
 
 /// Run the Slint GUI. Desktop/iOS entry point (called from the binary);
 /// Android calls it through `android_main`.
+///
+/// # Errors
+/// [`slint::PlatformError`] when the platform window cannot be created
+/// or the event loop fails.
 #[cfg(feature = "gui")]
 pub fn run_gui() -> Result<(), slint::PlatformError> {
     use slint::ComponentHandle as _;
@@ -38,7 +42,6 @@ pub fn run_gui() -> Result<(), slint::PlatformError> {
 
     {
         let ui_handle = ui.as_weak();
-        let titles = Rc::clone(&titles);
         ui.on_navigate(move |page| {
             if let Some(ui) = ui_handle.upgrade() {
                 ui.set_selected_page(page);
