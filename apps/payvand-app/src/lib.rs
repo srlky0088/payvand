@@ -67,7 +67,11 @@ pub fn run_gui() -> Result<(), slint::PlatformError> {
                     let mut all = titles.borrow_mut();
                     all.push(doc.title.clone());
                     let count = i32::try_from(all.len()).unwrap_or(i32::MAX);
-                    ui.set_document_titles(slint::ModelRc::new(slint::VecModel::from(all.clone())));
+                    let shared: Vec<slint::SharedString> = all
+                        .iter()
+                        .map(|s| slint::SharedString::from(s.as_str()))
+                        .collect();
+                    ui.set_document_titles(slint::ModelRc::new(slint::VecModel::from(shared)));
                     ui.set_document_count(count);
                     ui.set_verification_summary("سند ذخیره شد (حافظه موقت فاز صفر)".into());
                 }
