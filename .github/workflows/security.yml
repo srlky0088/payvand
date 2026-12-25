@@ -23,6 +23,8 @@ jobs:
       - uses: taiki-e/install-action@22bcfa50df7492e061fabef284e558f934ac863e
         with:
           tool: cargo-audit
+      # Audit the full Phase 0 dependency graph, not the stale lockfile.
+      - run: cargo generate-lockfile
       - run: cargo audit
 
   deny:

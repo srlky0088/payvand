@@ -40,10 +40,28 @@ pub trait DocumentSigner {
     fn fingerprint_sha256(&self) -> [u8; 32];
 
     /// Sign a pre-computed SHA-256 digest with the private key.
+    /// Implementations must sign it as a pre-hash (no re-hashing), as
+    /// required for CMS/PAdES signed attributes.
     ///
     /// # Errors
     /// [`SignerError`] when the key is locked or signing fails.
     fn sign_digest_sha256(&self, digest: &[u8; 32]) -> Result<Vec<u8>, SignerError>;
+
+    /// PKCS#12 keystore bytes, for `PAdES` engines that consume a
+    /// keystore directly (the Phase 0 `pdf_signer` adapter).
+    ///
+    /// The bytes and the password must never be logged, persisted, or
+    /// copied unnecessarily. Default `None`: signers that cannot expose
+    /// a keystore simply cannot drive keystore-based engines.
+    fn keystore_p12(&self) -> Option<&[u8]> {
+        None
+    }
+
+    /// Keystore password as text, paired with [`Self::keystore_p12`].
+    /// Same secrecy rules: never log or persist the returned value.
+    fn keystore_password(&self) -> Option<&str> {
+        None
+    }
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]

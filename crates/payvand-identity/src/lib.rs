@@ -1,11 +1,14 @@
 //! Identity policy for file-based PKCS#12 identities (SPEC section 3,
 //! SECURITY section 2).
 //!
-//! Actual PKCS#12/X.509 parsing and generation live in a maintained
-//! standard-library adapter added in Phase 0 CI. This crate owns the
-//! project policy around that adapter: weak-encryption consent, trust
-//! transitions, and fingerprint verification. No key bytes are handled
-//! here beyond the zeroizing [`payvand_crypto::SecretPassword`] wrapper.
+//! Actual PKCS#12/X.509 parsing and generation live in the Phase 0
+//! adapter ([`adapter`], behind the `rustcrypto` feature) over the
+//! maintained `RustCrypto` ecosystem. This crate also owns the project
+//! policy around that adapter: weak-encryption consent, trust
+//! transitions, and fingerprint verification.
+
+#[cfg(feature = "rustcrypto")]
+pub mod adapter;
 
 use payvand_crypto::{SecretPassword, fingerprint_matches};
 use payvand_domain::{IdentitySummary, TrustLevel};

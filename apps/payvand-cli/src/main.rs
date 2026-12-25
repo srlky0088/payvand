@@ -23,12 +23,20 @@ Usage:
   payvand-cli manifest --document-id <id> --title <title> --pdf-sha256 <64-hex>
       [--signer-fingerprint <64-hex> ...] [--has-timestamp]
   payvand-cli fingerprint --hex <64-hex>
-  payvand-cli verify --pdf <path>    (Phase 0: فعلاً در دسترس نیست)
-  payvand-cli sign --pdf <path> --out <path>   (Phase 0: فعلاً در دسترس نیست)
+  payvand-cli identity create --id <id> --name <text> --out <p12-path>
+      [--password-env <VAR>]            (default VAR: PAYVAND_P12_PASSWORD)
+  payvand-cli identity import --id <id> --p12 <path>
+      [--password-env <VAR>] [--consent-legacy]
+  payvand-cli sign --pdf <path> --out <path> --p12 <path> --confirm
+      [--identity <id>] [--password-env <VAR>] [--reason <text>]
+  payvand-cli verify --pdf <path>
 
 Notes:
-  --pdf-sha256 / --hex values are hashes computed OUTSIDE this tool during
-  Phase 0, e.g.:  openssl dgst -sha256 file.pdf
+  Passwords are read ONLY from an environment variable (never from
+  argv, which is visible in process listings). sign refuses without
+  the explicit --confirm flag.
+  sign/verify/identity need a build with the `signing` feature; other
+  builds fail closed.
 ";
 
 fn flag_value(args: &[String], name: &str) -> Option<String> {
@@ -191,6 +199,194 @@ fn fingerprint(args: &[String]) -> Result<String, String> {
     Ok(payvand_crypto::format_fingerprint_sha256(&digest))
 }
 
+#[cfg(feature = "signing")]
+fn password_from_env(args: &[String]) -> Result<payvand_crypto::SecretPassword, String> {
+    let var_name =
+        flag_value(args, "--password-env").unwrap_or_else(|| "PAYVAND_P12_PASSWORD".to_owned());
+    let value = std::env::var(&var_name)
+        .map_err(|_| format!("environment variable {var_name} is not set"))?;
+    if value.is_empty() {
+        return Err(format!("environment variable {var_name} is empty"));
+    }
+    Ok(payvand_crypto::SecretPassword::from_text(&value))
+}
+
+#[cfg(feature = "signing")]
+fn write_private_file(path: &PathBuf, bytes: &[u8]) -> Result<(), String> {
+    std::fs::write(path, bytes)
+        .map_err(|_| format!("cannot write key file: {}", path.display()))?;
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::PermissionsExt as _;
+        let _ = std::fs::set_permissions(path, std::fs::Permissions::from_mode(0o600));
+    }
+    Ok(())
+}
+
+#[cfg(feature = "signing")]
+fn identity_create(args: &[String]) -> Result<String, String> {
+    use payvand_application::DocumentSigner as _;
+    let id = require(args, "--id")?;
+    let name = require(args, "--name")?;
+    let out = PathBuf::from(require(args, "--out")?);
+    let password = password_from_env(args)?;
+    let created =
+        payvand_identity::adapter::create_identity(&id, &name, &password, SystemClock.now_unix())
+            .map_err(|err| err.to_string())?;
+    let der = created
+        .signer
+        .keystore_p12()
+        .ok_or("internal error: keystore bytes unavailable")?;
+    write_private_file(&out, der)?;
+    let digest = created.signer.fingerprint_sha256();
+    Ok(format!(
+        "هویت ساخته شد: {}\nاثر انگشت: {}\nاعتماد: {}\nفایل کلید خصوصی: {} (با کسی به اشتراک نگذارید)",
+        created.summary.subject_name,
+        payvand_crypto::format_fingerprint_sha256(&digest),
+        payvand_localization::trust_label(created.summary.trust),
+        out.display()
+    ))
+}
+
+#[cfg(feature = "signing")]
+fn identity_import(args: &[String]) -> Result<String, String> {
+    let id = require(args, "--id")?;
+    let p12_path = PathBuf::from(require(args, "--p12")?);
+    let password = password_from_env(args)?;
+    let der = std::fs::read(&p12_path)
+        .map_err(|_| format!("cannot read PKCS#12 file: {}", p12_path.display()))?;
+    let class = payvand_identity::adapter::classify_p12(&der);
+    let consented = has_flag(args, "--consent-legacy");
+    match payvand_identity::import_decision(class, !password.is_empty(), consented) {
+        payvand_identity::ImportDecision::Allow
+        | payvand_identity::ImportDecision::RequireExplicitConsent => {}
+        payvand_identity::ImportDecision::Deny => {
+            return Err(format!(
+                "import refused by policy (encryption class: {class:?}); legacy/unknown archives need --consent-legacy"
+            ));
+        }
+    }
+    let imported =
+        payvand_identity::adapter::import_pkcs12(&id, &der, &password, SystemClock.now_unix())
+            .map_err(|err| err.to_string())?;
+    Ok(format!(
+        "هویت وارد شد: {}\nاثر انگشت: {}\nاعتماد: {}\nکلاس رمزنگاری: {class:?}",
+        imported.summary.subject_name,
+        payvand_crypto::format_fingerprint_sha256(imported.signer.fingerprint()),
+        payvand_localization::trust_label(imported.summary.trust)
+    ))
+}
+
+#[cfg(feature = "signing")]
+fn cmd_sign(args: &[String]) -> Result<String, String> {
+    use payvand_application::PdfSignatureEngine as _;
+    if !has_flag(args, "--confirm") {
+        return Err(
+            "refusing to sign without --confirm (explicit user confirmation required)".to_owned(),
+        );
+    }
+    let pdf_path = PathBuf::from(require(args, "--pdf")?);
+    let out_path = PathBuf::from(require(args, "--out")?);
+    let p12_path = PathBuf::from(require(args, "--p12")?);
+    let identity_id = flag_value(args, "--identity").unwrap_or_else(|| "cli-signer".into());
+    let password = password_from_env(args)?;
+    let der = std::fs::read(&p12_path)
+        .map_err(|_| format!("cannot read PKCS#12 file: {}", p12_path.display()))?;
+    let imported = payvand_identity::adapter::import_pkcs12(
+        &identity_id,
+        &der,
+        &password,
+        SystemClock.now_unix(),
+    )
+    .map_err(|err| err.to_string())?;
+    let pdf_bytes = std::fs::read(&pdf_path)
+        .map_err(|_| format!("cannot read PDF file: {}", pdf_path.display()))?;
+    let expected = payvand_crypto::hex_lower(&payvand_crypto::sha256_digest(&pdf_bytes));
+    let engine = payvand_pdf::adapter::PdfSignerEngine::default();
+    let signed = engine
+        .sign_pdf(
+            &payvand_application::SignPdfRequest {
+                input_path: pdf_path,
+                output_path: out_path.clone(),
+                expected_pdf_sha256_hex: expected,
+                signer_identity_id: identity_id,
+                visible_appearance_text: flag_value(args, "--reason"),
+            },
+            &imported.signer,
+        )
+        .map_err(|err| err.to_string())?;
+    Ok(format!(
+        "امضا شد: {}\nSHA-256 خروجی: {}\nاثر انگشت امضاکننده: {}\nنتیجه کلی: {}",
+        out_path.display(),
+        signed.output_sha256_hex,
+        signed.signer_fingerprint_sha256_hex,
+        payvand_localization::overall_label(signed.report_after_signing.overall_status())
+    ))
+}
+
+#[cfg(feature = "signing")]
+fn cmd_verify(args: &[String]) -> Result<String, String> {
+    use payvand_application::PdfSignatureEngine as _;
+    use std::fmt::Write as _;
+    let pdf_path = PathBuf::from(require(args, "--pdf")?);
+    let engine = payvand_pdf::adapter::PdfSignerEngine::default();
+    let report = engine
+        .verify_pdf(&pdf_path)
+        .map_err(|err| err.to_string())?;
+    let mut out = format!(
+        "SHA-256 سند: {}\nنتیجه کلی: {}",
+        report.document_sha256_hex,
+        payvand_localization::overall_label(report.overall_status())
+    );
+    for signer in &report.signers {
+        let _ = writeln!(
+            out,
+            "امضاکننده {}: {}\n  یکپارچگی: {} | CMS: {} | زنجیره: {}\n  ابطال: {} | زمان‌مهر: {} | ویرایش‌ها: {}",
+            signer.signer_index,
+            signer.subject_name,
+            payvand_localization::integrity_label(signer.integrity),
+            payvand_localization::cms_label(signer.cms),
+            payvand_localization::chain_label(signer.chain),
+            payvand_localization::revocation_label(signer.revocation),
+            payvand_localization::timestamp_label(signer.timestamp),
+            payvand_localization::revision_label(signer.revisions),
+        );
+    }
+    Ok(out)
+}
+
+#[cfg(not(feature = "signing"))]
+fn identity_create(_args: &[String]) -> Result<String, String> {
+    Err(
+        "this build was compiled without the `signing` feature (see `docs/PHASE0_REPORT.md`)"
+            .into(),
+    )
+}
+
+#[cfg(not(feature = "signing"))]
+fn identity_import(_args: &[String]) -> Result<String, String> {
+    Err(
+        "this build was compiled without the `signing` feature (see `docs/PHASE0_REPORT.md`)"
+            .into(),
+    )
+}
+
+#[cfg(not(feature = "signing"))]
+fn cmd_sign(_args: &[String]) -> Result<String, String> {
+    Err(
+        "this build was compiled without the `signing` feature (see `docs/PHASE0_REPORT.md`)"
+            .into(),
+    )
+}
+
+#[cfg(not(feature = "signing"))]
+fn cmd_verify(_args: &[String]) -> Result<String, String> {
+    Err(
+        "this build was compiled without the `signing` feature (see `docs/PHASE0_REPORT.md`)"
+            .into(),
+    )
+}
+
 fn run(args: &[String]) -> Result<String, String> {
     match args.first().map(String::as_str) {
         None | Some("--help" | "-h" | "help") => Ok(USAGE.trim_end().to_owned()),
@@ -206,10 +402,13 @@ fn run(args: &[String]) -> Result<String, String> {
         },
         Some("manifest") => manifest(&args[1..]),
         Some("fingerprint") => fingerprint(&args[1..]),
-        Some("verify" | "sign") => Err(
-            "Phase 0: PDF engine adapter not yet gated in this build (see `docs/PHASE0_REPORT.md`)"
-                .to_owned(),
-        ),
+        Some("verify") => cmd_verify(&args[1..]),
+        Some("sign") => cmd_sign(&args[1..]),
+        Some("identity") => match args.get(1).map(String::as_str) {
+            Some("create") => identity_create(&args[2..]),
+            Some("import") => identity_import(&args[2..]),
+            _ => Err("usage: payvand-cli identity <create|import> ...".into()),
+        },
         Some(other) => Err(format!("unknown command: {other}\n\n{USAGE}")),
     }
 }

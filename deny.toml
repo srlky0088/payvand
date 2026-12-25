@@ -8,12 +8,21 @@
 # included so workspace crates pass; revisit before first distribution.
 allow = [
     "GPL-3.0-or-later",
+    # Slint is tri-licensed (GPL-3.0-only / royalty-free / software);
+    # we take the GPL-3.0-only option. Owner confirmation is tracked in
+    # docs/LICENSING.md — the combined work is then GPL-3.0 only.
+    "GPL-3.0-only",
+    "LicenseRef-Slint-Royalty-free-2.0",
+    "LicenseRef-Slint-Software-3.0",
     "MIT",
     "Apache-2.0",
     "BSD-2-Clause",
     "BSD-3-Clause",
     "ISC",
+    # `ring` (via rcgen) is ISC/MIT/OpenSSL.
+    "OpenSSL",
     "Unicode-DFS-2016",
+    "Unicode-3.0",
     "MPL-2.0",
     "Zlib",
 ]
@@ -30,3 +39,6 @@ multiple-versions = "warn"
 unknown-registry = "deny"
 unknown-git = "deny"
 allow-registry = ["https://github.com/rust-lang/crates.io-index"]
+# Temporary (see root Cargo.toml `[patch.crates-io]`): RustCrypto
+# pre-releases not yet on crates.io, pulled from the upstream repo.
+allow-git = ["https://github.com/RustCrypto/formats"]

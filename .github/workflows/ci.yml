@@ -17,7 +17,7 @@ env:
 
 jobs:
   core:
-    name: fmt / clippy / test (Linux)
+    name: fmt / clippy / test + Phase 0 adapters (Linux)
     runs-on: ubuntu-24.04
     steps:
       # actions/checkout v7.0.1
@@ -26,14 +26,78 @@ jobs:
       - uses: actions-rust-lang/setup-rust-toolchain@3f76200202540b8520e0c156f4476e06c333d410
         with:
           components: rustfmt, clippy
+      - name: System libraries for GUI build + independent PDF checkers
+        run: |
+          sudo apt-get update -qq
+          sudo apt-get install -y -qq poppler-utils xvfb libxkbcommon-dev libwayland-dev libx11-dev libgl1-mesa-dev pkg-config
+      # The committed Cargo.lock predates the Phase 0 dependency graph;
+      # regenerate it deterministically from the manifests each run
+      # until a refreshed lockfile is committed from a networked host.
+      - name: Regenerate lockfile from manifests
+        run: cargo generate-lockfile
       - run: cargo fmt --all -- --check
       - run: cargo clippy --workspace --all-targets --locked -- -D warnings
-      - run: cargo test --workspace --locked
-      - name: Release build + size report
+      - name: Clippy with Phase 0 feature adapters
         run: |
-          cargo build --release --locked
-          ls -la target/release/payvand-app target/release/payvand-cli
+          cargo clippy -p payvand-crypto --features sha256 --all-targets --locked -- -D warnings
+          cargo clippy -p payvand-identity --features rustcrypto --all-targets --locked -- -D warnings
+          cargo clippy -p payvand-pdf --features pdf-signer --all-targets --locked -- -D warnings
+          cargo clippy -p payvand-pdf-create --features printpdf --all-targets --locked -- -D warnings
+          cargo clippy -p payvand-cli --features signing --all-targets --locked -- -D warnings
+          cargo clippy -p payvand-app --features gui --all-targets --locked -- -D warnings
+      - run: cargo test --workspace --locked
+      - name: Phase 0 adapter tests (real PKCS#12, PAdES, printpdf, CLI signing)
+        env:
+          PAYVAND_PHASE0_ARTIFACTS: ${{ github.workspace }}/phase0-artifacts
+        run: |
+          cargo test -p payvand-crypto --features sha256 --locked
+          cargo test -p payvand-identity --features rustcrypto --locked
+          cargo test -p payvand-pdf --features pdf-signer --locked
+          cargo test -p payvand-pdf-create --features printpdf --locked
+          cargo test -p payvand-cli --features signing --locked
+          cargo test -p payvand-app --features gui --locked
+          ls -la phase0-artifacts
+      - name: Independent cross-checks (Poppler pdfsig + pdftotext)
+        run: |
+          set -e
+          A=phase0-artifacts
+          for f in signed1.pdf signed2.pdf; do
+            echo "== pdfsig $f =="
+            pdfsig "$A/$f" | tee "/tmp/$f.txt" || true
+            grep -q "Signature is Valid" "/tmp/$f.txt"
+            grep -q "Total document signed" "/tmp/$f.txt"
+          done
+          test "$(grep -c 'Signature is Valid' /tmp/signed2.pdf.txt)" = "2"
+          echo "== pdftotext persian.pdf =="
+          pdftotext "$A/persian.pdf" - | tee /tmp/persian.txt
+          grep -q "قرارداد" /tmp/persian.txt
+          echo "Independent Poppler checks PASSED"
+      - name: Release build (GUI + signing CLI) with size/startup measurement
+        run: |
+          set -e
+          cargo build --release --locked -p payvand-cli --features signing
+          cargo build --release --locked -p payvand-app --features gui
+          echo "--- binary sizes (bytes) ---"
+          stat -c '%n %s' target/release/payvand-app target/release/payvand-cli
           sha256sum target/release/payvand-app target/release/payvand-cli
+          echo "--- GUI startup smoke under Xvfb ---"
+          Xvfb :99 -screen 0 1280x900x24 > /tmp/xvfb.log 2>&1 &
+          XVFB_PID=$!
+          sleep 2
+          DISPLAY=:99 ./target/release/payvand-app > /tmp/gui.log 2>&1 &
+          APP_PID=$!
+          sleep 8
+          if kill -0 "$APP_PID" 2>/dev/null; then
+            echo "GUI process alive after 8s (pid $APP_PID)"
+            grep VmRSS "/proc/$APP_PID/status" || true
+            kill "$APP_PID" || true
+          else
+            echo "GUI exited early; log follows:"
+            cat /tmp/gui.log || true
+            kill "$XVFB_PID" || true
+            exit 1
+          fi
+          kill "$XVFB_PID" || true
       # actions/upload-artifact v7.0.2
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
         with:
@@ -42,51 +106,136 @@ jobs:
             target/release/payvand-app
             target/release/payvand-cli
           if-no-files-found: error
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
+        with:
+          name: payvand-phase0-evidence-${{ github.sha }}
+          path: phase0-artifacts/
+          if-no-files-found: error
 
-  # Phase 0 target gates (BUILD_AND_RELEASE.md §1): each family must build
-  # before it may be called supported. Jobs stay in this workflow so a
-  # missing target fails CI visibly instead of being silently skipped.
+  # Phase 0 target gates (BUILD_AND_RELEASE.md §1): core crates must
+  # check for every family; the Slint GUI must additionally check for
+  # Linux/Windows/Android here, and for Apple targets on macOS below.
   phase0-gates:
     name: Phase 0 target builds
     runs-on: ubuntu-24.04
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
       - uses: actions-rust-lang/setup-rust-toolchain@3f76200202540b8520e0c156f4476e06c333d410
-      - name: Install remaining targets (check-only until GUI/native deps land)
+      - name: Install remaining targets
         run: |
           rustup target add x86_64-unknown-linux-gnu
           rustup target add x86_64-pc-windows-msvc
           rustup target add aarch64-apple-darwin
           rustup target add aarch64-linux-android
           rustup target add aarch64-apple-ios
+      - run: cargo generate-lockfile
       - name: cargo check for all Phase 0 targets (core crates)
         run: |
           for target in x86_64-unknown-linux-gnu x86_64-pc-windows-msvc aarch64-apple-darwin aarch64-linux-android aarch64-apple-ios; do
-            echo "== $target =="
+            echo "== $target core =="
             cargo check --locked --target "$target" \
               -p payvand-domain -p payvand-application -p payvand-crypto \
               -p payvand-evidence -p payvand-identity -p payvand-localization \
               -p payvand-pdf-create -p payvand-platform -p payvand-storage
           done
+      - name: Slint GUI checks (Linux, Windows, Android targets)
+        run: |
+          for target in x86_64-unknown-linux-gnu x86_64-pc-windows-msvc aarch64-linux-android; do
+            echo "== $target gui =="
+            cargo check --locked --target "$target" -p payvand-app --features gui
+          done
+
+  apple-gui:
+    name: Apple GUI checks (macOS host)
+    runs-on: macos-14
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+      - uses: actions-rust-lang/setup-rust-toolchain@3f76200202540b8520e0c156f4476e06c333d410
+      - name: Install Apple targets
+        run: |
+          rustup target add aarch64-apple-darwin aarch64-apple-ios
+      - run: cargo generate-lockfile
+      - name: Slint GUI checks (macOS + iOS targets)
+        run: |
+          cargo check --locked --target aarch64-apple-darwin -p payvand-app --features gui
+          cargo check --locked --target aarch64-apple-ios -p payvand-app --features gui
+
+  windows-gui:
+    name: Windows GUI check (native)
+    runs-on: windows-2022
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+      - uses: actions-rust-lang/setup-rust-toolchain@3f76200202540b8520e0c156f4476e06c333d410
+      - run: cargo generate-lockfile
+      - run: cargo check --locked -p payvand-app --features gui
 
   arch-smoke:
-    name: Arch package smoke build
+    name: Arch makepkg clean-install smoke
     runs-on: ubuntu-24.04
     container:
       image: archlinux:base-devel
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
-      - name: Install Rust in Arch container
-        run: pacman -Syu --noconfirm --needed rust cargo
-      - name: Build core release binaries
-        run: |
-          cargo build --release --locked
-          ls -la target/release/payvand-app target/release/payvand-cli
-      - name: PKGBUILD syntax check
+      - name: Install build/runtime dependencies
+        run: pacman -Syu --noconfirm --needed rust cargo sudo python poppler xorg-server-xvfb
+      - name: PKGBUILD syntax + files present
         run: |
           bash -n packaging/arch/PKGBUILD
           grep -q "pkgname=payvand" packaging/arch/PKGBUILD
           test -f packaging/arch/payvand.desktop
           test -f packaging/arch/payvand.svg
-      # Full `makepkg` from the tagged source tarball is a release job
-      # (see release.yml); here we keep the smoke build fast and honest.
+      - name: Build package with makepkg (from local source tarball)
+        run: |
+          set -e
+          VERSION=$(grep -m1 '^pkgver=' packaging/arch/PKGBUILD | cut -d= -f2)
+          mkdir -p /tmp/build
+          git archive --format=tar.gz --prefix="payvand-${VERSION}/" HEAD > "/tmp/build/payvand-${VERSION}.tar.gz"
+          cp packaging/arch/PKGBUILD /tmp/build/
+          sed -i "s|^source=.*|source=(\"payvand-${VERSION}.tar.gz\")|" /tmp/build/PKGBUILD
+          useradd -m builder
+          echo 'builder ALL=(ALL) NOPASSWD: ALL' > /etc/sudoers.d/builder
+          chown -R builder:builder /tmp/build
+          su builder -c "cd /tmp/build && makepkg -s --noconfirm --needed"
+          ls -la /tmp/build/*.pkg.tar.zst
+          pacman -U --noconfirm /tmp/build/payvand-*.pkg.tar.zst
+      - name: Installed-package smoke (CLI sign/verify + pdfsig + GUI under Xvfb)
+        run: |
+          set -e
+          payvand-cli version
+          export PAYVAND_P12_PASSWORD="arch-smoke-passphrase"
+          mkdir -p /tmp/smoke && cd /tmp/smoke
+          python3 - <<'PYEOF'
+          objects = [
+              b"<< /Type /Catalog /Pages 2 0 R >>",
+              b"<< /Type /Pages /Kids [3 0 R] /Count 1 >>",
+              b"<< /Type /Page /Parent 2 0 R /MediaBox [0 0 595 842] /Contents 4 0 R /Resources << /Font << /F1 5 0 R >> >> >>",
+              b"<< /Length 41 >>\nstream\nBT /F1 24 Tf 72 720 Td (Arch smoke) Tj ET\nendstream",
+              b"<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica >>",
+          ]
+          out = bytearray(b"%PDF-1.4\n")
+          offsets = []
+          for i, body in enumerate(objects, 1):
+              offsets.append(len(out))
+              out += b"%d 0 obj\n" % i + body + b"\nendobj\n"
+          xref = len(out)
+          out += b"xref\n0 6\n0000000000 65535 f \n"
+          for off in offsets:
+              out += b"%010d 00000 n \n" % off
+          out += b"trailer\n<< /Size 6 /Root 1 0 R >>\nstartxref\n%d\n%%%%EOF\n" % xref
+          open("doc.pdf", "wb").write(bytes(out))
+          PYEOF
+          payvand-cli identity create --id arch-1 --name "Arch Smoke" --out signer.p12
+          payvand-cli sign --pdf doc.pdf --out doc-signed.pdf --p12 signer.p12 --identity arch-1 --confirm
+          payvand-cli verify --pdf doc-signed.pdf
+          pdfsig doc-signed.pdf | tee pdfsig.txt
+          grep -q "Signature is Valid" pdfsig.txt
+          Xvfb :99 -screen 0 1280x900x24 > xvfb.log 2>&1 &
+          sleep 2
+          DISPLAY=:99 payvand > gui.log 2>&1 &
+          APP_PID=$!
+          sleep 8
+          kill -0 "$APP_PID"
+          echo "GUI (payvand) alive under Xvfb"
+          grep VmRSS "/proc/$APP_PID/status" || true
+          kill "$APP_PID" || true
+          echo "Arch clean-install smoke PASSED"

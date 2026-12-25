@@ -4,11 +4,36 @@ edition.workspace = true
 license.workspace = true
 version.workspace = true
 authors.workspace = true
-description = "Payvand identity policy: PKCS#12 import rules and trust transitions"
+description = "Payvand identity policy and Phase 0 PKCS#12 adapter (RustCrypto stack)"
+
+[features]
+default = []
+# Phase 0 adapter: real PKCS#12 create/import via maintained RustCrypto
+# ecosystem crates (`pkcs12_builder`, `rcgen`, `p256`, `x509-cert`).
+rustcrypto = [
+    "dep:pkcs12_builder",
+    "dep:rcgen",
+    "dep:x509-cert",
+    "dep:der",
+    "dep:p256",
+    "dep:rand",
+    "payvand-crypto/sha256",
+]
+# Marker feature documenting that legacy PBE *parsing* is compiled in
+# (via `pkcs12_builder/legacy`); creation always uses PBES2 defaults.
+legacy-pbe = ["rustcrypto"]
 
 [dependencies]
+payvand-application = { path = "../payvand-application" }
 payvand-crypto = { path = "../payvand-crypto" }
 payvand-domain = { path = "../payvand-domain" }
+pkcs12_builder = { version = "0.1", features = ["legacy"], optional = true }
+rcgen = { version = "0.14", optional = true }
+# Versions must match `pkcs12_builder`'s graph (x509-cert 0.3 / der 0.8).
+x509-cert = { version = "0.3", optional = true }
+der = { version = "0.8", optional = true }
+p256 = { version = "0.13", features = ["pkcs8"], optional = true }
+rand = { version = "0.10", optional = true }
 
 [lints]
 workspace = true

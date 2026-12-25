@@ -25,6 +25,16 @@ authors = ["Payvand contributors"]
 all = "warn"
 pedantic = { level = "warn", priority = -1 }
 
+# `pkcs12_builder` 0.1.x depends on not-yet-published RustCrypto
+# pre-releases (`cms` 0.3.0-pre / `pkcs12` 0.2.0-pre); upstream patches
+# them from the `formats` git repository. Downstream patches do not
+# propagate, so the workspace must repeat them (see deny.toml
+# `[sources] allowed git` and docs/PHASE0_REPORT.md). Remove once
+# RustCrypto publishes stable releases.
+[patch.crates-io]
+cms = { git = "https://github.com/RustCrypto/formats.git" }
+pkcs12 = { git = "https://github.com/RustCrypto/formats.git" }
+
 # Candidate release profile from docs/BUILD_AND_RELEASE.md.
 # Benchmark opt-level="z" and fat LTO separately before changing.
 [profile.release]

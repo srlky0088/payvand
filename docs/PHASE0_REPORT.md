@@ -23,17 +23,28 @@ that PAdES signing or the Slint GUI works on any target yet.
   recommended route on a workstation inside Iran; it is **not** committed
   as machine config in this repo.
 
-Consequence: the workspace core is deliberately **standard-library only**
-so it builds and tests offline. External adapters (Slint, `pdf_signer`,
-`printpdf`, `sha2`/PKCS#12 stack, `rusqlite`) are gated behind the CI
-jobs in `.github/workflows/ci.yml` and must not be reported as proven
-until those jobs pass with locked dependencies.
+Consequence: the workspace core remains **standard-library only** by
+default so it builds and tests offline (46 tests). Real adapters sit
+behind opt-in features — `sha256` (RustCrypto `sha2`), `rustcrypto`
+(`pkcs12_builder`/`rcgen`/`p256`/`x509-cert`), `pdf-signer`
+(`pdf_signer` 0.3), `printpdf` (`printpdf` 0.14 + `text_layout`),
+`gui` (Slint 1.19) — and are proven only by CI
+(`.github/workflows/ci.yml`), because cargo resolution needs the
+registry index even for disabled features. Two ecosystem facts found
+while wiring: (1) `pkcs12_builder` 0.1.1 depends on RustCrypto
+pre-releases (`cms` 0.3.0-pre, `pkcs12` 0.2.0-pre) that upstream patches
+from git — downstream patches do not propagate, so the workspace root
+repeats the `[patch.crates-io]` entries (allowed explicitly in
+`deny.toml` `[sources]`; remove when stable releases exist);
+(2) the committed `Cargo.lock` predates this graph, so CI runs
+`cargo generate-lockfile` before `--locked` builds until a refreshed
+lockfile is committed from a networked host.
 
 ## 2. Proven locally (this sandbox)
 
 | Gate | Evidence |
 |---|---|
-| Rust workspace builds (Edition 2024) | `cargo test --workspace --offline` — **45 tests passed, 0 failed** (domain 9, application 4, crypto 4, localization 4, identity 5, pdf 2, pdf-create 4, platform 2, storage 6, evidence 3, CLI unit 3, CLI e2e 1 — exact per-crate counts in test output) |
+| Rust workspace builds (Edition 2024) | `cargo test --workspace --offline` — **46 tests passed, 0 failed** (headless/default features; feature-gated adapter code is exercised in CI, see §3) |
 | Formatting applied | `rustfmt --edition 2024` over all sources (`cargo fmt` subcommand itself is unavailable in the npm-assembled toolchain; CI runs `cargo fmt --all -- --check`) |
 | Release binaries built | `cargo build --release --offline` finished; stripped due to release profile (`strip = "symbols"`) |
 | `payvand-cli` size | 398,280 bytes = **0.38 MiB** |
@@ -87,28 +98,24 @@ All six checks green on the PR (runs 51838751226 / 51838751292):
 
 ## 4. Next steps (in order)
 
-1. On a machine with crates.io (or the rasanegaar mirror) access, add
-   locked dependencies behind the existing ports: `slint` (Winit
-   backend, renderer minimal per target), RustCrypto `sha2`/`p256`/
-   `x509-cert`/`pkcs12` (verify exact crates/licenses), `pdf_signer`,
-   `printpdf` (`text_layout`), `hayro` (preview only, optional),
-   `rusqlite` (bundled off, minimal features). Regenerate `Cargo.lock`,
-   run `cargo audit` + `cargo deny check`, update `THIRD-PARTY-NOTICES.md`.
-2. Make CI green: fmt, clippy `-D warnings`, tests, five-target
-   `cargo check`, then real per-target GUI builds; record **measured**
-   sizes/RSS/startup per target in this report.
-3. Phase 0 crypto/PDF PoC in CI: create ECDSA P-256 identity → export
-   modern-encryption P12 → sign sample PDF → append second signature
-   incrementally → re-validate all → verify independently with EU DSS;
-   publish fixtures and results.
-4. Replace `UnavailablePdfEngine`/stub picker/`UnavailableHasher` with
-   the gated adapters; keep fail-closed behavior on any unsupported PDF.
-5. Font: bundle Vazirmatn only after license verification + subsetting;
-   test shaping with printpdf fixtures (ZWNJ, ی/ک Arabic forms, Latin).
-6. Arch: run `makepkg` in Arch CI from the tagged tarball, `namcap`
-   checks, clean-install smoke test; only then emit `.pkg.tar.zst`.
-7. Confirm the project `LICENSE` with the owner (provisional
-   GPL-3.0-or-later per ADR-0009) before any binary distribution.
+1. Make CI green on this change (fmt, clippy `-D warnings` incl.
+   feature builds, adapter tests, five-target checks, GUI checks,
+   Arch makepkg smoke); fix API mismatches the first CI compile finds.
+2. Download the CI-generated `Cargo.lock` (phase0 evidence artifact /
+   a networked workstation) and commit it; drop the
+   `cargo generate-lockfile` CI steps afterwards.
+3. Add the EU DSS validation job (Java 17 container, Maven Central
+   `eu.europa.ec.joinup.sd-dss` 6.5.1) over the CI-produced signed
+   PDFs with the signer certificates as trust anchors; assert
+   `TOTAL_PASSED` per signature.
+4. Record **measured** per-target GUI binary sizes, RSS and startup
+   times from CI logs into §2.
+5. Confirm the project `LICENSE` with the owner (provisional
+   GPL-3.0-or-later per ADR-0009; Slint taken as GPL-3.0-only) before
+   any binary distribution; add `THIRD-PARTY-NOTICES.md`.
+6. Phase 1: GUI engine hookup (file picker, sign/verify flows with
+   explicit confirmation), platform adapters, `rusqlite` storage
+   behind the `DocumentStore` port.
 
 ## 5. Salvage note
 

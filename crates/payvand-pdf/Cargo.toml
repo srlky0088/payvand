@@ -4,11 +4,24 @@ edition.workspace = true
 license.workspace = true
 version.workspace = true
 authors.workspace = true
-description = "PDF safety limits and the Phase 0 signing-engine adapter boundary"
+description = "PDF safety limits and the Phase 0 PAdES engine adapter (pdf_signer)"
+
+[features]
+default = []
+# Phase 0 adapter: real PAdES sign/verify via the maintained pure-Rust
+# `pdf_signer` crate (GPL-3.0-or-later, like this project).
+pdf-signer = ["dep:pdf_signer", "payvand-crypto/sha256"]
 
 [dependencies]
 payvand-application = { path = "../payvand-application" }
+payvand-crypto = { path = "../payvand-crypto" }
 payvand-domain = { path = "../payvand-domain" }
+pdf_signer = { version = "0.3", optional = true }
+
+[dev-dependencies]
+payvand-crypto = { path = "../payvand-crypto", features = ["sha256"] }
+payvand-domain = { path = "../payvand-domain" }
+payvand-identity = { path = "../payvand-identity", features = ["rustcrypto"] }
 
 [lints]
 workspace = true

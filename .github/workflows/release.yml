@@ -25,10 +25,14 @@ jobs:
       - uses: actions-rust-lang/setup-rust-toolchain@3f76200202540b8520e0c156f4476e06c333d410
         with:
           components: rustfmt, clippy
+      - run: cargo generate-lockfile
       - run: cargo fmt --all -- --check
       - run: cargo clippy --workspace --all-targets --locked -- -D warnings
       - run: cargo test --workspace --locked
-      - run: cargo build --release --locked
+      - run: cargo test -p payvand-pdf --features pdf-signer --locked
+      - run: cargo test -p payvand-cli --features signing --locked
+      - run: cargo build --release --locked -p payvand-cli --features signing
+      - run: cargo build --release --locked -p payvand-app --features gui
       - name: Package + SHA256SUMS
         run: |
           mkdir -p dist

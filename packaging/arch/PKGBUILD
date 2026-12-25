@@ -11,8 +11,9 @@ url="https://github.com/srlky0088/payvand"
 # Provisional pending owner confirmation before first binary distribution
 # (docs/DECISIONS.md ADR-0009, docs/LICENSING.md).
 license=('GPL-3.0-or-later')
-depends=('glibc' 'gcc-libs')
-makedepends=('cargo' 'rust')
+# Runtime libraries of the winit/femtovg Slint stack.
+depends=('glibc' 'gcc-libs' 'libxkbcommon' 'wayland' 'libx11' 'mesa')
+makedepends=('cargo' 'rust' 'pkgconf')
 # The GUI binary is produced by the Phase 0 CI gate (Slint). Until the
 # first tagged release, build from the git checkout at $pkgver.
 source=("git+https://github.com/srlky0088/payvand.git#tag=v${pkgver}")
@@ -22,14 +23,19 @@ sha256sums=('SKIP')
 
 build() {
   cd "${srcdir}/payvand"
-  # Locked, release profile from the workspace Cargo.toml.
-  cargo build --release --locked --offline 2>/dev/null || cargo build --release --locked
+  # GUI app (Slint) + signing CLI (PKCS#12/PAdES adapters), release
+  # profile from the workspace Cargo.toml. Prefer the committed
+  # lockfile; fall back to a fresh resolution if it is stale.
+  cargo build --release --locked -p payvand-app --features gui \
+    || cargo build --release -p payvand-app --features gui
+  cargo build --release --locked -p payvand-cli --features signing \
+    || cargo build --release -p payvand-cli --features signing
 }
 
 package() {
   cd "${srcdir}/payvand"
   install -Dm755 "target/release/payvand-app" "${pkgdir}/usr/bin/payvand"
-  install -Dm644 "target/release/payvand-cli" "${pkgdir}/usr/bin/payvand-cli"
+  install -Dm755 "target/release/payvand-cli" "${pkgdir}/usr/bin/payvand-cli"
   install -Dm644 "packaging/arch/payvand.desktop" "${pkgdir}/usr/share/applications/payvand.desktop"
   install -Dm644 "packaging/arch/payvand.svg" "${pkgdir}/usr/share/icons/hicolor/scalable/apps/payvand.svg"
   install -Dm644 "docs/LICENSING.md" "${pkgdir}/usr/share/doc/${pkgname}/LICENSING.md"
