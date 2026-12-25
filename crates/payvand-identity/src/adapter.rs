@@ -128,10 +128,11 @@ impl DocumentSigner for Pkcs12Signer {
 
     fn sign_digest_sha256(&self, digest: &[u8; 32]) -> Result<Vec<u8>, SignerError> {
         use p256::ecdsa::signature::hazmat::PrehashSigner as _;
-        self.signing_key
+        let signature: p256::ecdsa::Signature = self
+            .signing_key
             .sign_prehash(digest.as_slice())
-            .map(|signature| signature.to_bytes().to_vec())
-            .map_err(|_| SignerError::SigningFailed)
+            .map_err(|_| SignerError::SigningFailed)?;
+        Ok(signature.to_bytes().to_vec())
     }
 
     fn keystore_p12(&self) -> Option<&[u8]> {
