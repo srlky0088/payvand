@@ -1,0 +1,92 @@
+name: CI
+
+on:
+  pull_request:
+  push:
+    branches: [main]
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+
+env:
+  CARGO_TERM_COLOR: always
+
+jobs:
+  core:
+    name: fmt / clippy / test (Linux)
+    runs-on: ubuntu-24.04
+    steps:
+      # actions/checkout v7.0.1
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+      # dtolnay/rust-toolchain v1 (reads rust-toolchain.toml)
+      - uses: dtolnay/rust-toolchain@d915a31d3cb64096b97269d1c7dd6373c82e7d31
+        with:
+          components: rustfmt, clippy
+      - run: cargo fmt --all -- --check
+      - run: cargo clippy --workspace --all-targets --locked -- -D warnings
+      - run: cargo test --workspace --locked
+      - name: Release build + size report
+        run: |
+          cargo build --release --locked
+          ls -la target/release/payvand-app target/release/payvand-cli
+          sha256sum target/release/payvand-app target/release/payvand-cli
+      # actions/upload-artifact v7.0.2
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
+        with:
+          name: payvand-linux-core-${{ github.sha }}
+          path: |
+            target/release/payvand-app
+            target/release/payvand-cli
+          if-no-files-found: error
+
+  # Phase 0 target gates (BUILD_AND_RELEASE.md §1): each family must build
+  # before it may be called supported. Jobs stay in this workflow so a
+  # missing target fails CI visibly instead of being silently skipped.
+  phase0-gates:
+    name: Phase 0 target builds
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+      - uses: dtolnay/rust-toolchain@d915a31d3cb64096b97269d1c7dd6373c82e7d31
+      - name: Install remaining targets (check-only until GUI/native deps land)
+        run: |
+          rustup target add x86_64-unknown-linux-gnu
+          rustup target add x86_64-pc-windows-msvc
+          rustup target add aarch64-apple-darwin
+          rustup target add aarch64-linux-android
+          rustup target add aarch64-apple-ios
+      - name: cargo check for all Phase 0 targets (core crates)
+        run: |
+          for target in x86_64-unknown-linux-gnu x86_64-pc-windows-msvc aarch64-apple-darwin aarch64-linux-android aarch64-apple-ios; do
+            echo "== $target =="
+            cargo check --workspace --locked --target "$target" \
+              -p payvand-domain -p payvand-application -p payvand-crypto \
+              -p payvand-evidence -p payvand-identity -p payvand-localization \
+              -p payvand-pdf-create -p payvand-platform -p payvand-storage
+          done
+
+  arch-smoke:
+    name: Arch package smoke build
+    runs-on: ubuntu-24.04
+    container:
+      image: archlinux:base-devel
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+      - name: Install Rust in Arch container
+        run: pacman -Syu --noconfirm --needed rust cargo
+      - name: Build core release binaries
+        run: |
+          cargo build --release --locked
+          ls -la target/release/payvand-app target/release/payvand-cli
+      - name: PKGBUILD syntax check
+        run: |
+          bash -n packaging/arch/PKGBUILD
+          grep -q "pkgname=payvand" packaging/arch/PKGBUILD
+          test -f packaging/arch/payvand.desktop
+          test -f packaging/arch/payvand.svg
+      # Full `makepkg` from the tagged source tarball is a release job
+      # (see release.yml); here we keep the smoke build fast and honest.

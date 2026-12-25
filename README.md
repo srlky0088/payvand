@@ -26,3 +26,27 @@ The repository contains a committed [UI reference contact sheet](docs/ui-referen
 
 ## First milestone
 Do not scaffold the full product immediately. Complete Phase 0 first: prove Slint native builds on all five target families, prove encrypted PKCS#12 handling, prove PAdES signing and multi-signer incremental updates with a pure-Rust candidate, verify independently, and record actual binary/package sizes and resource measurements.
+
+## Current status (Phase 0 in progress)
+
+The Rust core workspace is scaffolded and builds/tests offline with the
+standard library only: domain model, application use-cases and ports,
+Persian localization/layout (ZWNJ-safe), identity/PKCS#12 policy,
+public-only evidence manifests, metadata storage, and a diagnostic CLI.
+
+```sh
+cargo test --workspace
+cargo run -p payvand-cli -- documents create --db /tmp/meta.json \
+  --id demo-1 --title "قرارداد نمونه" --kind agreement \
+  --participant "علی رضایی:signer"
+cargo run -p payvand-cli -- documents list --db /tmp/meta.json
+```
+
+Slint GUI sources live in `apps/payvand-app/ui/`; wiring the `slint`
+crate, the real PAdES/PKCS#12 adapters, and per-target builds are
+Phase 0 gates tracked in [docs/PHASE0_REPORT.md](docs/PHASE0_REPORT.md).
+Signing/verification commands fail closed until those gates pass —
+no capability is claimed before it is measured. If crates.io is blocked
+on your network, configure the mirror at
+https://mirror.rasanegaar.com/guides/crates.html in your local
+`~/.cargo/config.toml` (machine config, intentionally not committed).

@@ -1,0 +1,43 @@
+name: Release
+
+# Tag-driven only. Protected tags vMAJOR.MINOR.PATCH.
+# Platform signing (Windows/macOS/Android/iOS) requires protected
+# environment secrets and is intentionally NOT faked here: jobs that
+# need credentials must be added with environment protection before
+# any signed artifact is claimed (docs/BUILD_AND_RELEASE.md §8).
+
+on:
+  push:
+    tags:
+      - "v*.*.*"
+
+permissions:
+  contents: read
+
+jobs:
+  linux-core:
+    name: Linux core build + checksums
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+      - uses: dtolnay/rust-toolchain@d915a31d3cb64096b97269d1c7dd6373c82e7d31
+        with:
+          components: rustfmt, clippy
+      - run: cargo fmt --all -- --check
+      - run: cargo clippy --workspace --all-targets --locked -- -D warnings
+      - run: cargo test --workspace --locked
+      - run: cargo build --release --locked
+      - name: Package + SHA256SUMS
+        run: |
+          mkdir -p dist
+          cp target/release/payvand-app target/release/payvand-cli dist/
+          cp -r packaging/arch dist/arch-packaging
+          cd dist && sha256sum payvand-app payvand-cli > SHA256SUMS
+          ls -la; cat SHA256SUMS
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
+        with:
+          name: payvand-linux-core-${{ github.ref_name }}
+          path: dist/
+          if-no-files-found: error

@@ -1,0 +1,154 @@
+// Reusable Payvand Slint components (presentation only).
+// All business logic lives in Rust use-cases; components expose
+// callbacks and properties. No polling, no looping animation.
+
+import { Theme } from "theme.slint";
+
+export component PrimaryButton inherits Rectangle {
+    callback clicked();
+    in property <string> text;
+    in property <bool> enabled: true;
+
+    height: 38px;
+    border-radius: Theme.radius-control;
+    background: root.enabled ? Theme.accent : Theme.raised;
+    accessible-role: button;
+    accessible-label: root.text;
+
+    states [
+        hover when touch.pressed && root.enabled: {
+            background: Theme.accent-hover;
+        }
+    ]
+
+    touch := TouchArea {
+        enabled: root.enabled;
+        clicked => {
+            root.clicked();
+        }
+    }
+
+    HorizontalLayout {
+        alignment: center;
+        padding-left: 16px;
+        padding-right: 16px;
+        Text {
+            text: root.text;
+            color: Theme.on-accent;
+            font-family: Theme.font-family;
+            font-size: 14px;
+            font-weight: 600;
+            horizontal-alignment: center;
+            vertical-alignment: center;
+        }
+    }
+}
+
+export component SecondaryButton inherits Rectangle {
+    callback clicked();
+    in property <string> text;
+
+    height: 38px;
+    border-radius: Theme.radius-control;
+    background: Theme.raised;
+    border-width: 1px;
+    border-color: Theme.border;
+    accessible-role: button;
+    accessible-label: root.text;
+
+    TouchArea {
+        clicked => {
+            root.clicked();
+        }
+    }
+
+    HorizontalLayout {
+        alignment: center;
+        padding-left: 16px;
+        padding-right: 16px;
+        Text {
+            text: root.text;
+            color: Theme.text-primary;
+            font-family: Theme.font-family;
+            font-size: 14px;
+            horizontal-alignment: center;
+            vertical-alignment: center;
+        }
+    }
+}
+
+export component StatusPill inherits Rectangle {
+    in property <string> text;
+    in property <color> foreground: Theme.accent-text;
+    in property <color> background: Theme.raised;
+
+    height: 22px;
+    border-radius: 11px;
+    background: root.background;
+    border-width: 1px;
+    border-color: root.foreground;
+    accessible-role: text;
+    accessible-label: root.text;
+
+    HorizontalLayout {
+        alignment: center;
+        padding-left: 10px;
+        padding-right: 10px;
+        Text {
+            text: root.text;
+            color: root.foreground;
+            font-family: Theme.font-family;
+            font-size: 11px;
+            horizontal-alignment: center;
+            vertical-alignment: center;
+        }
+    }
+}
+
+export component NavItem inherits Rectangle {
+    callback activated();
+    in property <string> label;
+    in property <bool> active: false;
+
+    height: 36px;
+    border-radius: Theme.radius-control;
+    background: root.active ? Theme.raised : transparent;
+    accessible-role: button;
+    accessible-label: root.label;
+
+    TouchArea {
+        clicked => {
+            root.activated();
+        }
+    }
+
+    HorizontalLayout {
+        padding-left: 12px;
+        padding-right: 12px;
+        spacing: 8px;
+        // Slim emerald marker on the active item (leading edge in RTL nav).
+        Rectangle {
+            width: root.active ? 3px : 0px;
+            background: Theme.accent;
+            border-radius: 2px;
+        }
+        Text {
+            text: root.label;
+            color: root.active ? Theme.accent-text : Theme.text-muted;
+            font-family: Theme.font-family;
+            font-size: 13px;
+            horizontal-alignment: right;
+            vertical-alignment: center;
+        }
+    }
+}
+
+export component SectionHeader inherits Text {
+    in property <string> title;
+    text: root.title;
+    color: Theme.text-primary;
+    font-family: Theme.font-family;
+    font-size: 16px;
+    font-weight: 600;
+    horizontal-alignment: right;
+}
