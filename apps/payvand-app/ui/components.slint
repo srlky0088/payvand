@@ -13,7 +13,6 @@ export component PrimaryButton inherits Rectangle {
     border-radius: Theme.radius-control;
     background: root.enabled ? Theme.accent : Theme.raised;
     accessible-role: button;
-    accessible-label: root.text;
 
     states [
         hover when touch.pressed && root.enabled: {
