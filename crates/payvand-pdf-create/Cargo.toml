@@ -1,0 +1,14 @@
+[package]
+name = "payvand-pdf-create"
+edition.workspace = true
+license.workspace = true
+version.workspace = true
+authors.workspace = true
+description = "Persian document text layout for later printpdf-based PDF generation"
+
+[dependencies]
+payvand-domain = { path = "../payvand-domain" }
+payvand-localization = { path = "../payvand-localization" }
+
+[lints]
+workspace = true

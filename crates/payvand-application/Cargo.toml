@@ -1,0 +1,13 @@
+[package]
+name = "payvand-application"
+edition.workspace = true
+license.workspace = true
+version.workspace = true
+authors.workspace = true
+description = "Payvand application use-cases and ports (no UI, PDF engine, or OS code)"
+
+[dependencies]
+payvand-domain = { path = "../payvand-domain" }
+
+[lints]
+workspace = true

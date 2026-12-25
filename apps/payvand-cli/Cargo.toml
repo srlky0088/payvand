@@ -1,0 +1,21 @@
+[package]
+name = "payvand-cli"
+edition.workspace = true
+license.workspace = true
+version.workspace = true
+authors.workspace = true
+description = "Payvand local diagnostic and metadata CLI (offline)"
+
+[dependencies]
+payvand-application = { path = "../../crates/payvand-application" }
+payvand-crypto = { path = "../../crates/payvand-crypto" }
+payvand-domain = { path = "../../crates/payvand-domain" }
+payvand-evidence = { path = "../../crates/payvand-evidence" }
+payvand-localization = { path = "../../crates/payvand-localization" }
+payvand-pdf = { path = "../../crates/payvand-pdf" }
+payvand-pdf-create = { path = "../../crates/payvand-pdf-create" }
+payvand-platform = { path = "../../crates/payvand-platform" }
+payvand-storage = { path = "../../crates/payvand-storage" }
+
+[lints]
+workspace = true

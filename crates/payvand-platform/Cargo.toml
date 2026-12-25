@@ -1,0 +1,10 @@
+[package]
+name = "payvand-platform"
+edition.workspace = true
+license.workspace = true
+version.workspace = true
+authors.workspace = true
+description = "Native platform service ports for Payvand (file pickers, clock)"
+
+[lints]
+workspace = true

@@ -1,0 +1,13 @@
+[package]
+name = "payvand-localization"
+edition.workspace = true
+license.workspace = true
+version.workspace = true
+authors.workspace = true
+description = "Persian labels, digits, and bidi-safe display helpers for Payvand"
+
+[dependencies]
+payvand-domain = { path = "../payvand-domain" }
+
+[lints]
+workspace = true

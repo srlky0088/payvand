@@ -1,0 +1,9 @@
+/target
+*.p12
+*.pfx
+*.pdf.orig
+payvand-metadata.json
+payvand-metadata.json.tmp
+.DS_Store
+.vscode/
+.idea/
