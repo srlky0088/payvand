@@ -23,8 +23,8 @@ use payvand_application::{
 };
 use payvand_crypto::{hex_lower, sha256_digest};
 use payvand_domain::{
-    ChainStatus, CmsStatus, IntegrityStatus, OverallStatus, RevisionStatus, RevocationStatus,
-    SignerVerification, TimestampStatus, TrustLevel, VerificationReport,
+    ChainStatus, CmsStatus, IntegrityStatus, RevisionStatus, RevocationStatus, SignerVerification,
+    TimestampStatus, TrustLevel, VerificationReport,
 };
 use std::fmt;
 use std::path::Path;
@@ -35,6 +35,8 @@ use std::time::{SystemTime, UNIX_EPOCH};
 pub enum PdfAdapterError {
     /// Input could not be read (path is included; content never is).
     ReadFailed(String),
+    /// Input exceeds the configured size limit (byte count included).
+    TooLarge(u64),
     /// Verified output could not be written.
     WriteFailed(String),
     /// Input SHA-256 does not match the user-confirmed hash.
@@ -45,6 +47,7 @@ impl fmt::Display for PdfAdapterError {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         match self {
             Self::ReadFailed(path) => write!(f, "cannot read PDF file: {path}"),
+            Self::TooLarge(bytes) => write!(f, "PDF of {bytes} bytes exceeds safety limit"),
             Self::WriteFailed(path) => write!(f, "cannot write signed PDF: {path}"),
             Self::HashMismatch { expected, actual } => {
                 write!(
@@ -175,7 +178,7 @@ impl PdfSignatureEngine for PdfSignerEngine {
         let unsigned = self
             .read_limited(&request.input_path)
             .map_err(|err| match err {
-                PdfAdapterError::HashMismatch { .. } => SigningError::LimitsExceeded,
+                PdfAdapterError::TooLarge(_) => SigningError::LimitsExceeded,
                 other => SigningError::Rejected(other.to_string()),
             })?;
 
@@ -203,12 +206,12 @@ impl PdfSignatureEngine for PdfSignerEngine {
             options.reason = Some(text.clone());
         }
 
-        let signed = pdf_signer::sign_pdf_bytes(&unsigned, pkcs12, password, &options)
+        let signed_bytes = pdf_signer::sign_pdf_bytes(&unsigned, pkcs12, password, &options)
             .map_err(|err| SigningError::Rejected(format!("signing engine: {err}")))?;
 
         // Fail closed: never publish output that does not re-verify.
         let report = self
-            .verify_bytes(&signed)
+            .verify_bytes(&signed_bytes)
             .map_err(|msg| SigningError::Rejected(format!("post-sign verification: {msg}")))?;
         if !report.all_valid() {
             return Err(SigningError::Rejected(
@@ -216,14 +219,13 @@ impl PdfSignatureEngine for PdfSignerEngine {
             ));
         }
 
-        let output_sha256_hex = hex_lower(&sha256_digest(&signed));
+        let output_sha256_hex = hex_lower(&sha256_digest(&signed_bytes));
         let verified = map_report(report, output_sha256_hex.clone(), now_unix());
-        let _ = OverallStatus::Incomplete; // (overall derived by callers)
 
         // Write via a sibling temp file + rename so a crash cannot leave
         // a half-written file at the requested output path.
         let tmp_path = request.output_path.with_extension("pdf.payvand-tmp");
-        std::fs::write(&tmp_path, &signed).map_err(|_| {
+        std::fs::write(&tmp_path, &signed_bytes).map_err(|_| {
             SigningError::Rejected(
                 PdfAdapterError::WriteFailed(request.output_path.display().to_string()).to_string(),
             )
@@ -244,7 +246,7 @@ impl PdfSignatureEngine for PdfSignerEngine {
 
     fn verify_pdf(&self, path: &Path) -> Result<VerificationReport, VerifyError> {
         let bytes = self.read_limited(path).map_err(|err| match err {
-            PdfAdapterError::HashMismatch { .. } => VerifyError::LimitsExceeded,
+            PdfAdapterError::TooLarge(_) => VerifyError::LimitsExceeded,
             other => VerifyError::Rejected(other.to_string()),
         })?;
         let report = self
