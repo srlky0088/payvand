@@ -215,6 +215,7 @@ pub fn create_identity(
     password: &SecretPassword,
     created_unix: i64,
 ) -> Result<CreatedIdentity, IdentityAdapterError> {
+    use der::Decode as _;
     // Policy validation first (fingerprint placeholder replaced below).
     validate_new_identity(id, subject_name, "", created_unix, password)?;
     let password_text = password_str(password)?;
@@ -231,7 +232,6 @@ pub fn create_identity(
     let certificate_der = cert.der().to_vec();
     let key_pkcs8_der = key_pair.serialize_der();
 
-    use der::Decode as _;
     let certificate = x509_cert::Certificate::from_der(&certificate_der)
         .map_err(|_| IdentityAdapterError::GenerationFailed)?;
 

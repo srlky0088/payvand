@@ -28,8 +28,9 @@ const TOP_MM: f32 = 280.0;
 const BOTTOM_MM: f32 = 15.0;
 const FONT_SIZE_PT: f32 = 14.0;
 const LINE_HEIGHT_PT: f32 = 20.0;
-/// Lines that fit between TOP_MM and BOTTOM_MM at 20 pt leading.
-const LINES_PER_PAGE: usize = ((TOP_MM - BOTTOM_MM) * 72.0 / (25.4 * LINE_HEIGHT_PT)) as usize;
+/// Lines that fit between TOP_MM (280mm) and BOTTOM_MM (15mm) at
+/// 20pt leading: floor(265mm / 7.06mm) = 37.
+const LINES_PER_PAGE: usize = 37;
 /// Layout width handed to the deterministic wrapper (≈78 chars at 14 pt
 /// across the 170 mm text column).
 const LAYOUT_CHARS: usize = 78;
@@ -57,11 +58,13 @@ impl std::error::Error for PdfCreateError {}
 
 fn page_ops(lines: &[String], font_handle: PdfFontHandle) -> Vec<Op> {
     let mut ops = Vec::new();
-    for (index, line) in lines.iter().enumerate() {
-        let y_mm = TOP_MM - (index as f32 * LINE_HEIGHT_PT) * (25.4 / 72.0);
+    let mut y_mm = TOP_MM;
+    for line in lines {
+        let line_top = y_mm;
+        y_mm -= LINE_HEIGHT_PT * (25.4 / 72.0);
         ops.push(Op::StartTextSection);
         ops.push(Op::SetTextCursor {
-            pos: Point::new(Mm(RIGHT_MARGIN_MM), Mm(y_mm)),
+            pos: Point::new(Mm(RIGHT_MARGIN_MM), Mm(line_top)),
         });
         ops.push(Op::SetFont {
             font: font_handle.clone(),
