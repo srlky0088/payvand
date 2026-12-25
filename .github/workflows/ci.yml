@@ -170,18 +170,30 @@ jobs:
           fi
       - name: cargo check for all Phase 0 targets (core crates)
         run: |
+          set +e
           for target in x86_64-unknown-linux-gnu x86_64-pc-windows-msvc aarch64-apple-darwin aarch64-linux-android aarch64-apple-ios; do
             echo "== $target core =="
-            cargo check --locked --target "$target" \
+            CARGO_TERM_COLOR=never cargo check --locked --target "$target" \
               -p payvand-domain -p payvand-application -p payvand-crypto \
               -p payvand-evidence -p payvand-identity -p payvand-localization \
-              -p payvand-pdf-create -p payvand-platform -p payvand-storage
+              -p payvand-pdf-create -p payvand-platform -p payvand-storage 2> /tmp/check.err
+            STATUS=$?
+            if [ $STATUS -ne 0 ]; then
+              echo "::error::CORE CHECK $target FAILED: $(grep -E '^error| --> ' /tmp/check.err | head -16 | tr '\n' ' ' | head -c 1500)"
+              exit 1
+            fi
           done
       - name: Slint GUI checks (Linux, Windows, Android targets)
         run: |
+          set +e
           for target in x86_64-unknown-linux-gnu x86_64-pc-windows-msvc aarch64-linux-android; do
             echo "== $target gui =="
-            cargo check --locked --target "$target" -p payvand-app --features gui
+            CARGO_TERM_COLOR=never cargo check --locked --target "$target" -p payvand-app --features gui 2> /tmp/check.err
+            STATUS=$?
+            if [ $STATUS -ne 0 ]; then
+              echo "::error::GUI CHECK $target FAILED: $(grep -E '^error| --> |failed to run custom build' /tmp/check.err | head -16 | tr '\n' ' ' | head -c 1500)"
+              exit 1
+            fi
           done
 
   apple-gui:
@@ -216,7 +228,15 @@ jobs:
             echo "::error::DEPENDENCY RESOLUTION FAILED: $(head -c 1500 /tmp/resolve.err | tr '\n' ' ')"
             exit 1
           fi
-      - run: cargo check --locked -p payvand-app --features gui
+      - name: Windows GUI check (diagnose)
+        run: |
+          $env:CARGO_TERM_COLOR = "never"
+          cargo check --locked -p payvand-app --features gui 2> C:\check.err
+          if ($LASTEXITCODE -ne 0) {
+            $msg = (Get-Content C:\check.err | Select-String -Pattern '^error| --> |failed to run custom build' | Select-Object -First 16) -join ' '
+            echo "::error::WINDOWS GUI CHECK FAILED: $($msg.Substring(0, [Math]::Min(1500, $msg.Length)))"
+            exit 1
+          }
 
   arch-smoke:
     name: Arch makepkg clean-install smoke
@@ -233,9 +253,12 @@ jobs:
           grep -q "pkgname=payvand" packaging/arch/PKGBUILD
           test -f packaging/arch/payvand.desktop
           test -f packaging/arch/payvand.svg
+      - name: Toolchain probe (diagnose)
+        run: |
+          echo "::warning::tools present: $(for c in git su useradd sed grep cut makepkg pacman cargo rustc sudo chown; do command -v $c >/dev/null 2>&1 && echo -n "$c=yes " || echo -n "$c=NO "; done)"
       - name: Build package with makepkg (from local source tarball)
         run: |
-          set -e
+          set -ex
           VERSION=$(grep -m1 '^pkgver=' packaging/arch/PKGBUILD | cut -d= -f2)
           mkdir -p /tmp/build
           git archive --format=tar.gz --prefix="payvand-${VERSION}/" HEAD > "/tmp/build/payvand-${VERSION}.tar.gz"

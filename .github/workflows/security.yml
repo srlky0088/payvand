@@ -25,7 +25,16 @@ jobs:
           tool: cargo-audit
       # Audit the full Phase 0 dependency graph, not the stale lockfile.
       - run: cargo generate-lockfile
-      - run: cargo audit
+      - name: cargo audit (diagnose)
+        run: |
+          set +e
+          CARGO_TERM_COLOR=never cargo audit 2> /tmp/audit.err
+          STATUS=$?
+          if [ $STATUS -ne 0 ]; then
+            echo "::error::CARGO AUDIT FAILED (exit $STATUS): $(grep -E '^(Crate|Version|ID|Title|error|warning:.*advisory)' /tmp/audit.err | head -24 | tr '\n' ' ' | head -c 1600)"
+            cat /tmp/audit.err | tail -40
+            exit 1
+          fi
 
   deny:
     name: cargo deny (licenses / bans / sources)
@@ -39,11 +48,20 @@ jobs:
             echo "::error::DEPENDENCY RESOLUTION FAILED: $(head -c 1500 /tmp/resolve.err | tr '\n' ' ')"
             exit 1
           fi
-      # EmbarkStudios/cargo-deny-action v2.1.5
-      - uses: EmbarkStudios/cargo-deny-action@bb119f768ea239e765aeaef5769558d4f21213aa
+      # taiki-e/install-action v2.91.9 (prebuilt cargo-deny binary)
+      - uses: taiki-e/install-action@22bcfa50df7492e061fabef284e558f934ac863e
         with:
-          command: check
-          command-arguments: licenses bans sources
+          tool: cargo-deny
+      - name: cargo deny (diagnose)
+        run: |
+          set +e
+          CARGO_TERM_COLOR=never cargo deny check licenses bans sources 2> /tmp/deny.err
+          STATUS=$?
+          cat /tmp/deny.err | tail -30
+          if [ $STATUS -ne 0 ]; then
+            echo "::error::CARGO DENY FAILED (exit $STATUS): $(grep -E '^(error|warning)' /tmp/deny.err | head -24 | tr '\n' ' ' | head -c 1600)"
+            exit 1
+          fi
 
 # NOTE: actions/dependency-review-action is intentionally not enabled:
 # its dependency-graph diff API returns Forbidden for this private
