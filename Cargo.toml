@@ -35,8 +35,8 @@ pedantic = { level = "warn", priority = -1 }
 # Pinned to the formats revision contemporaneous with the pinned
 # pkcs12_builder rev (2026-11-29): later formats revisions changed
 # APIs pkcs12_builder was written against.
-cms = { git = "https://github.com/RustCrypto/formats.git", rev = "b90098f2ce10c85386fd7420baa4b2e02f890222" }
-pkcs12 = { git = "https://github.com/RustCrypto/formats.git", rev = "b90098f2ce10c85386fd7420baa4b2e02f890222" }
+cms = { git = "https://github.com/RustCrypto/formats.git", rev = "40280b5f8d34b9234047e141b216b68f2b76c2dc" }
+pkcs12 = { git = "https://github.com/RustCrypto/formats.git", rev = "40280b5f8d34b9234047e141b216b68f2b76c2dc" }
 
 # Candidate release profile from docs/BUILD_AND_RELEASE.md.
 # Benchmark opt-level="z" and fat LTO separately before changing.
