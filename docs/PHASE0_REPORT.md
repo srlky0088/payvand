@@ -50,6 +50,26 @@ These sizes are for the **headless core binaries only**. They must never
 be quoted as the size of the Slint application, an Arch package, or any
 mobile artifact.
 
+### GitHub Actions evidence (PR #1, branch `arena/f42484dc-payvand`)
+
+All six checks green on the PR (runs 51838751226 / 51838751292):
+
+- `fmt / clippy / test (Linux)` — pass: `cargo fmt --check`,
+  `cargo clippy -- -D warnings`, `cargo test --locked`, release build.
+- `Phase 0 target builds` — pass: `cargo check` of the nine core crates
+  for `x86_64-unknown-linux-gnu`, `x86_64-pc-windows-msvc`,
+  `aarch64-apple-darwin`, `aarch64-linux-android`, `aarch64-apple-ios`.
+  This proves the pure-Rust core compiles for every target family; it
+  does **not** prove GUI/native builds (no Slint/PDF deps wired yet).
+- `Arch package smoke build` — pass: core release build inside an Arch
+  Linux container plus PKGBUILD/desktop/icon presence checks. Full
+  `makepkg` from a tagged tarball remains a release gate.
+- `cargo audit` — pass (pinned prebuilt `cargo-audit` binary;
+  the `rustsec/audit-check` action hung fetching the advisory DB and
+  was replaced).
+- `cargo deny (licenses / bans / sources)` — pass with the minimal
+  schema in `deny.toml` (GPL-3.0-or-later provisional per ADR-0009).
+
 ## 3. Not proven — Phase 0 gates still open
 
 | Gate (docs/BUILD_AND_RELEASE.md) | State |
