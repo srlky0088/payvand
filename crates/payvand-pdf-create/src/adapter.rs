@@ -25,10 +25,9 @@ const PAGE_WIDTH_MM: f32 = 210.0;
 const PAGE_HEIGHT_MM: f32 = 297.0;
 const RIGHT_MARGIN_MM: f32 = 190.0;
 const TOP_MM: f32 = 280.0;
-const BOTTOM_MM: f32 = 15.0;
 const FONT_SIZE_PT: f32 = 14.0;
 const LINE_HEIGHT_PT: f32 = 20.0;
-/// Lines that fit between `TOP_MM` (280mm) and `BOTTOM_MM` (15mm) at
+/// Lines that fit between `TOP_MM` (280mm) and the 15mm bottom margin at
 /// 20pt leading: floor(265mm / 7.06mm) = 37.
 const LINES_PER_PAGE: usize = 37;
 /// Layout width handed to the deterministic wrapper (≈78 chars at 14 pt
