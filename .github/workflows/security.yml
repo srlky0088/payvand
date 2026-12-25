@@ -30,4 +30,10 @@ jobs:
       # EmbarkStudios/cargo-deny-action v2.1.5
       - uses: EmbarkStudios/cargo-deny-action@bb119f768ea239e765aeaef5769558d4f21213aa
         with:
-          command: check licenses bans sources
+          command: check
+          command-arguments: licenses bans sources
+
+# NOTE: actions/dependency-review-action is intentionally not enabled:
+# its dependency-graph diff API returns Forbidden for this private
+# repository. License/ban/source review is covered by cargo-deny above
+# until the dependency graph is enabled.

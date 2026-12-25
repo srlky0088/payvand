@@ -22,8 +22,8 @@ jobs:
     steps:
       # actions/checkout v7.0.1
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
-      # dtolnay/rust-toolchain v1 (reads rust-toolchain.toml)
-      - uses: dtolnay/rust-toolchain@d915a31d3cb64096b97269d1c7dd6373c82e7d31
+      # actions-rust-lang/setup-rust-toolchain v2.0.2 (reads rust-toolchain.toml)
+      - uses: actions-rust-lang/setup-rust-toolchain@3f76200202540b8520e0c156f4476e06c333d410
         with:
           components: rustfmt, clippy
       - run: cargo fmt --all -- --check
@@ -51,7 +51,7 @@ jobs:
     runs-on: ubuntu-24.04
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
-      - uses: dtolnay/rust-toolchain@d915a31d3cb64096b97269d1c7dd6373c82e7d31
+      - uses: actions-rust-lang/setup-rust-toolchain@3f76200202540b8520e0c156f4476e06c333d410
       - name: Install remaining targets (check-only until GUI/native deps land)
         run: |
           rustup target add x86_64-unknown-linux-gnu
