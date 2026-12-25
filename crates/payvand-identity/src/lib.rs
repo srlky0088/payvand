@@ -103,6 +103,8 @@ pub enum CreateIdentityError {
 /// Minimum password length accepted for new PKCS#12 creation requests.
 pub const MIN_NEW_PASSWORD_CHARS: usize = 10;
 
+/// # Errors
+/// [`CreateIdentityError`] for an empty subject or a weak new password.
 pub fn validate_new_identity(
     id: &str,
     subject_name: &str,
@@ -191,12 +193,12 @@ mod tests {
 
     #[test]
     fn new_identity_validation_enforces_password_policy() {
-        let weak = SecretPassword::from_str("short");
+        let weak = SecretPassword::from_text("short");
         assert_eq!(
             validate_new_identity("id", "علی", "ab", 0, &weak),
             Err(CreateIdentityError::PasswordTooShort)
         );
-        let strong = SecretPassword::from_str("a-long-enough-passphrase");
+        let strong = SecretPassword::from_text("a-long-enough-passphrase");
         let summary = validate_new_identity("id", "علی", "ab", 0, &strong).unwrap();
         assert_eq!(summary.trust, TrustLevel::SelfAsserted);
         assert!(!summary.trust.proves_civil_identity());

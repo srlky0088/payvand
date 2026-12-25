@@ -98,7 +98,7 @@ impl fmt::Display for VerifyError {
 
 impl std::error::Error for VerifyError {}
 
-/// Request to append one PAdES signature by incremental update.
+/// Request to append one `PAdES` signature by incremental update.
 ///
 /// `expected_pdf_sha256_hex` pins the exact revision the user confirmed;
 /// an engine must refuse to sign when the input no longer matches it.
@@ -146,7 +146,7 @@ pub trait PdfSignatureEngine {
 }
 
 /// SHA-256 port. The production adapter wraps a maintained implementation
-/// (RustCrypto `sha2`); it is never implemented from scratch here.
+/// (`RustCrypto` `sha2`); it is never implemented from scratch here.
 pub trait Sha256Hasher {
     fn sha256(&self, data: &[u8]) -> [u8; 32];
 }

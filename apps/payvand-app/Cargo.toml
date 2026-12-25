@@ -7,7 +7,6 @@ authors.workspace = true
 description = "Payvand native app composition root (Slint GUI gated in Phase 0 CI)"
 
 [dependencies]
-payvand-application = { path = "../../crates/payvand-application" }
 payvand-domain = { path = "../../crates/payvand-domain" }
 payvand-localization = { path = "../../crates/payvand-localization" }
 payvand-platform = { path = "../../crates/payvand-platform" }

@@ -147,7 +147,8 @@ pub fn escape_json(text: &str) -> String {
             '\r' => out.push_str("\\r"),
             '\t' => out.push_str("\\t"),
             ch if (ch as u32) < 0x20 => {
-                out.push_str(&format!("\\u{:04x}", ch as u32));
+                use std::fmt::Write as _;
+                let _ = write!(out, "\\u{:04x}", ch as u32);
             }
             other => out.push(other),
         }

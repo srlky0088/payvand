@@ -6,7 +6,6 @@ version = 4
 name = "payvand-app"
 version = "0.1.0"
 dependencies = [
- "payvand-application",
  "payvand-domain",
  "payvand-localization",
  "payvand-platform",
@@ -28,7 +27,6 @@ dependencies = [
  "payvand-domain",
  "payvand-evidence",
  "payvand-localization",
- "payvand-pdf",
  "payvand-pdf-create",
  "payvand-platform",
  "payvand-storage",

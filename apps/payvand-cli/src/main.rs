@@ -2,7 +2,7 @@
 //!
 //! Offline-only. Document metadata commands work end-to-end today;
 //! signing/verification commands fail closed until the Phase 0
-//! `pdf_signer` adapter gate passes in CI (see docs/PHASE0_REPORT.md).
+//! `pdf_signer` adapter gate passes in CI (see `docs/PHASE0_REPORT.md`).
 
 use payvand_application::DocumentStore as _;
 use payvand_domain::{Document, DocumentKind, Participant, ParticipantRole};
@@ -139,19 +139,21 @@ fn documents_create(args: &[String]) -> Result<String, String> {
 fn documents_list(args: &[String]) -> Result<String, String> {
     let db_path = PathBuf::from(require(args, "--db")?);
     let store = payvand_storage::JsonFileDocumentStore::new(&db_path);
-    let documents = store.list_documents().map_err(|err| err.to_string())?;
+    let documents = store.list_documents()?;
     if documents.is_empty() {
         return Ok("سندی در مخزن نیست.".to_owned());
     }
     let mut out = String::new();
     for document in &documents {
-        out.push_str(&format!(
-            "{} | {} | {} | ویرایش {}\n",
+        use std::fmt::Write as _;
+        let _ = writeln!(
+            out,
+            "{} | {} | {} | ویرایش {}",
             document.id,
             payvand_localization::kind_label(&document.kind),
             document.title,
             payvand_localization::format_int_fa(i64::from(document.revision)),
-        ));
+        );
     }
     Ok(out.trim_end().to_owned())
 }
@@ -161,8 +163,7 @@ fn documents_show(args: &[String]) -> Result<String, String> {
     let id = require(args, "--id")?;
     let store = payvand_storage::JsonFileDocumentStore::new(&db_path);
     let document = store
-        .load_document(&id)
-        .map_err(|err| err.to_string())?
+        .load_document(&id)?
         .ok_or_else(|| format!("document not found: {id}"))?;
     let laid_out = payvand_pdf_create::layout_document(&document, 72);
     Ok(laid_out.lines.join("\n"))
@@ -206,7 +207,7 @@ fn run(args: &[String]) -> Result<String, String> {
         Some("manifest") => manifest(&args[1..]),
         Some("fingerprint") => fingerprint(&args[1..]),
         Some("verify" | "sign") => Err(
-            "Phase 0: PDF engine adapter not yet gated in this build (see docs/PHASE0_REPORT.md)"
+            "Phase 0: PDF engine adapter not yet gated in this build (see `docs/PHASE0_REPORT.md`)"
                 .to_owned(),
         ),
         Some(other) => Err(format!("unknown command: {other}\n\n{USAGE}")),

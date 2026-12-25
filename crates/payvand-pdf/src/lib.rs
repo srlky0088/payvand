@@ -10,7 +10,7 @@
 //! [`UnavailablePdfEngine`] therefore fails closed with
 //! `EngineUnavailable` instead of fabricating a signature. The Phase 0
 //! gate in CI must replace it, prove single- and multi-signer incremental
-//! PAdES signing, and validate independently (EU DSS) before any signing
+//! `PAdES` signing, and validate independently (EU DSS) before any signing
 //! is claimed to work. See `docs/PHASE0_REPORT.md`.
 
 use payvand_application::{

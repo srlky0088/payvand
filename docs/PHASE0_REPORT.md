@@ -60,7 +60,7 @@ mobile artifact.
 | Independent verification (EU DSS) | **Open.** Requires signed fixtures from the real adapter |
 | Persian PDF generation (`printpdf` + Vazirmatn subset) | **Open.** Text layout done in `payvand-pdf-create`; PDF encoding/shaping gate pending |
 | Clipboard/file-picker/share/safe-area platform adapters | **Open.** Ports + unavailable stub done |
-| Clippy in sandbox | **Not run** (clippy-driver not in the npm toolchain packages); CI runs `cargo clippy -- -D warnings` |
+| Clippy in sandbox | **Passed locally** after installing `clippy-driver` from the same npm toolchain packages (`cargo clippy --workspace --all-targets -- -D warnings`, zero warnings); CI runs the same gate |
 | Arch `makepkg` clean-install smoke test | **Open.** PKGBUILD/desktop/icon authored; CI smoke-builds core in an Arch container; full makepkg belongs to the release job on a tagged tarball |
 | Windows/macOS/Android/iOS artifacts and signing | **Open.** No credentials in sandbox; nothing signed or claimed |
 | `dependency-review` action | **Disabled.** GitHub dependency-graph diff API returns Forbidden for this private repository (observed in CI run 51837723407); `cargo deny` covers licenses/bans/sources meanwhile |

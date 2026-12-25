@@ -249,7 +249,7 @@ impl JsonFileDocumentStore {
             ),
             ("version", JsonValue::Number(STORE_VERSION)),
         ]);
-        let text = root.to_string();
+        let text = root.to_json_string();
         let parent = self
             .path
             .parent()
@@ -342,7 +342,7 @@ mod tests {
     #[test]
     fn document_json_roundtrips_persian_and_zwnj() {
         let document = sample_document();
-        let json = document_to_json(&document).to_string();
+        let json = document_to_json(&document).to_json_string();
         let parsed = json::parse(&json).unwrap();
         assert_eq!(document_from_json(&parsed), Some(document));
     }

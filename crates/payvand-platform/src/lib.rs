@@ -29,8 +29,14 @@ impl fmt::Display for PlatformError {
 impl std::error::Error for PlatformError {}
 
 pub trait NativeFilePicker {
+    /// # Errors
+    /// [`PlatformError`] when no native picker is available or it fails.
     fn open_pdf(&self) -> Result<Option<PathBuf>, PlatformError>;
+    /// # Errors
+    /// [`PlatformError`] when no native picker is available or it fails.
     fn open_identity_file(&self) -> Result<Option<PathBuf>, PlatformError>;
+    /// # Errors
+    /// [`PlatformError`] when no native picker is available or it fails.
     fn save_pdf(
         &self,
         suggested_name: &str,
@@ -50,8 +56,9 @@ impl Clock for SystemClock {
     fn now_unix(&self) -> i64 {
         std::time::SystemTime::now()
             .duration_since(std::time::UNIX_EPOCH)
-            .map(|duration| duration.as_secs() as i64)
-            .unwrap_or(0)
+            .map_or(0, |duration| {
+                i64::try_from(duration.as_secs()).unwrap_or(i64::MAX)
+            })
     }
 }
 

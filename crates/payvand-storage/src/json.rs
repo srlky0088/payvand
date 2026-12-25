@@ -49,7 +49,8 @@ impl JsonValue {
     }
 
     #[must_use]
-    pub fn to_string(&self) -> String {
+    /// Serialize to a compact JSON string.
+    pub fn to_json_string(&self) -> String {
         let mut out = String::new();
         self.write(&mut out);
         out
@@ -162,7 +163,7 @@ impl Parser {
             pairs.push((key, value));
             self.skip_ws();
             match self.bump()? {
-                ',' => continue,
+                ',' => {}
                 '}' => break,
                 _ => return None,
             }
@@ -182,7 +183,7 @@ impl Parser {
             items.push(self.parse_value()?);
             self.skip_ws();
             match self.bump()? {
-                ',' => continue,
+                ',' => {}
                 ']' => break,
                 _ => return None,
             }
@@ -276,7 +277,7 @@ mod tests {
                 JsonValue::Array(vec![JsonValue::Number(1), JsonValue::Number(2)]),
             ),
         ]);
-        let text = value.to_string();
+        let text = value.to_json_string();
         assert_eq!(parse(&text), Some(value));
     }
 

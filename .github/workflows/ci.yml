@@ -63,7 +63,7 @@ jobs:
         run: |
           for target in x86_64-unknown-linux-gnu x86_64-pc-windows-msvc aarch64-apple-darwin aarch64-linux-android aarch64-apple-ios; do
             echo "== $target =="
-            cargo check --workspace --locked --target "$target" \
+            cargo check --locked --target "$target" \
               -p payvand-domain -p payvand-application -p payvand-crypto \
               -p payvand-evidence -p payvand-identity -p payvand-localization \
               -p payvand-pdf-create -p payvand-platform -p payvand-storage

@@ -27,7 +27,7 @@ impl SecretPassword {
     }
 
     #[must_use]
-    pub fn from_str(value: &str) -> Self {
+    pub fn from_text(value: &str) -> Self {
         Self {
             bytes: value.as_bytes().to_vec(),
         }
@@ -96,7 +96,7 @@ pub fn hex_decode(text: &str) -> Option<Vec<u8>> {
     while index < bytes.len() {
         let hi = char::from(bytes[index]).to_digit(16)?;
         let lo = char::from(bytes[index + 1]).to_digit(16)?;
-        out.push(((hi << 4) | lo) as u8);
+        out.push(u8::try_from((hi << 4) | lo).unwrap_or_default());
         index += 2;
     }
     Some(out)
@@ -106,12 +106,13 @@ pub fn hex_decode(text: &str) -> Option<Vec<u8>> {
 /// the conventional certificate fingerprint display form.
 #[must_use]
 pub fn format_fingerprint_sha256(digest: &[u8; 32]) -> String {
+    use std::fmt::Write as _;
     let mut out = String::with_capacity(32 * 3 - 1);
     for (index, byte) in digest.iter().enumerate() {
         if index > 0 {
             out.push(':');
         }
-        out.push_str(&format!("{byte:02X}"));
+        let _ = write!(out, "{byte:02X}");
     }
     out
 }
@@ -139,11 +140,11 @@ impl fmt::Display for HasherUnavailable {
 
 impl std::error::Error for HasherUnavailable {}
 
-/// Fails closed until a maintained SHA-256 implementation (for example the
-/// RustCrypto `sha2` crate) is added behind the application hasher port.
+/// Fails closed until a maintained `SHA-256` implementation (for example the
+/// `RustCrypto` `sha2` crate) is added behind the application hasher port.
 ///
-/// # Panics
-/// Never; every call returns [`HasherUnavailable`].
+/// # Errors
+/// Always returns [`HasherUnavailable`] in this build.
 pub fn unavailable_sha256(_data: &[u8]) -> Result<[u8; 32], HasherUnavailable> {
     Err(HasherUnavailable)
 }
@@ -154,7 +155,7 @@ mod tests {
 
     #[test]
     fn password_debug_never_prints_secret() {
-        let secret = SecretPassword::from_str("correct horse battery staple");
+        let secret = SecretPassword::from_text("correct horse battery staple");
         let rendered = format!("{secret:?}");
         assert!(!rendered.contains("correct"));
         assert_eq!(rendered, "SecretPassword(***)");

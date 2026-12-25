@@ -1,7 +1,7 @@
 //! Payvand application composition root.
 //!
 //! Phase 0 status: the Slint GUI (`ui/*.slint`, compiled natively with
-//! the Rust API — never a WebView) is gated on the CI target build
+//! the Rust API — never a `WebView`) is gated on the CI target build
 //! matrix because crates.io is unreachable from the offline development
 //! sandbox. This binary is the headless core entry point: it proves the
 //! composition root links, resolves platform services, and reports the

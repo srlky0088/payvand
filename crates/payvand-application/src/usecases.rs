@@ -30,7 +30,9 @@ impl fmt::Display for CreateDocumentError {
 
 impl std::error::Error for CreateDocumentError {}
 
-impl<'a> CreateDocument<'a> {
+impl CreateDocument<'_> {
+    /// # Errors
+    /// [`CreateDocumentError`] when validation or persistence fails.
     pub fn execute(&self, document: Document) -> Result<Document, CreateDocumentError> {
         // Domain invariants were enforced at construction; re-check the
         // title here so untrusted builders cannot smuggle empties through.
@@ -91,10 +93,12 @@ pub struct SignDocument<'a> {
     pub engine: &'a dyn PdfSignatureEngine,
 }
 
-impl<'a> SignDocument<'a> {
+impl SignDocument<'_> {
+    /// # Errors
+    /// [`SignDocumentError`] when confirmation mismatches or signing fails.
     pub fn execute(
         &self,
-        request: SignPdfRequest,
+        request: &SignPdfRequest,
         confirmation: &ConfirmSigning,
         signer: &dyn DocumentSigner,
     ) -> Result<SignedPdf, SignDocumentError> {
@@ -109,16 +113,16 @@ impl<'a> SignDocument<'a> {
         if confirmation.confirmed_identity_id != request.signer_identity_id {
             return Err(SignDocumentError::IdentityMismatch);
         }
-        let signed = self.engine.sign_pdf(&request, signer)?;
+        let signed_pdf = self.engine.sign_pdf(request, signer)?;
         // After every append, all earlier signatures must still hold.
         // The engine returns the full re-validation report; refuse to
         // report success when any dimension is positively invalid.
-        if signed.report_after_signing.overall_status() == OverallStatus::Failed {
+        if signed_pdf.report_after_signing.overall_status() == OverallStatus::Failed {
             return Err(SignDocumentError::Signing(SigningError::Rejected(
                 "re-validation failed after signing".to_owned(),
             )));
         }
-        Ok(signed)
+        Ok(signed_pdf)
     }
 }
 
@@ -142,7 +146,9 @@ pub struct VerifyDocument<'a> {
     pub engine: &'a dyn PdfSignatureEngine,
 }
 
-impl<'a> VerifyDocument<'a> {
+impl VerifyDocument<'_> {
+    /// # Errors
+    /// [`VerifyDocumentError`] when the engine cannot verify the PDF.
     pub fn execute(&self, path: &Path) -> Result<VerificationReport, VerifyDocumentError> {
         self.engine
             .verify_pdf(path)
@@ -243,7 +249,7 @@ mod tests {
             ..confirmation()
         };
         assert_eq!(
-            use_case.execute(request(), &wrong_hash, &signer),
+            use_case.execute(&request(), &wrong_hash, &signer),
             Err(SignDocumentError::RevisionMismatch)
         );
 
@@ -252,7 +258,7 @@ mod tests {
             ..confirmation()
         };
         assert_eq!(
-            use_case.execute(request(), &wrong_identity, &signer),
+            use_case.execute(&request(), &wrong_identity, &signer),
             Err(SignDocumentError::IdentityMismatch)
         );
 
@@ -261,13 +267,13 @@ mod tests {
             confirmed_identity_id: String::new(),
         };
         assert_eq!(
-            use_case.execute(request(), &empty, &signer),
+            use_case.execute(&request(), &empty, &signer),
             Err(SignDocumentError::MissingConfirmation)
         );
 
         assert!(
             use_case
-                .execute(request(), &confirmation(), &signer)
+                .execute(&request(), &confirmation(), &signer)
                 .is_ok()
         );
     }
@@ -279,7 +285,7 @@ mod tests {
         let engine = FakeEngine { report };
         let use_case = SignDocument { engine: &engine };
         assert!(matches!(
-            use_case.execute(request(), &confirmation(), &FakeSigner),
+            use_case.execute(&request(), &confirmation(), &FakeSigner),
             Err(SignDocumentError::Signing(SigningError::Rejected(_)))
         ));
     }

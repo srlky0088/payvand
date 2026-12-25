@@ -49,7 +49,8 @@ pub enum DocumentKind {
 }
 
 impl DocumentKind {
-    #[must_use]
+    /// # Errors
+    /// Returns [`DomainError::EmptyCustomKind`] for a blank name.
     pub fn new_custom(name: impl Into<String>) -> Result<Self, DomainError> {
         let name = name.into();
         if name.trim().is_empty() {
@@ -93,7 +94,8 @@ pub enum ParticipantRole {
 }
 
 impl ParticipantRole {
-    #[must_use]
+    /// # Errors
+    /// Returns [`DomainError::EmptyCustomRole`] for a blank name.
     pub fn new_custom(name: impl Into<String>) -> Result<Self, DomainError> {
         let name = name.into();
         if name.trim().is_empty() {
@@ -130,6 +132,8 @@ pub struct Participant {
 }
 
 impl Participant {
+    /// # Errors
+    /// Returns [`DomainError`] for an empty id or display name.
     pub fn new(
         id: impl Into<String>,
         display_name: impl Into<String>,
@@ -292,7 +296,7 @@ pub enum RevisionStatus {
     NoLaterRevisions,
     /// Later revisions exist and are permitted by the signature policy.
     LaterRevisionsPermitted,
-    /// Later revisions violate the signature policy (for example DocMDP).
+    /// Later revisions violate the signature policy (for example `DocMDP`).
     LaterRevisionsDisallowed,
     Unknown,
 }
