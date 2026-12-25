@@ -85,7 +85,7 @@ fn page_ops(lines: &[String], font_handle: PdfFontHandle) -> Vec<Op> {
 pub fn render_pdf(document: &Document) -> Result<Vec<u8>, PdfCreateError> {
     let laid_out = layout_document(document, LAYOUT_CHARS);
     let font = ParsedFont::from_bytes(VAZIRMATN_REGULAR, 0, &mut Vec::new())
-        .map_err(|_| PdfCreateError::FontFailed)?;
+        .ok_or(PdfCreateError::FontFailed)?;
 
     let mut pdf = PdfDocument::new(&document.title);
     let font_id = pdf.add_font(&font);
