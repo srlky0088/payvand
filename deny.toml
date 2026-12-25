@@ -40,5 +40,10 @@ unknown-registry = "deny"
 unknown-git = "deny"
 allow-registry = ["https://github.com/rust-lang/crates.io-index"]
 # Temporary (see root Cargo.toml `[patch.crates-io]`): RustCrypto
-# pre-releases not yet on crates.io, pulled from the upstream repo.
-allow-git = ["https://github.com/RustCrypto/formats"]
+# pre-releases not yet on crates.io, pulled from the upstream repo;
+# plus pkcs12_builder, which is not published on crates.io at all and
+# is pinned by git rev in payvand-identity/Cargo.toml.
+allow-git = [
+    "https://github.com/RustCrypto/formats",
+    "https://github.com/carl-wallace/pkcs12_builder",
+]

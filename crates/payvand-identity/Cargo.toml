@@ -27,7 +27,9 @@ legacy-pbe = ["rustcrypto"]
 payvand-application = { path = "../payvand-application" }
 payvand-crypto = { path = "../payvand-crypto" }
 payvand-domain = { path = "../payvand-domain" }
-pkcs12_builder = { version = "0.1", features = ["legacy"], optional = true }
+# Not published on crates.io (verified in CI: "no matching package");
+# pin the upstream git revision instead.
+pkcs12_builder = { git = "https://github.com/carl-wallace/pkcs12_builder", rev = "d014c3e3b75b2eb92b588dfca25d4cfaa65de2b2", features = ["legacy"], optional = true }
 rcgen = { version = "0.14", optional = true }
 # Versions must match `pkcs12_builder`'s graph (x509-cert 0.3 / der 0.8).
 x509-cert = { version = "0.3", optional = true }
