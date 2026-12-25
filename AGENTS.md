@@ -6,6 +6,7 @@ Build Payvand (پیوند), a private-by-default native cross-platform app for c
 - Use Rust for all application, domain, security, PDF, storage, and platform logic.
 - GUI: Slint with Rust. Slint UI declarations are compiled into the native application. This is not HTML, CSS, JavaScript, or a browser.
 - Forbidden: WebView, Electron, Tauri, browser runtime, HTML/CSS/JavaScript, local HTTP server, Node, Python, .NET, Qt, or a heavy managed runtime.
+- **Do not migrate Payvand to Anthropic Rattle or Rattle Native.** ADR-0001 documents the evidence and decision. Reconsider only through a new ADR and after every revisit criterion in that document is proven.
 - Targets: Windows, Linux (Arch Linux is release-critical), macOS, Android arm64, iOS arm64.
 - Use native OS window/event integration and native file/document pickers, lifecycle, share sheets, safe areas, and menus through platform adapters where feasible.
 - Slint controls are custom-rendered rather than literally Win32/GTK/AppKit/UIKit widgets. Be truthful about that trade-off. The app is a compiled native executable with no WebView.
