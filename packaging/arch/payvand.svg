@@ -1,0 +1,7 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 128 128" role="img" aria-label="Payvand link mark">
+  <rect x="4" y="4" width="120" height="120" rx="26" fill="#0A0D0B"/>
+  <rect x="4" y="4" width="120" height="120" rx="26" fill="none" stroke="#232B26" stroke-width="3"/>
+  <!-- two interlocking rounded links forming a bond (پیوند) -->
+  <rect x="24" y="46" width="52" height="30" rx="15" fill="none" stroke="#24EA87" stroke-width="9"/>
+  <rect x="52" y="52" width="52" height="30" rx="15" fill="none" stroke="#EEF4F0" stroke-width="9"/>
+</svg>

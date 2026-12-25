@@ -1,0 +1,100 @@
+//! Native platform ports: file pickers, clock, share targets.
+//!
+//! Desktop/mobile implementations (native dialogs, Android/iOS adapters)
+//! land in Phase 6 behind these traits. The stub below distinguishes
+//! "user cancelled" (`Ok(None)`) from "platform integration unavailable"
+//! (`Err(Unavailable)`) so the UI never shows a fake success.
+
+use std::fmt;
+use std::path::{Path, PathBuf};
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum PlatformError {
+    Unavailable,
+    /// User dismissed the picker.
+    Cancelled,
+    Failed(String),
+}
+
+impl fmt::Display for PlatformError {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        match self {
+            Self::Unavailable => f.write_str("native platform service unavailable in this build"),
+            Self::Cancelled => f.write_str("cancelled by user"),
+            Self::Failed(msg) => write!(f, "platform error: {msg}"),
+        }
+    }
+}
+
+impl std::error::Error for PlatformError {}
+
+pub trait NativeFilePicker {
+    /// # Errors
+    /// [`PlatformError`] when no native picker is available or it fails.
+    fn open_pdf(&self) -> Result<Option<PathBuf>, PlatformError>;
+    /// # Errors
+    /// [`PlatformError`] when no native picker is available or it fails.
+    fn open_identity_file(&self) -> Result<Option<PathBuf>, PlatformError>;
+    /// # Errors
+    /// [`PlatformError`] when no native picker is available or it fails.
+    fn save_pdf(
+        &self,
+        suggested_name: &str,
+        source: &Path,
+    ) -> Result<Option<PathBuf>, PlatformError>;
+}
+
+pub trait Clock {
+    fn now_unix(&self) -> i64;
+}
+
+/// Wall clock from the operating system (seconds since the Unix epoch).
+#[derive(Debug, Default)]
+pub struct SystemClock;
+
+impl Clock for SystemClock {
+    fn now_unix(&self) -> i64 {
+        std::time::SystemTime::now()
+            .duration_since(std::time::UNIX_EPOCH)
+            .map_or(0, |duration| {
+                i64::try_from(duration.as_secs()).unwrap_or(i64::MAX)
+            })
+    }
+}
+
+/// Build without native dialogs wired in. Fails honestly instead of
+/// pretending a picker opened.
+#[derive(Debug, Default)]
+pub struct UnavailableFilePicker;
+
+impl NativeFilePicker for UnavailableFilePicker {
+    fn open_pdf(&self) -> Result<Option<PathBuf>, PlatformError> {
+        Err(PlatformError::Unavailable)
+    }
+    fn open_identity_file(&self) -> Result<Option<PathBuf>, PlatformError> {
+        Err(PlatformError::Unavailable)
+    }
+    fn save_pdf(
+        &self,
+        _suggested_name: &str,
+        _source: &Path,
+    ) -> Result<Option<PathBuf>, PlatformError> {
+        Err(PlatformError::Unavailable)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn unavailable_picker_is_not_a_cancellation() {
+        let picker = UnavailableFilePicker;
+        assert_eq!(picker.open_pdf(), Err(PlatformError::Unavailable));
+    }
+
+    #[test]
+    fn system_clock_is_plausible() {
+        assert!(SystemClock.now_unix() > 1_000_000_000);
+    }
+}

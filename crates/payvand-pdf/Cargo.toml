@@ -1,0 +1,14 @@
+[package]
+name = "payvand-pdf"
+edition.workspace = true
+license.workspace = true
+version.workspace = true
+authors.workspace = true
+description = "PDF safety limits and the Phase 0 signing-engine adapter boundary"
+
+[dependencies]
+payvand-application = { path = "../payvand-application" }
+payvand-domain = { path = "../payvand-domain" }
+
+[lints]
+workspace = true

@@ -1,0 +1,37 @@
+[workspace]
+resolver = "2"
+members = [
+    "apps/payvand-app",
+    "apps/payvand-cli",
+    "crates/payvand-domain",
+    "crates/payvand-application",
+    "crates/payvand-crypto",
+    "crates/payvand-evidence",
+    "crates/payvand-identity",
+    "crates/payvand-localization",
+    "crates/payvand-pdf",
+    "crates/payvand-pdf-create",
+    "crates/payvand-platform",
+    "crates/payvand-storage",
+]
+
+[workspace.package]
+edition = "2024"
+license = "GPL-3.0-or-later"
+version = "0.1.0"
+authors = ["Payvand contributors"]
+
+[workspace.lints.clippy]
+all = "warn"
+pedantic = { level = "warn", priority = -1 }
+
+# Candidate release profile from docs/BUILD_AND_RELEASE.md.
+# Benchmark opt-level="z" and fat LTO separately before changing.
+[profile.release]
+opt-level = "s"
+lto = "thin"
+codegen-units = 1
+strip = "symbols"
+debug = 0
+incremental = false
+panic = "abort"

@@ -1,0 +1,42 @@
+name: Security
+
+on:
+  pull_request:
+  push:
+    branches: [main]
+  schedule:
+    # Weekly advisory refresh (Mondays 06:17 UTC).
+    - cron: "17 6 * * 1"
+
+permissions:
+  contents: read
+
+jobs:
+  audit:
+    name: cargo audit
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+      # actions-rust-lang/setup-rust-toolchain v2.0.2
+      - uses: actions-rust-lang/setup-rust-toolchain@3f76200202540b8520e0c156f4476e06c333d410
+      # taiki-e/install-action v2.91.9 (prebuilt cargo-audit binary)
+      - uses: taiki-e/install-action@22bcfa50df7492e061fabef284e558f934ac863e
+        with:
+          tool: cargo-audit
+      - run: cargo audit
+
+  deny:
+    name: cargo deny (licenses / bans / sources)
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+      # EmbarkStudios/cargo-deny-action v2.1.5
+      - uses: EmbarkStudios/cargo-deny-action@bb119f768ea239e765aeaef5769558d4f21213aa
+        with:
+          command: check
+          command-arguments: licenses bans sources
+
+# NOTE: actions/dependency-review-action is intentionally not enabled:
+# its dependency-graph diff API returns Forbidden for this private
+# repository. License/ban/source review is covered by cargo-deny above
+# until the dependency graph is enabled.

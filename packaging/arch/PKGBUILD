@@ -1,0 +1,38 @@
+# Maintainer: Payvand contributors
+# Arch Linux package — release-critical (docs/BUILD_AND_RELEASE.md §5).
+# Built and verified in an Arch environment with makepkg; never label an
+# Ubuntu-built binary as an Arch package.
+pkgname=payvand
+pkgver=0.1.0
+pkgrel=1
+pkgdesc="Offline-first native app for creating, signing, exchanging and verifying general electronic documents (پیوند)"
+arch=('x86_64')
+url="https://github.com/srlky0088/payvand"
+# Provisional pending owner confirmation before first binary distribution
+# (docs/DECISIONS.md ADR-0009, docs/LICENSING.md).
+license=('GPL-3.0-or-later')
+depends=('glibc' 'gcc-libs')
+makedepends=('cargo' 'rust')
+# The GUI binary is produced by the Phase 0 CI gate (Slint). Until the
+# first tagged release, build from the git checkout at $pkgver.
+source=("git+https://github.com/srlky0088/payvand.git#tag=v${pkgver}")
+sha256sums=('SKIP')
+# ^ Replace with the real tarball checksum at release time; record the
+#   Arch image digest and package versions in the release notes.
+
+build() {
+  cd "${srcdir}/payvand"
+  # Locked, release profile from the workspace Cargo.toml.
+  cargo build --release --locked --offline 2>/dev/null || cargo build --release --locked
+}
+
+package() {
+  cd "${srcdir}/payvand"
+  install -Dm755 "target/release/payvand-app" "${pkgdir}/usr/bin/payvand"
+  install -Dm644 "target/release/payvand-cli" "${pkgdir}/usr/bin/payvand-cli"
+  install -Dm644 "packaging/arch/payvand.desktop" "${pkgdir}/usr/share/applications/payvand.desktop"
+  install -Dm644 "packaging/arch/payvand.svg" "${pkgdir}/usr/share/icons/hicolor/scalable/apps/payvand.svg"
+  install -Dm644 "docs/LICENSING.md" "${pkgdir}/usr/share/doc/${pkgname}/LICENSING.md"
+}
+
+# No daemon, service, autostart, or background agent is installed.

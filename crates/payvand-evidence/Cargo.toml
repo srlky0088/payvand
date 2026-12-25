@@ -1,0 +1,13 @@
+[package]
+name = "payvand-evidence"
+edition.workspace = true
+license.workspace = true
+version.workspace = true
+authors.workspace = true
+description = "Public-only evidence bundle manifests for Payvand"
+
+[dependencies]
+payvand-domain = { path = "../payvand-domain" }
+
+[lints]
+workspace = true

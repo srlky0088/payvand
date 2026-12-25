@@ -1,0 +1,10 @@
+[package]
+name = "payvand-domain"
+edition.workspace = true
+license.workspace = true
+version.workspace = true
+authors.workspace = true
+description = "Payvand pure domain model: documents, identities, signatures, verification reports"
+
+[lints]
+workspace = true

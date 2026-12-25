@@ -1,0 +1,10 @@
+[package]
+name = "payvand-crypto"
+edition.workspace = true
+license.workspace = true
+version.workspace = true
+authors.workspace = true
+description = "Secret handling and public fingerprint formatting for Payvand"
+
+[lints]
+workspace = true

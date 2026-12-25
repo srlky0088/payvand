@@ -1,0 +1,365 @@
+//! Metadata storage for Payvand documents.
+//!
+//! Phase 0/1 implementation: an in-memory store (tests, CLI demos) and a
+//! JSON file store with atomic replace (write temp file in the same
+//! directory, then rename; owner-only permissions on Unix). This keeps
+//! the workspace buildable and testable offline with the standard
+//! library only. The production SQLite store (`rusqlite`, minimal
+//! features) implements the same [`DocumentStore`] port in Phase 1 CI
+//! gates; the JSON format here is the interim on-disk shape and carries
+//! metadata only — never document bodies in logs, passwords, or keys
+//! (PDF bytes and P12 files remain user-controlled files).
+
+mod json;
+
+use json::JsonValue;
+use payvand_application::DocumentStore;
+use payvand_domain::{Document, DocumentKind, Participant, ParticipantRole};
+use std::cell::RefCell;
+use std::path::{Path, PathBuf};
+
+const STORE_VERSION: i64 = 1;
+
+// ---------------------------------------------------------------------------
+// Document <-> JSON
+// ---------------------------------------------------------------------------
+
+fn kind_to_json(kind: &DocumentKind) -> JsonValue {
+    gently_object(vec![
+        ("key", JsonValue::Str(kind.key().to_owned())),
+        (
+            "custom",
+            match kind.custom_name() {
+                Some(name) => JsonValue::Str(name.to_owned()),
+                None => JsonValue::Null,
+            },
+        ),
+    ])
+}
+
+fn kind_from_json(value: &JsonValue) -> Option<DocumentKind> {
+    let key = value.get("key")?.as_str()?;
+    let custom = value.get("custom").and_then(JsonValue::as_str);
+    Some(match key {
+        "agreement" => DocumentKind::Agreement,
+        "commitment" => DocumentKind::Commitment,
+        "request" => DocumentKind::Request,
+        "consent" => DocumentKind::Consent,
+        "declaration" => DocumentKind::Declaration,
+        "notice" => DocumentKind::Notice,
+        "minutes" => DocumentKind::Minutes,
+        "custom" => DocumentKind::Custom(custom?.to_owned()),
+        _ => return None,
+    })
+}
+
+fn role_to_json(role: &ParticipantRole) -> JsonValue {
+    gently_object(vec![
+        ("key", JsonValue::Str(role.key().to_owned())),
+        (
+            "custom",
+            match role.custom_name() {
+                Some(name) => JsonValue::Str(name.to_owned()),
+                None => JsonValue::Null,
+            },
+        ),
+    ])
+}
+
+fn role_from_json(value: &JsonValue) -> Option<ParticipantRole> {
+    let key = value.get("key")?.as_str()?;
+    let custom = value.get("custom").and_then(JsonValue::as_str);
+    Some(match key {
+        "author" => ParticipantRole::Author,
+        "signer" => ParticipantRole::Signer,
+        "witness" => ParticipantRole::Witness,
+        "recipient" => ParticipantRole::Recipient,
+        "custom" => ParticipantRole::Custom(custom?.to_owned()),
+        _ => return None,
+    })
+}
+
+fn gently_object(pairs: Vec<(&str, JsonValue)>) -> JsonValue {
+    JsonValue::Object(
+        pairs
+            .into_iter()
+            .map(|(key, value)| (key.to_owned(), value))
+            .collect(),
+    )
+}
+
+#[must_use]
+pub fn document_to_json(document: &Document) -> JsonValue {
+    gently_object(vec![
+        ("body", JsonValue::Str(document.body.clone())),
+        ("created_unix", JsonValue::Number(document.created_unix)),
+        (
+            "financial_note",
+            match &document.financial_note {
+                Some(note) => JsonValue::Str(note.clone()),
+                None => JsonValue::Null,
+            },
+        ),
+        ("id", JsonValue::Str(document.id.clone())),
+        ("kind", kind_to_json(&document.kind)),
+        ("language", JsonValue::Str(document.language.clone())),
+        (
+            "participants",
+            JsonValue::Array(
+                document
+                    .participants
+                    .iter()
+                    .map(|p| {
+                        gently_object(vec![
+                            ("display_name", JsonValue::Str(p.display_name.clone())),
+                            ("id", JsonValue::Str(p.id.clone())),
+                            ("role", role_to_json(&p.role)),
+                        ])
+                    })
+                    .collect(),
+            ),
+        ),
+        ("revision", JsonValue::Number(i64::from(document.revision))),
+        ("subject", JsonValue::Str(document.subject.clone())),
+        ("title", JsonValue::Str(document.title.clone())),
+    ])
+}
+
+#[must_use]
+pub fn document_from_json(value: &JsonValue) -> Option<Document> {
+    let participants = value
+        .get("participants")?
+        .as_array()?
+        .iter()
+        .map(|item| {
+            Some(Participant {
+                id: item.get("id")?.as_str()?.to_owned(),
+                display_name: item.get("display_name")?.as_str()?.to_owned(),
+                role: role_from_json(item.get("role")?)?,
+            })
+        })
+        .collect::<Option<Vec<_>>>()?;
+    Some(Document {
+        id: value.get("id")?.as_str()?.to_owned(),
+        title: value.get("title")?.as_str()?.to_owned(),
+        subject: value
+            .get("subject")?
+            .as_str()
+            .unwrap_or_default()
+            .to_owned(),
+        kind: kind_from_json(value.get("kind")?)?,
+        language: value
+            .get("language")
+            .and_then(JsonValue::as_str)
+            .unwrap_or("fa")
+            .to_owned(),
+        body: value.get("body")?.as_str()?.to_owned(),
+        participants,
+        revision: value.get("revision")?.as_i64()?.try_into().ok()?,
+        created_unix: value.get("created_unix")?.as_i64()?,
+        financial_note: value
+            .get("financial_note")
+            .and_then(JsonValue::as_str)
+            .map(ToOwned::to_owned),
+    })
+}
+
+// ---------------------------------------------------------------------------
+// Stores
+// ---------------------------------------------------------------------------
+
+/// Process-local store for tests and demos.
+#[derive(Debug, Default)]
+pub struct InMemoryDocumentStore {
+    documents: RefCell<Vec<Document>>,
+}
+
+impl InMemoryDocumentStore {
+    #[must_use]
+    pub fn new() -> Self {
+        Self::default()
+    }
+}
+
+impl DocumentStore for InMemoryDocumentStore {
+    fn save_document(&self, document: &Document) -> Result<(), String> {
+        let mut documents = self.documents.borrow_mut();
+        if let Some(existing) = documents.iter_mut().find(|d| d.id == document.id) {
+            *existing = document.clone();
+        } else {
+            documents.push(document.clone());
+        }
+        Ok(())
+    }
+
+    fn load_document(&self, id: &str) -> Result<Option<Document>, String> {
+        Ok(self.documents.borrow().iter().find(|d| d.id == id).cloned())
+    }
+
+    fn list_documents(&self) -> Result<Vec<Document>, String> {
+        Ok(self.documents.borrow().clone())
+    }
+}
+
+/// JSON file store: `{"version":1,"documents":[...]}` written atomically.
+#[derive(Debug, Clone)]
+pub struct JsonFileDocumentStore {
+    path: PathBuf,
+}
+
+impl JsonFileDocumentStore {
+    #[must_use]
+    pub fn new(path: impl Into<PathBuf>) -> Self {
+        Self { path: path.into() }
+    }
+
+    #[must_use]
+    pub fn path(&self) -> &Path {
+        &self.path
+    }
+
+    fn read_all(&self) -> Result<Vec<Document>, String> {
+        if !self.path.exists() {
+            return Ok(Vec::new());
+        }
+        let text = std::fs::read_to_string(&self.path)
+            .map_err(|err| format!("cannot read metadata store: {err}"))?;
+        if text.trim().is_empty() {
+            return Ok(Vec::new());
+        }
+        let parsed = json::parse(&text).ok_or("metadata store is not valid JSON")?;
+        let documents = parsed
+            .get("documents")
+            .and_then(JsonValue::as_array)
+            .ok_or("metadata store has no documents array")?;
+        documents
+            .iter()
+            .map(|item| {
+                document_from_json(item)
+                    .ok_or_else(|| "metadata store has a malformed document".to_owned())
+            })
+            .collect()
+    }
+
+    fn write_all(&self, documents: &[Document]) -> Result<(), String> {
+        let root = gently_object(vec![
+            (
+                "documents",
+                JsonValue::Array(documents.iter().map(document_to_json).collect()),
+            ),
+            ("version", JsonValue::Number(STORE_VERSION)),
+        ]);
+        let text = root.to_json_string();
+        let parent = self
+            .path
+            .parent()
+            .filter(|parent| !parent.as_os_str().is_empty())
+            .unwrap_or_else(|| Path::new("."));
+        std::fs::create_dir_all(parent)
+            .map_err(|err| format!("cannot create metadata directory: {err}"))?;
+        let tmp_path = parent.join(".payvand-metadata.tmp");
+        write_with_owner_only_permissions(&tmp_path, &text)?;
+        std::fs::rename(&tmp_path, &self.path)
+            .map_err(|err| format!("cannot replace metadata store: {err}"))?;
+        Ok(())
+    }
+}
+
+fn write_with_owner_only_permissions(path: &Path, text: &str) -> Result<(), String> {
+    #[cfg(unix)]
+    {
+        use std::io::Write;
+        use std::os::unix::fs::OpenOptionsExt;
+        let mut file = std::fs::OpenOptions::new()
+            .write(true)
+            .create(true)
+            .truncate(true)
+            .mode(0o600)
+            .open(path)
+            .map_err(|err| format!("cannot create metadata store: {err}"))?;
+        file.write_all(text.as_bytes())
+            .map_err(|err| format!("cannot write metadata store: {err}"))?;
+        Ok(())
+    }
+    #[cfg(not(unix))]
+    {
+        std::fs::write(path, text).map_err(|err| format!("cannot write metadata store: {err}"))
+    }
+}
+
+impl DocumentStore for JsonFileDocumentStore {
+    fn save_document(&self, document: &Document) -> Result<(), String> {
+        let mut documents = self.read_all()?;
+        if let Some(existing) = documents.iter_mut().find(|d| d.id == document.id) {
+            *existing = document.clone();
+        } else {
+            documents.push(document.clone());
+        }
+        self.write_all(&documents)
+    }
+
+    fn load_document(&self, id: &str) -> Result<Option<Document>, String> {
+        Ok(self.read_all()?.into_iter().find(|d| d.id == id))
+    }
+
+    fn list_documents(&self) -> Result<Vec<Document>, String> {
+        self.read_all()
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn sample_document() -> Document {
+        Document::new(
+            "doc-1",
+            "قرارداد «همکاری»",
+            "موضوع: سند نمونه",
+            DocumentKind::Agreement,
+            "«طرفین» توافق کردند؛ متن آزمایشی با نیم‌فاصله و \"نقل‌قول\".",
+            vec![
+                Participant::new("p1", "علی رضایی", ParticipantRole::Signer).unwrap(),
+                Participant::new("p2", "شرکت ABC", ParticipantRole::Author).unwrap(),
+            ],
+            1_700_000_000,
+        )
+        .unwrap()
+    }
+
+    #[test]
+    fn in_memory_upsert_replaces_by_id() {
+        let store = InMemoryDocumentStore::new();
+        store.save_document(&sample_document()).unwrap();
+        let mut updated = sample_document();
+        updated.revision = 2;
+        store.save_document(&updated).unwrap();
+        assert_eq!(store.list_documents().unwrap().len(), 1);
+        assert_eq!(store.load_document("doc-1").unwrap().unwrap().revision, 2);
+        assert!(store.load_document("nope").unwrap().is_none());
+    }
+
+    #[test]
+    fn document_json_roundtrips_persian_and_zwnj() {
+        let document = sample_document();
+        let json = document_to_json(&document).to_json_string();
+        let parsed = json::parse(&json).unwrap();
+        assert_eq!(document_from_json(&parsed), Some(document));
+    }
+
+    #[test]
+    fn json_file_store_persists_atomically() {
+        let dir = std::env::temp_dir().join(format!("payvand-storage-test-{}", std::process::id()));
+        let path = dir.join("metadata.json");
+        let _ = std::fs::remove_dir_all(&dir);
+        let store = JsonFileDocumentStore::new(&path);
+        store.save_document(&sample_document()).unwrap();
+        let reopened = JsonFileDocumentStore::new(&path);
+        let loaded = reopened.load_document("doc-1").unwrap().unwrap();
+        assert_eq!(loaded.title, "قرارداد «همکاری»");
+        assert_eq!(loaded.participants.len(), 2);
+        // Temp file must not linger after the atomic rename.
+        assert!(!dir.join(".payvand-metadata.tmp").exists());
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+}
