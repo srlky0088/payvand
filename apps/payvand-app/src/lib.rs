@@ -1,12 +1,14 @@
 //! Payvand application composition root.
 //!
 //! Without the `gui` feature this crate is a headless core reporter.
-//! With `gui`, the Slint UI in `ui/` is compiled natively (no WebView)
+//! With `gui`, the Slint UI in `ui/` is compiled natively (no `WebView`)
 //! and wired to the page's callbacks. Android uses the activity
 //! backend (`android_main`); desktop/iOS use winit via the binary.
 
 use payvand_platform::{Clock as _, SystemClock};
+#[cfg(feature = "gui")]
 use std::cell::RefCell;
+#[cfg(feature = "gui")]
 use std::rc::Rc;
 
 #[cfg(feature = "gui")]
