@@ -78,19 +78,25 @@ jobs:
           fi
       - name: Independent cross-checks (Poppler pdfsig + pdftotext)
         run: |
-          set -e
+          set +e
           A=phase0-artifacts
+          ls -la "$A"
+          FAIL=0
           for f in signed1.pdf signed2.pdf; do
             echo "== pdfsig $f =="
-            pdfsig "$A/$f" | tee "/tmp/$f.txt" || true
-            grep -q "Signature is Valid" "/tmp/$f.txt"
-            grep -q "Total document signed" "/tmp/$f.txt"
+            pdfsig "$A/$f" > "/tmp/$f.txt" 2>&1
+            cat "/tmp/$f.txt"
+            grep -q "Signature is Valid" "/tmp/$f.txt" || { echo "::error::pdfsig: no 'Signature is Valid' in $f"; FAIL=1; }
+            grep -q "Total document signed" "/tmp/$f.txt" || { echo "::error::pdfsig: not 'Total document signed' in $f"; FAIL=1; }
           done
-          test "$(grep -c 'Signature is Valid' /tmp/signed2.pdf.txt)" = "2"
+          COUNT2=$(grep -c "Signature is Valid" /tmp/signed2.pdf.txt || true)
+          echo "signed2 valid signatures: $COUNT2"
+          [ "$COUNT2" = "2" ] || { echo "::error::pdfsig: expected 2 valid signatures in signed2.pdf, got $COUNT2"; FAIL=1; }
           echo "== pdftotext persian.pdf =="
-          pdftotext "$A/persian.pdf" - | tee /tmp/persian.txt
-          grep -q "قرارداد" /tmp/persian.txt
-          echo "Independent Poppler checks PASSED"
+          pdftotext "$A/persian.pdf" /tmp/persian.txt 2>&1
+          cat /tmp/persian.txt
+          grep -q "قرارداد" /tmp/persian.txt || { echo "::error::pdftotext: Persian title missing: $(head -c 600 /tmp/persian.txt | tr '\n' ' ')"; FAIL=1; }
+          [ $FAIL -eq 0 ] && echo "Independent Poppler checks PASSED" || exit 1
       - name: Release build (GUI + signing CLI) with size/startup measurement
         run: |
           set -e
