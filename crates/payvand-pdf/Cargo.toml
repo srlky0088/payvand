@@ -10,11 +10,11 @@ description = "PDF safety limits and the Phase 0 PAdES engine adapter (pdf_signe
 default = []
 # Phase 0 adapter: real PAdES sign/verify via the maintained pure-Rust
 # `pdf_signer` crate (GPL-3.0-or-later, like this project).
-pdf-signer = ["dep:pdf_signer", "payvand-crypto/sha256"]
+pdf-signer = ["dep:pdf_signer", "dep:payvand-crypto", "payvand-crypto/sha256"]
 
 [dependencies]
 payvand-application = { path = "../payvand-application" }
-payvand-crypto = { path = "../payvand-crypto" }
+payvand-crypto = { path = "../payvand-crypto", optional = true }
 payvand-domain = { path = "../payvand-domain" }
 pdf_signer = { version = "0.3", optional = true }
 

@@ -11,6 +11,8 @@ default = []
 # Phase 0 real signing/verification: PKCS#12 identity adapter +
 # pdf_signer PAdES engine. Without it, sign/verify fail closed.
 signing = [
+    "dep:payvand-identity",
+    "dep:payvand-pdf",
     "payvand-crypto/sha256",
     "payvand-identity/rustcrypto",
     "payvand-pdf/pdf-signer",
@@ -22,9 +24,9 @@ payvand-application = { path = "../../crates/payvand-application" }
 payvand-crypto = { path = "../../crates/payvand-crypto" }
 payvand-domain = { path = "../../crates/payvand-domain" }
 payvand-evidence = { path = "../../crates/payvand-evidence" }
-payvand-identity = { path = "../../crates/payvand-identity" }
+payvand-identity = { path = "../../crates/payvand-identity", optional = true }
 payvand-localization = { path = "../../crates/payvand-localization" }
-payvand-pdf = { path = "../../crates/payvand-pdf" }
+payvand-pdf = { path = "../../crates/payvand-pdf", optional = true }
 payvand-pdf-create = { path = "../../crates/payvand-pdf-create" }
 payvand-platform = { path = "../../crates/payvand-platform" }
 payvand-storage = { path = "../../crates/payvand-storage" }

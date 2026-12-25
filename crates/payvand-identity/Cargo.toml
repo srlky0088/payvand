@@ -11,6 +11,7 @@ default = []
 # Phase 0 adapter: real PKCS#12 create/import via maintained RustCrypto
 # ecosystem crates (`pkcs12_builder`, `rcgen`, `p256`, `x509-cert`).
 rustcrypto = [
+    "dep:payvand-application",
     "dep:pkcs12_builder",
     "dep:rcgen",
     "dep:x509-cert",
@@ -24,7 +25,7 @@ rustcrypto = [
 legacy-pbe = ["rustcrypto"]
 
 [dependencies]
-payvand-application = { path = "../payvand-application" }
+payvand-application = { path = "../payvand-application", optional = true }
 payvand-crypto = { path = "../payvand-crypto" }
 payvand-domain = { path = "../payvand-domain" }
 # Not published on crates.io (verified in CI: "no matching package");
