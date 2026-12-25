@@ -29,7 +29,7 @@ jobs:
       - name: System libraries for GUI build + independent PDF checkers
         run: |
           sudo apt-get update -qq
-          sudo apt-get install -y -qq poppler-utils xvfb libxkbcommon-dev libwayland-dev libx11-dev libgl1-mesa-dev pkg-config
+          sudo apt-get install -y -qq poppler-utils xvfb libxkbcommon-dev libwayland-dev libx11-dev libgl1-mesa-dev libfontconfig1-dev fontconfig pkg-config
       # The committed Cargo.lock predates the Phase 0 dependency graph;
       # regenerate it deterministically from the manifests each run
       # until a refreshed lockfile is committed from a networked host.
@@ -43,7 +43,7 @@ jobs:
       - name: Clippy workspace (diagnose)
         run: |
           if ! CARGO_TERM_COLOR=never cargo clippy --workspace --all-targets --locked -- -D warnings 2> /tmp/clippy.err; then
-            echo "::error::CLIPPY WORKSPACE FAILED: $(grep -E '^error| --> ' /tmp/clippy.err | head -24 | tr '\n' ' ' | head -c 1700)"
+            echo "::error::CLIPPY WORKSPACE FAILED: $(grep -E '^error| --> |failed to run custom build|pkg-config|No such file' /tmp/clippy.err | head -24 | tr '\n' ' ' | head -c 1700)"
             exit 1
           fi
       - name: Clippy with Phase 0 feature adapters (diagnose)
@@ -51,7 +51,7 @@ jobs:
           for spec in "payvand-crypto sha256" "payvand-identity rustcrypto" "payvand-pdf pdf-signer" "payvand-pdf-create printpdf" "payvand-cli signing" "payvand-app gui"; do
             set -- $spec
             if ! CARGO_TERM_COLOR=never cargo clippy -p "$1" --features "$2" --all-targets --locked -- -D warnings 2> /tmp/clippy.err; then
-              echo "::error::CLIPPY $1 FAILED: $(grep -E '^error| --> ' /tmp/clippy.err | head -24 | tr '\n' ' ' | head -c 1700)"
+              echo "::error::CLIPPY $1 FAILED: $(grep -E '^error| --> |failed to run custom build|pkg-config|No such file' /tmp/clippy.err | head -24 | tr '\n' ' ' | head -c 1700)"
               exit 1
             fi
           done
