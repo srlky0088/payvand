@@ -62,10 +62,10 @@ impl fmt::Display for PdfAdapterError {
 impl std::error::Error for PdfAdapterError {}
 
 fn now_unix() -> i64 {
-    SystemTime::now()
-        .duration_since(UNIX_EPOCH)
-        .map(|d| i64::try_from(d.as_secs()).unwrap_or(i64::MAX))
-        .unwrap_or(0)
+    match SystemTime::now().duration_since(UNIX_EPOCH) {
+        Ok(d) => i64::try_from(d.as_secs()).unwrap_or(i64::MAX),
+        Err(_) => 0,
+    }
 }
 
 /// Map a `pdf_signer` report onto the domain's eight dimensions.
@@ -74,7 +74,7 @@ fn now_unix() -> i64 {
 /// Document timestamps (`is_timestamp`) are folded into the preceding
 /// signer's timestamp dimension instead of becoming signers.
 fn map_report(
-    report: pdf_signer::SignatureReport,
+    report: &pdf_signer::SignatureReport,
     document_sha256_hex: String,
     verified_unix: i64,
 ) -> VerificationReport {
@@ -140,17 +140,9 @@ fn map_report(
 }
 
 /// Production `PAdES` engine (`pdf_signer` adapter).
-#[derive(Debug, Clone, Copy)]
+#[derive(Debug, Clone, Copy, Default)]
 pub struct PdfSignerEngine {
     pub limits: PdfLimits,
-}
-
-impl Default for PdfSignerEngine {
-    fn default() -> Self {
-        Self {
-            limits: PdfLimits::default(),
-        }
-    }
 }
 
 impl PdfSignerEngine {
@@ -164,7 +156,7 @@ impl PdfSignerEngine {
         std::fs::read(path).map_err(|_| PdfAdapterError::ReadFailed(path.display().to_string()))
     }
 
-    fn verify_bytes(&self, bytes: &[u8]) -> Result<pdf_signer::SignatureReport, String> {
+    fn verify_bytes(bytes: &[u8]) -> Result<pdf_signer::SignatureReport, String> {
         pdf_signer::verify_pdf_bytes(bytes).map_err(|err| err.to_string())
     }
 }
@@ -200,11 +192,11 @@ impl PdfSignatureEngine for PdfSignerEngine {
             return Err(SigningError::Signer(SignerError::Unavailable));
         };
 
-        let mut options = pdf_signer::SignOptions::default();
-        options.pades_level = pdf_signer::PadesLevel::Bb;
-        if let Some(text) = &request.visible_appearance_text {
-            options.reason = Some(text.clone());
-        }
+        let options = pdf_signer::SignOptions {
+            pades_level: pdf_signer::PadesLevel::Bb,
+            reason: request.visible_appearance_text.clone(),
+            ..pdf_signer::SignOptions::default()
+        };
 
         let signed_bytes = pdf_signer::sign_pdf_bytes(&unsigned, pkcs12, password, &options)
             .map_err(|err| SigningError::Rejected(format!("signing engine: {err}")))?;
@@ -220,7 +212,7 @@ impl PdfSignatureEngine for PdfSignerEngine {
         }
 
         let output_sha256_hex = hex_lower(&sha256_digest(&signed_bytes));
-        let verified = map_report(report, output_sha256_hex.clone(), now_unix());
+        let verified = map_report(&report, output_sha256_hex.clone(), now_unix());
 
         // Write via a sibling temp file + rename so a crash cannot leave
         // a half-written file at the requested output path.
@@ -249,11 +241,9 @@ impl PdfSignatureEngine for PdfSignerEngine {
             PdfAdapterError::TooLarge(_) => VerifyError::LimitsExceeded,
             other => VerifyError::Rejected(other.to_string()),
         })?;
-        let report = self
-            .verify_bytes(&bytes)
-            .map_err(|msg| VerifyError::Rejected(msg))?;
+        let report = self.verify_bytes(&bytes).map_err(VerifyError::Rejected)?;
         Ok(map_report(
-            report,
+            &report,
             hex_lower(&sha256_digest(&bytes)),
             now_unix(),
         ))
