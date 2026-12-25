@@ -32,8 +32,11 @@ pedantic = { level = "warn", priority = -1 }
 # `[sources] allowed git` and docs/PHASE0_REPORT.md). Remove once
 # RustCrypto publishes stable releases.
 [patch.crates-io]
-cms = { git = "https://github.com/RustCrypto/formats.git" }
-pkcs12 = { git = "https://github.com/RustCrypto/formats.git" }
+# Pinned to the formats revision contemporaneous with the pinned
+# pkcs12_builder rev (2026-11-29): later formats revisions changed
+# APIs pkcs12_builder was written against.
+cms = { git = "https://github.com/RustCrypto/formats.git", rev = "b90098f2ce10c85386fd7420baa4b2e02f890222" }
+pkcs12 = { git = "https://github.com/RustCrypto/formats.git", rev = "b90098f2ce10c85386fd7420baa4b2e02f890222" }
 
 # Candidate release profile from docs/BUILD_AND_RELEASE.md.
 # Benchmark opt-level="z" and fat LTO separately before changing.

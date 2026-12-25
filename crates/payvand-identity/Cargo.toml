@@ -33,7 +33,8 @@ pkcs12_builder = { git = "https://github.com/carl-wallace/pkcs12_builder", rev =
 rcgen = { version = "0.14", optional = true }
 # Versions must match `pkcs12_builder`'s graph (x509-cert 0.3 / der 0.8).
 x509-cert = { version = "0.3", optional = true }
-der = { version = "0.8", optional = true }
+# Pinned: der 0.8.2+ changed ContextSpecific::from_der and breaks pkcs12_builder.
+der = { version = "=0.8.1", optional = true }
 p256 = { version = "0.13", features = ["pkcs8"], optional = true }
 rand = { version = "0.10", optional = true }
 
