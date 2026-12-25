@@ -12,9 +12,9 @@
 //! Poppler `pdfsig` cross-check in CI.
 
 #![cfg(feature = "pdf-signer")]
-#![allow(clippy::unused_crate_dependencies)]
+#![allow(unused_crate_dependencies)]
 
-use payvand_application::{PdfSignatureEngine, SignPdfRequest, SigningError};
+use payvand_application::{DocumentSigner as _, PdfSignatureEngine, SignPdfRequest, SigningError};
 use payvand_crypto::{SecretPassword, hex_lower, sha256_digest};
 use payvand_domain::{CmsStatus, IntegrityStatus, OverallStatus, RevisionStatus};
 use payvand_identity::adapter::{self, Pkcs12Signer};
