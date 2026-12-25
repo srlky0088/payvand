@@ -22,7 +22,7 @@ Payvand (پیوند) is an offline-first, native, cross-platform Rust applicatio
 8. `docs/REFERENCES.md`
 
 ## UI reference assets
-The repository contains the complete extracted design specification and exact color/layout tokens in `docs/UI_UX.md`. The original desktop and mobile screenshots are supplied in the separate `Payvand_Agent_Handoff.zip` handoff bundle; provide that ZIP to the coding agent as a reference attachment when visual comparison is needed. The screenshots are visual references only. The Payvand app must not contain web UI code or a WebView.
+The repository contains a committed [UI reference contact sheet](docs/ui-reference/ui-reference-overview.jpg), an asset guide (`docs/ui-reference/README.md`), and the complete extracted design specification and exact color/layout tokens in `docs/UI_UX.md`. The original desktop and mobile screenshots are supplied in the separate `Payvand_Agent_Handoff.zip` handoff bundle; provide that ZIP to the coding agent as a reference attachment when visual comparison is needed. The screenshots are visual references only. The Payvand app must not contain web UI code or a WebView.
 
 ## First milestone
 Do not scaffold the full product immediately. Complete Phase 0 first: prove Slint native builds on all five target families, prove encrypted PKCS#12 handling, prove PAdES signing and multi-signer incremental updates with a pure-Rust candidate, verify independently, and record actual binary/package sizes and resource measurements.
