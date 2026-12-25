@@ -17,10 +17,13 @@ jobs:
     runs-on: ubuntu-24.04
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
-      # rustsec/audit-check v2.0.0
-      - uses: rustsec/audit-check@69366f33c96575abad1ee0dba8212993eecbe998
+      # actions-rust-lang/setup-rust-toolchain v2.0.2
+      - uses: actions-rust-lang/setup-rust-toolchain@3f76200202540b8520e0c156f4476e06c333d410
+      # taiki-e/install-action v2.91.9 (prebuilt cargo-audit binary)
+      - uses: taiki-e/install-action@22bcfa50df7492e061fabef284e558f934ac863e
         with:
-          token: ${{ secrets.GITHUB_TOKEN }}
+          tool: cargo-audit
+      - run: cargo audit
 
   deny:
     name: cargo deny (licenses / bans / sources)
