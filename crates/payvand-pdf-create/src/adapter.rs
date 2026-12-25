@@ -28,7 +28,7 @@ const TOP_MM: f32 = 280.0;
 const BOTTOM_MM: f32 = 15.0;
 const FONT_SIZE_PT: f32 = 14.0;
 const LINE_HEIGHT_PT: f32 = 20.0;
-/// Lines that fit between TOP_MM (280mm) and BOTTOM_MM (15mm) at
+/// Lines that fit between `TOP_MM` (280mm) and `BOTTOM_MM` (15mm) at
 /// 20pt leading: floor(265mm / 7.06mm) = 37.
 const LINES_PER_PAGE: usize = 37;
 /// Layout width handed to the deterministic wrapper (≈78 chars at 14 pt
@@ -56,7 +56,7 @@ impl fmt::Display for PdfCreateError {
 
 impl std::error::Error for PdfCreateError {}
 
-fn page_ops(lines: &[String], font_handle: PdfFontHandle) -> Vec<Op> {
+fn page_ops(lines: &[String], font_handle: &PdfFontHandle) -> Vec<Op> {
     let mut ops = Vec::new();
     let mut y_mm = TOP_MM;
     for line in lines {
@@ -82,6 +82,10 @@ fn page_ops(lines: &[String], font_handle: PdfFontHandle) -> Vec<Op> {
 }
 
 /// Render a document to PDF bytes with the Persian text embedded.
+///
+/// # Errors
+/// [`PdfCreateError::FontFailed`] if the bundled font cannot be parsed,
+/// [`PdfCreateError::WriteFailed`] if serialization produces no output.
 pub fn render_pdf(document: &Document) -> Result<Vec<u8>, PdfCreateError> {
     let laid_out = layout_document(document, LAYOUT_CHARS);
     let font = ParsedFont::from_bytes(VAZIRMATN_REGULAR, 0, &mut Vec::new())
@@ -97,14 +101,14 @@ pub fn render_pdf(document: &Document) -> Result<Vec<u8>, PdfCreateError> {
         pages.push(PdfPage::new(
             Mm(PAGE_WIDTH_MM),
             Mm(PAGE_HEIGHT_MM),
-            page_ops(&[String::new()], handle),
+            page_ops(&[String::new()], &handle),
         ));
     } else {
         for chunk in chunks {
             pages.push(PdfPage::new(
                 Mm(PAGE_WIDTH_MM),
                 Mm(PAGE_HEIGHT_MM),
-                page_ops(chunk, handle.clone()),
+                page_ops(chunk, &handle),
             ));
         }
     }
@@ -117,15 +121,6 @@ pub fn render_pdf(document: &Document) -> Result<Vec<u8>, PdfCreateError> {
     }
     Ok(bytes)
 }
-
-/// Same as [`render_pdf`] but discards the document body after layout
-/// (convenience for callers that only need bytes).
-pub fn render_document_lines(document: &Document) -> Result<Vec<String>, PdfCreateError> {
-    let _ = render_pdf(document)?;
-    Ok(layout_document(document, LAYOUT_CHARS).lines)
-}
-
-const _: f32 = (TOP_MM - BOTTOM_MM) / (LINE_HEIGHT_PT * 25.4 / 72.0);
 
 #[cfg(test)]
 mod tests {
