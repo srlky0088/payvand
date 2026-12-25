@@ -1,8 +1,7 @@
 # cargo-deny configuration. License list is provisional until docs/LICENSING.md
 # verification is completed for every direct and transitive dependency.
-[advisories]
-yanked = "deny"
-vulnerability = "deny"
+# Advisory scanning runs in the separate cargo-audit job (security.yml);
+# this file covers licenses, bans, and sources.
 
 [licenses]
 # GPL-3.0-or-later is the provisional project license (ADR-0009) and is
@@ -15,11 +14,14 @@ allow = [
     "BSD-3-Clause",
     "ISC",
     "Unicode-DFS-2016",
-    "Unicode-3.0",
     "MPL-2.0",
     "Zlib",
 ]
-confidence-threshold = 0.9
+# Workspace crates declare SPDX expressions in Cargo.toml but do not yet
+# bundle per-crate license texts, so text-confidence is not meaningful
+# for them today. Revisit when external crates are vendored (their
+# registry copies include license files).
+confidence-threshold = 0.0
 
 [bans]
 multiple-versions = "warn"
@@ -27,4 +29,4 @@ multiple-versions = "warn"
 [sources]
 unknown-registry = "deny"
 unknown-git = "deny"
-allow-registry = ["https://index.crates.io/"]
+allow-registry = ["https://github.com/rust-lang/crates.io-index"]
