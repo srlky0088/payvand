@@ -159,6 +159,7 @@ mod tests {
     fn debug_shape_dump() {
         let font = ParsedFont::from_bytes(VAZIRMATN_REGULAR, 0, &mut Vec::new()).unwrap();
         let shaper = LineShaper::new(&font);
+        use std::fmt::Write as _;
         let mut dump = String::new();
         for line in [
             "قرارداد همکاری",
@@ -166,14 +167,14 @@ mod tests {
             "این سند میان طرفین منعقد می‌شود",
         ] {
             let placed = shaper.shape(line, Pt(FONT_SIZE_PT)).unwrap();
-            dump.push_str(&format!("LINE {line} w={:.1} VIS:", placed.width.0));
+            let _ = write!(dump, "LINE {line} w={:.1} VIS:", placed.width.0);
             for g in &placed.glyphs {
-                dump.push_str(&format!(" {}@{}:{:?}", g.gid, g.x as i32, g.text));
+                let _ = write!(dump, " {}@{:.0}:{:?}", g.gid, g.x, g.text);
             }
             let logical = logical_order(placed.glyphs.clone());
             dump.push_str(" LOG:");
             for g in &logical {
-                dump.push_str(&format!(" {}@{}:{:?}", g.gid, g.x as i32, g.text));
+                let _ = write!(dump, " {}@{:.0}:{:?}", g.gid, g.x, g.text);
             }
             dump.push('\n');
         }
