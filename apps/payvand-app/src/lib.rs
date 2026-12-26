@@ -15,7 +15,7 @@ use std::rc::Rc;
 
 #[cfg(feature = "gui")]
 slint::include_modules!();
-#[cfg(feature = "gui")]
+#[cfg(all(feature = "gui", feature = "signing"))]
 type SharedPickedPath = Rc<RefCell<Option<std::path::PathBuf>>>;
 
 /// Honest Phase 0 capability report (headless mode and `--help`).
@@ -195,10 +195,7 @@ fn wire_verify_document(ui: &AppWindow) {
 }
 
 #[cfg(feature = "gui")]
-fn wire_pdf_picker(
-    ui: &AppWindow,
-    #[cfg(feature = "signing")] picked_pdf: &SharedPickedPath,
-) {
+fn wire_pdf_picker(ui: &AppWindow, #[cfg(feature = "signing")] picked_pdf: &SharedPickedPath) {
     let ui_handle = ui.as_weak();
     #[cfg(feature = "signing")]
     let picked_pdf = Rc::clone(picked_pdf);
@@ -344,8 +341,8 @@ fn gui_execute_sign(
     // signed output is offered to the save dialog, so a
     // failed signing can never leave an unsigned copy at
     // the user's chosen destination.
-    let output_path = std::env::temp_dir()
-        .join(format!("payvand-gui-signing-{}.pdf", std::process::id()));
+    let output_path =
+        std::env::temp_dir().join(format!("payvand-gui-signing-{}.pdf", std::process::id()));
     let pdf_bytes = match std::fs::read(&pdf_path) {
         Ok(bytes) => bytes,
         Err(err) => {
@@ -353,8 +350,7 @@ fn gui_execute_sign(
             return;
         }
     };
-    let digest_hex =
-        payvand_crypto::hex_lower(&payvand_crypto::sha256_digest(&pdf_bytes));
+    let digest_hex = payvand_crypto::hex_lower(&payvand_crypto::sha256_digest(&pdf_bytes));
     let request = payvand_application::SignPdfRequest {
         input_path: pdf_path,
         output_path: output_path.clone(),
@@ -416,8 +412,7 @@ fn wire_search_changed(ui: &AppWindow, titles: &Rc<RefCell<Vec<String>>>) {
             .filter(|t| query.is_empty() || t.to_lowercase().contains(&query))
             .cloned()
             .collect();
-        let shared: Vec<slint::SharedString> =
-            filtered.iter().cloned().map(Into::into).collect();
+        let shared: Vec<slint::SharedString> = filtered.iter().cloned().map(Into::into).collect();
         ui.set_document_titles(slint::ModelRc::new(slint::VecModel::from(shared)));
     });
 }
