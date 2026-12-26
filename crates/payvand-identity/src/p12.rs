@@ -154,7 +154,7 @@ pub(crate) fn build_p12(
                 oid: OID_SHA256,
                 parameters: Some(null_any),
             },
-            digest: OctetString::new(&tag).map_err(|_| P12Error)?,
+            digest: OctetString::new(tag.as_slice()).map_err(|_| P12Error)?,
         },
         mac_salt: OctetString::new(mac_salt.as_slice()).map_err(|_| P12Error)?,
         iterations: MAC_ITERATIONS,
