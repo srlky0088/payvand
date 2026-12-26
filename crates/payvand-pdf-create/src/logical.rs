@@ -255,10 +255,12 @@ fn align_and_reorder(line: &str, glyphs: Vec<PlacedGlyph>) -> Option<Vec<PlacedG
         }
         let start_pos = pos;
         let mut collected: Vec<char> = Vec::with_capacity(wanted.len());
+        let mut span_zerowidth: Vec<usize> = Vec::new();
         let mut scan = pos;
         while scan < visual_chars.len() && collected.len() < wanted.len() {
             let vc = visual_chars[scan];
             if is_zerowidth(vc) {
+                span_zerowidth.push(visual[scan]);
                 scan += 1;
                 continue;
             }
@@ -278,8 +280,14 @@ fn align_and_reorder(line: &str, glyphs: Vec<PlacedGlyph>) -> Option<Vec<PlacedG
         let span_indices: Vec<usize> = visual[start_pos..scan].to_vec();
         let start = *span_indices.iter().min()?;
         let end = *span_indices.iter().max()? + 1;
-        // Zerowidth characters consumed inside this carrier's span
-        // stay part of its text as given; record none as skipped.
+        // Zerowidth characters inside the span that the carrier's
+        // own text does not already contain go back into the
+        // re-attachment pool (they re-join their logical neighbour).
+        for zw_index in span_zerowidth {
+            if !glyph.text.contains(chars[zw_index]) {
+                skipped_zerowidth.push(zw_index);
+            }
+        }
         aligned.push(AlignedGlyph { glyph, start, end });
         pos = scan;
     }
