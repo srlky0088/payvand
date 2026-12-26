@@ -318,11 +318,11 @@ jobs:
           out += b"trailer\n<< /Size 6 /Root 1 0 R >>\nstartxref\n%d\n%%%%EOF\n" % xref
           open("doc.pdf", "wb").write(bytes(out))
           PYEOF
-          payvand-cli identity create --id arch-1 --name "Arch Smoke" --out signer.p12
-          payvand-cli sign --pdf doc.pdf --out doc-signed.pdf --p12 signer.p12 --identity arch-1 --confirm
-          payvand-cli verify --pdf doc-signed.pdf
+          payvand-cli identity create --id arch-1 --name "Arch Smoke" --out signer.p12 || { echo "::error::ARCH SMOKE identity create failed"; exit 1; }
+          payvand-cli sign --pdf doc.pdf --out doc-signed.pdf --p12 signer.p12 --identity arch-1 --confirm || { echo "::error::ARCH SMOKE sign failed"; exit 1; }
+          payvand-cli verify --pdf doc-signed.pdf || { echo "::error::ARCH SMOKE verify failed"; exit 1; }
           mkdir -p ~/.pki/nssdb
-          certutil -d sql:"$HOME/.pki/nssdb" -N --empty-password
+          certutil -d sql:"$HOME/.pki/nssdb" -N --empty-password || { echo "::error::ARCH SMOKE certutil failed"; exit 1; }
           pdfsig doc-signed.pdf | tee pdfsig.txt
           grep -q "Signature is Valid" pdfsig.txt || { echo "::error::ARCH PDFSIG FAILED: $(head -c 1200 pdfsig.txt | tr '\n' ' ')"; exit 1; }
           Xvfb :99 -screen 0 1280x900x24 > xvfb.log 2>&1 &
@@ -330,7 +330,7 @@ jobs:
           DISPLAY=:99 payvand > gui.log 2>&1 &
           APP_PID=$!
           sleep 8
-          kill -0 "$APP_PID"
+          kill -0 "$APP_PID" || { echo "::error::ARCH GUI SMOKE FAILED: $(head -c 1200 gui.log 2>/dev/null | tr '\n' ' ')"; exit 1; }
           echo "GUI (payvand) alive under Xvfb"
           grep VmRSS "/proc/$APP_PID/status" || true
           kill "$APP_PID" || true
