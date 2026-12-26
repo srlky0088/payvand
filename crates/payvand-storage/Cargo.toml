@@ -6,10 +6,17 @@ version.workspace = true
 authors.workspace = true
 description = "Payvand metadata storage: in-memory and atomic JSON file document stores"
 
+[features]
+default = []
+# Phase 1: SQLite-backed store (bundled engine so the feature builds
+# anywhere a C compiler exists; system sqlite3 is not required).
+sqlite = ["dep:rusqlite"]
+
 [dependencies]
 payvand-application = { path = "../payvand-application" }
 payvand-domain = { path = "../payvand-domain" }
 payvand-evidence = { path = "../payvand-evidence" }
+rusqlite = { version = "0.44", default-features = false, features = ["bundled"], optional = true }
 
 [lints]
 workspace = true

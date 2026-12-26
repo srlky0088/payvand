@@ -23,6 +23,9 @@ export component AppWindow inherits Window {
     callback verify-document(string);
     callback toggle-theme();
     callback search-changed(string);
+    callback open-pdf-picker();
+    callback open-identity-picker();
+    callback sign-document(string); // identity password (never logged)
 
     // --- Rust -> UI state ------------------------------------------------
     in property <int> selected-page: 0;
@@ -32,6 +35,10 @@ export component AppWindow inherits Window {
     in property <int> verification-warnings: 0;
     in property <[string]> document-titles: [];
     in property <string> verification-summary: "بررسی کامل انجام نشده است";
+    in property <string> picked-pdf-path: "";
+    in property <string> picked-pdf-name: "";
+    in property <string> picked-identity-name: "";
+    in property <string> action-status: "";
 
     HorizontalLayout {
         padding: 12px;
@@ -252,6 +259,84 @@ export component AppWindow inherits Window {
                     clicked => {
                         root.create-document(title-input.text, subject-input.text, body-input.text);
                     }
+                }
+            }
+
+            // Page: verify & sign (4) — Phase 1 real engine wiring.
+            if root.selected-page == 4: VerticalLayout {
+                spacing: 10px;
+                SectionHeader { title: "بررسی اصالت و امضا"; }
+                SecondaryButton {
+                    width: 200px;
+                    text: "انتخاب فایل PDF";
+                    clicked => {
+                        root.open-pdf-picker();
+                    }
+                }
+                if root.picked-pdf-name != "": Text {
+                    text: root.picked-pdf-name;
+                    color: Theme.text-primary;
+                    font-family: Theme.font-family;
+                    font-size: 13px;
+                    horizontal-alignment: right;
+                }
+                PrimaryButton {
+                    width: 200px;
+                    text: "بررسی اصالت";
+                    clicked => {
+                        root.verify-document(root.picked-pdf-path);
+                    }
+                }
+                SecondaryButton {
+                    width: 200px;
+                    text: "انتخاب هویت (.p12)";
+                    clicked => {
+                        root.open-identity-picker();
+                    }
+                }
+                if root.picked-identity-name != "": Text {
+                    text: root.picked-identity-name;
+                    color: Theme.text-primary;
+                    font-family: Theme.font-family;
+                    font-size: 13px;
+                    horizontal-alignment: right;
+                }
+                Text { text: "رمز هویت"; color: Theme.text-muted; font-family: Theme.font-family; font-size: 12px; horizontal-alignment: right; }
+                Rectangle {
+                    height: 38px;
+                    background: Theme.surface;
+                    border-radius: Theme.radius-control;
+                    border-width: 1px;
+                    border-color: Theme.border;
+                    HorizontalLayout {
+                        padding-left: 10px;
+                        padding-right: 10px;
+                        pw-input := TextInput {
+                            input-type: password;
+                            horizontal-alignment: right;
+                            color: Theme.text-primary;
+                            font-family: Theme.font-family;
+                            font-size: 14px;
+                        }
+                    }
+                }
+                PrimaryButton {
+                    width: 200px;
+                    text: "امضای سند";
+                    clicked => {
+                        root.sign-document(pw-input.text);
+                    }
+                }
+                if root.action-status != "": Text {
+                    text: root.action-status;
+                    color: Theme.text-muted;
+                    font-family: Theme.font-family;
+                    font-size: 13px;
+                    horizontal-alignment: right;
+                }
+                StatusPill {
+                    width: 240px;
+                    text: root.verification-summary;
                 }
             }
         }

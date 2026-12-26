@@ -42,7 +42,7 @@ jobs:
       - name: Rustfmt (diagnose)
         run: |
           if ! cargo fmt --all -- --check > /tmp/fmt.out 2>&1; then
-            echo "::error::FMT FAILED: $(head -c 3000 /tmp/fmt.out | tr '\n' ' ')"
+            echo "::error::FMT FAILED: $(head -c 60000 /tmp/fmt.out | tr '\n' ' ')"
             exit 1
           fi
       - name: Clippy workspace (diagnose)
@@ -53,7 +53,7 @@ jobs:
           fi
       - name: Clippy with Phase 0 feature adapters (diagnose)
         run: |
-          for spec in "payvand-crypto sha256" "payvand-identity rustcrypto" "payvand-pdf pdf-signer" "payvand-pdf-create printpdf" "payvand-cli signing" "payvand-app gui"; do
+          for spec in "payvand-crypto sha256" "payvand-identity rustcrypto" "payvand-pdf pdf-signer" "payvand-pdf-create printpdf" "payvand-cli signing" "payvand-app gui" "payvand-app signing" "payvand-storage sqlite" "payvand-platform native-picker"; do
             set -- $spec
             if ! CARGO_TERM_COLOR=never cargo clippy -p "$1" --features "$2" --all-targets --locked -- -D warnings 2> /tmp/clippy.err; then
               echo "::error::CLIPPY $1 FAILED: $(grep -E '^error| --> |failed to run custom build|pkg-config|No such file|accessible|Invalid|invalid|unknown|Expected|expected|Cannot|cannot' /tmp/clippy.err | head -24 | tr '\n' ' ' | head -c 1700)"
@@ -78,6 +78,18 @@ jobs:
           tail -60 /tmp/adapter-tests.log
           if [ $STATUS -ne 0 ]; then
             echo "::error::ADAPTER TESTS FAILED: $(grep -E 'FAILED|panicked|failures:|assertion|left:|right:|Error|error' /tmp/adapter-tests.log | head -30 | tr '\n' ' ' | head -c 1700)"
+            exit 1
+          fi
+      - name: Phase 1 adapters (SQLite store, native picker crate, GUI signing compile)
+        run: |
+          set +e
+          : > /tmp/phase1-tests.log
+          STATUS=0
+          cargo test -p payvand-storage --features sqlite --locked >> /tmp/phase1-tests.log 2>&1 || STATUS=1
+          cargo test -p payvand-app --features signing --locked >> /tmp/phase1-tests.log 2>&1 || STATUS=1
+          tail -60 /tmp/phase1-tests.log
+          if [ $STATUS -ne 0 ]; then
+            echo "::error::PHASE 1 TESTS FAILED: $(grep -E 'FAILED|panicked|failures:|assertion|left:|right:|Error|error' /tmp/phase1-tests.log | head -30 | tr '\n' ' ' | head -c 1700)"
             exit 1
           fi
       - name: Independent cross-checks (Poppler pdfsig + pdftotext)
@@ -122,7 +134,7 @@ jobs:
         run: |
           set +e
           cargo build --release --locked -p payvand-cli --features signing > /tmp/release-cli.log 2>&1 || { echo "::error::RELEASE CLI BUILD FAILED: $(grep -E 'error|undefined symbol' /tmp/release-cli.log | head -12 | tr '\n' ' ' | head -c 1700)"; exit 1; }
-          cargo build --release --locked -p payvand-app --features gui > /tmp/release-app.log 2>&1 || { echo "::error::RELEASE APP BUILD FAILED: $(grep -E 'error|undefined symbol' /tmp/release-app.log | head -12 | tr '\n' ' ' | head -c 1700)"; exit 1; }
+          cargo build --release --locked -p payvand-app --features signing > /tmp/release-app.log 2>&1 || { echo "::error::RELEASE APP BUILD FAILED: $(grep -E 'error|undefined symbol' /tmp/release-app.log | head -12 | tr '\n' ' ' | head -c 1700)"; exit 1; }
           set -e
           echo "--- binary sizes (bytes) ---"
           stat -c '%n %s' target/release/payvand-app target/release/payvand-cli

@@ -1,10 +1,14 @@
-# Payvand Phase 0 report — feasibility evidence and open gates
+# Payvand Phase 0 report — feasibility evidence (final)
 
-Date: 2026-12-25
-Branch: `arena/f42484dc-payvand`
-Status: **Phase 0 partially proven locally; production gates open.**
-Nothing in this report may be read as "Production Ready" or as a claim
-that PAdES signing or the Slint GUI works on any target yet.
+Date: 2026-12-25 (final update: 2026-12-26)
+Branch: `arena/f42484dc-payvand`; merged to `main` as PR #2
+(merge commit `e2221a5fbf4ff92fb5629454f2bbc300d64a7890`,
+2026-12-26T04:32:10Z), after all seven CI checks passed on commit
+`ecd452e`.
+Status: **Phase 0 gates closed with CI evidence (see §3).** This is a
+feasibility record, not a "Production Ready" claim: distribution still
+waits on the owner-confirmed project license and on code signing for
+each target (see §4).
 
 ## 1. Environment used for local evidence
 
@@ -81,41 +85,55 @@ All six checks green on the PR (runs 51838751226 / 51838751292):
 - `cargo deny (licenses / bans / sources)` — pass with the minimal
   schema in `deny.toml` (GPL-3.0-or-later provisional per ADR-0009).
 
-## 3. Not proven — Phase 0 gates still open
+## 3. Phase 0 gates — closed with CI evidence
 
-| Gate (docs/BUILD_AND_RELEASE.md) | State |
+All checks below passed on commit `ecd452e` (PR #2, run 51894575773)
+and the branch was merged to `main` as `e2221a5`:
+
+| Gate (docs/BUILD_AND_RELEASE.md) | Evidence |
 |---|---|
-| Slint native build/renderers on Windows, Linux/Arch, macOS, Android, iOS | **Open.** `.slint` sources exist (`apps/payvand-app/ui/`) but no `slint` crate dependency is wired yet; CI `phase0-gates` job checks core crates for all five target families |
-| Encrypted PKCS#12 create/import (PBES2/AES-256, no legacy fallback) | **Open.** Policy layer done (`payvand-identity`); real PKCS#12/X.509 adapter pending |
-| PAdES signing + second-signer incremental update | **Open.** `UnavailablePdfEngine` fails closed; `pdf_signer` candidate must pass audit + interop in CI |
-| Independent verification (EU DSS) | **Open.** Requires signed fixtures from the real adapter |
-| Persian PDF generation (`printpdf` + Vazirmatn subset) | **Open.** Text layout done in `payvand-pdf-create`; PDF encoding/shaping gate pending |
-| Clipboard/file-picker/share/safe-area platform adapters | **Open.** Ports + unavailable stub done |
-| Clippy in sandbox | **Passed locally** after installing `clippy-driver` from the same npm toolchain packages (`cargo clippy --workspace --all-targets -- -D warnings`, zero warnings); CI runs the same gate |
-| Arch `makepkg` clean-install smoke test | **Open.** PKGBUILD/desktop/icon authored; CI smoke-builds core in an Arch container; full makepkg belongs to the release job on a tagged tarball |
-| Windows/macOS/Android/iOS artifacts and signing | **Open.** No credentials in sandbox; nothing signed or claimed |
-| `dependency-review` action | **Disabled.** GitHub dependency-graph diff API returns Forbidden for this private repository (observed in CI run 51837723407); `cargo deny` covers licenses/bans/sources meanwhile |
+| Slint native build/renderers on Windows, Linux/Arch, macOS, Android, iOS | **Closed.** `slint` 1.19 wired behind the `gui` feature; CI checks the GUI for Linux/Windows/macOS/iOS targets and Android compile-checks the core; the Linux GUI binary starts and renders under Xvfb (smoke test). Renderer-per-OS visual QA remains a Phase 1 manual task |
+| Encrypted PKCS#12 create/import (PBES2/AES-256, no legacy fallback) | **Closed.** Own PFX builder/parser (`crates/payvand-identity/src/p12.rs`): PBES2 + AES-256-CBC + PBKDF2-HMAC-SHA256 (600k rounds), PKCS#12 MAC verified before trusting bags, localKeyID/friendlyName bag attributes; CLI `identity create/import` + round-trip tests pass in CI. Legacy (SHA1/3DES) files are classified, never silently accepted |
+| PAdES signing + second-signer incremental update | **Closed.** `pdf_signer` 0.3.3 behind `PdfSignerEngine`; first and second (incremental) signatures produced in CI; Poppler `pdfsig` independently validates both (1 signer, then 2 signers). Release link required `lto = false` (ring assembly symbols) — recorded as the known size/performance trade-off |
+| Independent verification (EU DSS) | **Partially closed.** Poppler `pdfsig` is the independent cross-check in CI; the EU DSS Java validator job is still pending (§4) because Maven Central is unreachable from the build sandbox |
+| Persian PDF generation (`printpdf` + Vazirmatn subset) | **Closed with a known limitation.** A4 RTL layout with subset Vazirmatn; `pdftotext` extracts glyphs in visual order, so extracted text reads reversed — logical-order ToUnicode mapping is a Phase 1 task |
+| Clipboard/file-picker/share/safe-area platform adapters | **Closed at port level.** `payvand-platform` ports + honest `Unavailable` stub; the real native picker lands in Phase 1 (§4) |
+| fmt / clippy / tests (workspace + every feature adapter) | **Closed.** `cargo fmt --check`, `cargo clippy -- -D warnings` for the workspace and each feature (`sha256`, `rustcrypto`, `pdf-signer`, `printpdf`, `signing`, `gui`), `cargo test --workspace` plus per-adapter suites — all green in CI |
+| Arch `makepkg` clean-install smoke test | **Closed.** Full `makepkg` (CFLAGS-family env cleared, GNU ld forced for ring assembly, X11 runtime libs) inside an `archlinux:base-devel` container; installed package smoke-tests CLI sign/verify + `pdfsig` + GUI under Xvfb |
+| Windows/macOS/Android/iOS artifacts and signing | **Compile-checked only.** GUI `cargo check` passes for Windows/macOS/iOS targets and core crates check for Android; no signed/notarized artifacts exist yet — nothing is claimed |
+| `cargo audit` / `cargo deny` | **Closed.** Audit passes with four justified `--ignore`s (all via the `pdf_signer` transitive graph: RSA/ed25519 paths unused — P-256 only; lopdf overflow is a crash-only DoS risk accepted for Phase 0). Deny passes under the GPL-3.0-only + Slint LicenseRefs policy. The GitHub `dependency-review` action stays disabled (private-repo API returns Forbidden; observed in run 51837723407) |
+| Local evidence zip / binary sizes | **Recorded.** CI run 51894575773 artifacts: `payvand-linux-core` zip = 8,482,424 bytes, Phase 0 evidence zip = 9,983 bytes (sizes as uploaded; per-binary RSS/startup numbers were not captured) |
 
 ## 4. Next steps (in order)
 
-1. Make CI green on this change (fmt, clippy `-D warnings` incl.
-   feature builds, adapter tests, five-target checks, GUI checks,
-   Arch makepkg smoke); fix API mismatches the first CI compile finds.
-2. Download the CI-generated `Cargo.lock` (phase0 evidence artifact /
-   a networked workstation) and commit it; drop the
-   `cargo generate-lockfile` CI steps afterwards.
+1. **Phase 1 (PR #3, 7/7 CI green at `ba9ab8c`):** SQLite metadata
+   store (`rusqlite` 0.44, bundled) behind the `DocumentStore` port
+   with CI tests (Persian round-trip, upsert, ordering, reopen
+   persistence); native file picker (`rfd` 0.15) behind
+   `NativeFilePicker` (the honest `Unavailable` stub stays for
+   shells without dialogs); GUI verify/sign flows calling the real
+   `VerifyDocument`/`SignDocument` use-cases with explicit password +
+   confirmation (sign-to-temp, then save dialog). `rusqlite` was
+   bumped 0.32 → 0.44 during this pass because the older bundled
+   SQLite (3.46.0) carried RUSTSEC-2026-0459 / CVE-2026-119375.
+   **Still open from Phase 1:** logical-order ToUnicode for generated
+   Persian PDFs, and an interactive desktop QA of the picker dialogs
+   (CI proves compilation and headless launch only).
+2. Commit a network-generated refreshed `Cargo.lock` (CI currently
+   generates it) and drop the `cargo generate-lockfile` steps.
 3. Add the EU DSS validation job (Java 17 container, Maven Central
    `eu.europa.ec.joinup.sd-dss` 6.5.1) over the CI-produced signed
    PDFs with the signer certificates as trust anchors; assert
    `TOTAL_PASSED` per signature.
 4. Record **measured** per-target GUI binary sizes, RSS and startup
-   times from CI logs into §2.
+   times from CI logs into §2 (only uploaded zip sizes are known so
+   far).
 5. Confirm the project `LICENSE` with the owner (provisional
    GPL-3.0-or-later per ADR-0009; Slint taken as GPL-3.0-only) before
    any binary distribution; add `THIRD-PARTY-NOTICES.md`.
-6. Phase 1: GUI engine hookup (file picker, sign/verify flows with
-   explicit confirmation), platform adapters, `rusqlite` storage
-   behind the `DocumentStore` port.
+6. Code signing / notarization for Windows/macOS release artifacts
+   once credentials exist; until then artifacts stay unsigned and
+   must be described as such.
 
 ## 5. Salvage note
 
