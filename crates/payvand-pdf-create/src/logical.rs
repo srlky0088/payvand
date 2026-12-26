@@ -307,7 +307,11 @@ mod tests {
 
     #[test]
     fn latin_only_line_is_unchanged() {
-        let visual = vec![glyph(1, 0.0, "Hello"), glyph(2, 30.0, " "), glyph(3, 40.0, "123")];
+        let visual = vec![
+            glyph(1, 0.0, "Hello"),
+            glyph(2, 30.0, " "),
+            glyph(3, 40.0, "123"),
+        ];
         let logical = logical_order(visual);
         assert_eq!(gids(&logical), vec![1, 2, 3]);
         assert_eq!(joined_text(&logical), "Hello 123");
