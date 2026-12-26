@@ -66,16 +66,15 @@ jobs:
           PAYVAND_PHASE0_ARTIFACTS: ${{ github.workspace }}/phase0-artifacts
         run: |
           set +e
-          {
-            cargo test -p payvand-crypto --features sha256 --locked
-            cargo test -p payvand-identity --features rustcrypto --locked
-            cargo test -p payvand-pdf --features pdf-signer --locked
-            cargo test -p payvand-pdf-create --features printpdf --locked
-            cargo test -p payvand-cli --features signing --locked
-            cargo test -p payvand-app --features gui --locked
-            ls -la phase0-artifacts
-          } > /tmp/adapter-tests.log 2>&1
-          STATUS=$?
+          : > /tmp/adapter-tests.log
+          STATUS=0
+          cargo test -p payvand-crypto --features sha256 --locked >> /tmp/adapter-tests.log 2>&1 || STATUS=1
+          cargo test -p payvand-identity --features rustcrypto --locked >> /tmp/adapter-tests.log 2>&1 || STATUS=1
+          cargo test -p payvand-pdf --features pdf-signer --locked >> /tmp/adapter-tests.log 2>&1 || STATUS=1
+          cargo test -p payvand-pdf-create --features printpdf --locked >> /tmp/adapter-tests.log 2>&1 || STATUS=1
+          cargo test -p payvand-cli --features signing --locked >> /tmp/adapter-tests.log 2>&1 || STATUS=1
+          cargo test -p payvand-app --features gui --locked >> /tmp/adapter-tests.log 2>&1 || STATUS=1
+          ls -la phase0-artifacts >> /tmp/adapter-tests.log 2>&1 || true
           tail -60 /tmp/adapter-tests.log
           if [ $STATUS -ne 0 ]; then
             echo "::error::ADAPTER TESTS FAILED: $(grep -E 'FAILED|panicked|failures:|assertion|left:|right:|Error|error' /tmp/adapter-tests.log | head -30 | tr '\n' ' ' | head -c 1700)"
