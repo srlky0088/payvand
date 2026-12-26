@@ -81,7 +81,7 @@ fn page_ops(
         // Emit in logical order at the shaped positions, with the
         // text matrix at the line's left edge so the line ends at
         // the right margin.
-        let glyphs = logical_order(placed.glyphs);
+        let glyphs = logical_order(line, placed.glyphs);
         let x_pt = RIGHT_MARGIN_MM * 72.0 / 25.4 - placed.width.0;
         let y_pt = line_top_mm * 72.0 / 25.4;
         ops.push(Op::StartTextSection);
@@ -153,32 +153,6 @@ mod tests {
             0,
         )
         .unwrap()
-    }
-
-    #[test]
-    fn debug_shape_dump() {
-        use std::fmt::Write as _;
-        let font = ParsedFont::from_bytes(VAZIRMATN_REGULAR, 0, &mut Vec::new()).unwrap();
-        let shaper = LineShaper::new(&font);
-        let mut dump = String::new();
-        for line in [
-            "قرارداد همکاری",
-            "مبلغ ۴۵۰ تومان",
-            "این سند میان طرفین منعقد می‌شود",
-        ] {
-            let placed = shaper.shape(line, Pt(FONT_SIZE_PT)).unwrap();
-            let _ = write!(dump, "LINE {line} w={:.1} VIS:", placed.width.0);
-            for g in &placed.glyphs {
-                let _ = write!(dump, " {}@{:.0}:{:?}", g.gid, g.x, g.text);
-            }
-            let logical = logical_order(placed.glyphs.clone());
-            dump.push_str(" LOG:");
-            for g in &logical {
-                let _ = write!(dump, " {}@{:.0}:{:?}", g.gid, g.x, g.text);
-            }
-            dump.push('\n');
-        }
-        assert_eq!(dump, "intentional diagnostic");
     }
 
     #[test]
