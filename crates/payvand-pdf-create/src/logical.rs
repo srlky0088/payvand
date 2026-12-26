@@ -244,6 +244,12 @@ fn align_and_reorder(line: &str, glyphs: Vec<PlacedGlyph>) -> Option<Vec<PlacedG
         }
         // Carrier glyph: its text must match the next visible
         // characters, forward (LTR) or reversed (RTL ligature).
+        // The shaper sometimes drops a character's glyph entirely
+        // (and assigns cluster texts shifted around ZWNJ merges);
+        // when the match fails, orphan the blocking visual
+        // character — it is re-attached to a neighbouring glyph
+        // below — and retry, a few times at most. The final
+        // joined-text check decides whether any of this was sound.
         let text_chars: Vec<char> = glyph.text.chars().collect();
         let wanted: Vec<char> = text_chars
             .iter()
@@ -253,28 +259,33 @@ fn align_and_reorder(line: &str, glyphs: Vec<PlacedGlyph>) -> Option<Vec<PlacedG
         if wanted.is_empty() {
             return None;
         }
-        let start_pos = pos;
-        let mut collected: Vec<char> = Vec::with_capacity(wanted.len());
-        let mut span_zerowidth: Vec<usize> = Vec::new();
-        let mut scan = pos;
-        while scan < visual_chars.len() && collected.len() < wanted.len() {
-            let vc = visual_chars[scan];
-            if is_zerowidth(vc) {
-                span_zerowidth.push(visual[scan]);
+        let mut reversed_wanted = wanted.clone();
+        reversed_wanted.reverse();
+        let mut attempts = 0;
+        let (start_pos, scan, span_zerowidth) = loop {
+            let mut collected: Vec<char> = Vec::with_capacity(wanted.len());
+            let mut span_zerowidth: Vec<usize> = Vec::new();
+            let mut scan = pos;
+            while scan < visual_chars.len() && collected.len() < wanted.len() {
+                let vc = visual_chars[scan];
+                if is_zerowidth(vc) {
+                    span_zerowidth.push(visual[scan]);
+                    scan += 1;
+                    continue;
+                }
+                collected.push(vc);
                 scan += 1;
-                continue;
             }
-            collected.push(vc);
-            scan += 1;
-        }
-        if collected.len() != wanted.len() {
-            return None;
-        }
-        let mut reversed = wanted.clone();
-        reversed.reverse();
-        if collected != wanted && collected != reversed {
-            return None;
-        }
+            if collected == wanted || collected == reversed_wanted {
+                break (pos, scan, span_zerowidth);
+            }
+            if attempts >= 3 || pos >= visual_chars.len() {
+                return None;
+            }
+            skipped_zerowidth.push(visual[pos]);
+            pos += 1;
+            attempts += 1;
+        };
         // Span: logical indices covered between scan start and end,
         // including any zerowidth characters inside the span.
         let span_indices: Vec<usize> = visual[start_pos..scan].to_vec();
@@ -316,7 +327,16 @@ fn align_and_reorder(line: &str, glyphs: Vec<PlacedGlyph>) -> Option<Vec<PlacedG
     }
 
     aligned.sort_by_key(|entry| entry.start);
-    Some(aligned.into_iter().map(|entry| entry.glyph).collect())
+    let result: Vec<PlacedGlyph> = aligned.into_iter().map(|entry| entry.glyph).collect();
+    // Soundness gate: the reassembled text must be exactly the line.
+    // (The adapter additionally wraps every line in an /ActualText
+    // span, so extraction stays correct even when this falls back.)
+    let joined: String = result.iter().map(|g| g.text.as_str()).collect();
+    if joined == line {
+        Some(result)
+    } else {
+        None
+    }
 }
 
 /// Reorder `glyphs` (visual order, from the shaper) into logical
