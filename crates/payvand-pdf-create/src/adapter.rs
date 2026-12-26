@@ -88,7 +88,10 @@ fn page_ops(
         // text matrix at the line's left edge so the line ends at
         // the right margin.
         let glyphs = resolve_ligature_direction(
-            insert_join_controls(logical_order(line, placed.glyphs, identity), fixes.join_gids),
+            insert_join_controls(
+                logical_order(line, placed.glyphs, identity),
+                fixes.join_gids,
+            ),
             fixes.lam_alef,
         );
         let x_pt = RIGHT_MARGIN_MM * 72.0 / 25.4 - placed.width.0;
