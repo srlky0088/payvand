@@ -167,7 +167,7 @@ mod tests {
     /// Every laid-out sample line without a lam-alef ligature must
     /// round-trip through shaping + logical ordering exactly. Lines
     /// where the shaper merges a ligature fall back to visual order
-    /// (the /ActualText span still carries the logical text).
+    /// (the `/ActualText` span still carries the logical text).
     #[test]
     fn logical_text_matches_sample_lines() {
         let font = ParsedFont::from_bytes(VAZIRMATN_REGULAR, 0, &mut Vec::new()).unwrap();
