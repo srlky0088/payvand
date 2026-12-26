@@ -23,6 +23,14 @@ sha256sums=('SKIP')
 
 build() {
   cd "${srcdir}/payvand"
+  # The ring C/assembly objects (via cc-rs) must not inherit distro
+  # CFLAGS (e.g. -flto=auto from makepkg.conf): fat/GIMPLE LTO objects
+  # are invisible to the Rust link and surface as undefined
+  # ring_core_* symbols. Rust builds need no CFLAGS here.
+  export CFLAGS= CPPFLAGS= CXXFLAGS= LDFLAGS=
+  # Arch's rustc defaults to ld.lld, which drops ring's pregenerated
+  # assembly symbols at final link; GNU ld links them correctly.
+  export RUSTFLAGS="${RUSTFLAGS:-} -C link-arg=-fuse-ld=bfd"
   # GUI app (Slint) + signing CLI (PKCS#12/PAdES adapters), release
   # profile from the workspace Cargo.toml. Prefer the committed
   # lockfile; fall back to a fresh resolution if it is stale.

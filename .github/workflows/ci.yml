@@ -141,6 +141,7 @@ jobs:
           else
             echo "GUI exited early; log follows:"
             cat /tmp/gui.log || true
+            echo "::error::GUI SMOKE FAILED: $(head -c 1200 /tmp/gui.log 2>/dev/null | tr '\n' ' ') | ldd missing: $(ldd target/release/payvand-app 2>&1 | grep 'not found' | head -5 | tr '\n' ' ')"
             kill "$XVFB_PID" || true
             exit 1
           fi
