@@ -261,6 +261,8 @@ pub fn run_gui() -> Result<(), slint::PlatformError> {
             let Some(ui) = ui_handle.upgrade() else {
                 return;
             };
+            #[cfg(not(feature = "signing"))]
+            let _ = password;
             #[cfg(feature = "signing")]
             {
                 use payvand_platform::NativeFilePicker as _;
