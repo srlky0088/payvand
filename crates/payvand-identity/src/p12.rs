@@ -14,8 +14,8 @@
 use cms::content_info::ContentInfo;
 use cms::encrypted_data::EncryptedData;
 use der::asn1::{Any, ContextSpecific, ObjectIdentifier, OctetString};
-use der::{Decode, Encode, Tag};
-use hmac::{Hmac, Mac};
+use der::{Decode, Encode};
+use hmac::{Hmac, KeyInit, Mac};
 use pkcs12::kdf::{Pkcs12KeyType, derive_key_utf8};
 use pkcs12::pfx::Version;
 use pkcs12::safe_bag::SafeContents;
@@ -111,7 +111,7 @@ pub(crate) fn build_p12(
         .map_err(|_| P12Error)?;
     let encrypted_key = pkcs8::EncryptedPrivateKeyInfoOwned {
         encryption_algorithm: scheme,
-        encrypted_data: OctetString::new(&ciphertext).map_err(|_| P12Error)?,
+        encrypted_data: OctetString::new(ciphertext).map_err(|_| P12Error)?,
     };
     let key_bag = SafeBag {
         bag_id: pkcs12::PKCS_12_PKCS8_KEY_BAG_OID,
@@ -147,15 +147,16 @@ pub(crate) fn build_p12(
     let mut mac_state = Hmac::<Sha256>::new_from_slice(&mac_key).map_err(|_| P12Error)?;
     mac_state.update(&auth_safe_der);
     let tag = mac_state.finalize().into_bytes();
+    let null_any = Any::from_der(&[0x05, 0x00]).map_err(|_| P12Error)?;
     let mac_data = MacData {
         mac: DigestInfo {
             algorithm: AlgorithmIdentifierOwned {
                 oid: OID_SHA256,
-                parameters: Some(Any::NULL),
+                parameters: Some(null_any),
             },
             digest: OctetString::new(&tag).map_err(|_| P12Error)?,
         },
-        mac_salt: OctetString::new(&mac_salt).map_err(|_| P12Error)?,
+        mac_salt: OctetString::new(mac_salt.as_slice()).map_err(|_| P12Error)?,
         iterations: MAC_ITERATIONS,
     };
     let pfx = Pfx {
@@ -333,7 +334,10 @@ fn bag_friendly_name(bag: &SafeBag) -> Option<String> {
 }
 
 fn decode_bmp_string(value: &Any) -> Option<String> {
-    if value.tag() != Tag::BmpString {
+    // BMPString universal tag byte (value.tag() is not available on
+    // the pinned der 0.8.1 `Any` type).
+    let encoded = value.to_der().ok()?;
+    if encoded.first() != Some(&0x1e) {
         return None;
     }
     let bytes = value.value();
