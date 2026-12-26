@@ -79,9 +79,15 @@ jobs:
       - name: Independent cross-checks (Poppler pdfsig + pdftotext)
         run: |
           set +e
-          A=phase0-artifacts
-          ls -la "$A"
+          # pdfsig (NSS) aborts when its database directory is missing.
+          mkdir -p ~/.pki/nssdb
+          A="${{ github.workspace }}/phase0-artifacts"
+          ls -la "$A" || ls -la phase0-artifacts || true
           FAIL=0
+          if [ ! -f "$A/signed1.pdf" ] || [ ! -f "$A/signed2.pdf" ]; then
+            echo "::error::signed artifacts missing in $A: $(ls -la "$A" 2>&1 | head -c 600 | tr '\n' ' ')"
+            FAIL=1
+          fi
           for f in signed1.pdf signed2.pdf; do
             echo "== pdfsig $f =="
             pdfsig "$A/$f" > "/tmp/$f.txt" 2>&1
@@ -264,15 +270,17 @@ jobs:
       - name: Build package with makepkg (from local source tarball)
         run: |
           set -ex
+          git config --global --add safe.directory '*'
           VERSION=$(grep -m1 '^pkgver=' packaging/arch/PKGBUILD | cut -d= -f2)
           mkdir -p /tmp/build
-          git archive --format=tar.gz --prefix="payvand-${VERSION}/" HEAD > "/tmp/build/payvand-${VERSION}.tar.gz"
+          git archive --format=tar.gz --prefix="payvand/" HEAD > "/tmp/build/payvand-${VERSION}.tar.gz"
           cp packaging/arch/PKGBUILD /tmp/build/
           sed -i "s|^source=.*|source=(\"payvand-${VERSION}.tar.gz\")|" /tmp/build/PKGBUILD
           useradd -m builder
+          su builder -c "git config --global --add safe.directory '*'"
           echo 'builder ALL=(ALL) NOPASSWD: ALL' > /etc/sudoers.d/builder
           chown -R builder:builder /tmp/build
-          su builder -c "cd /tmp/build && makepkg -s --noconfirm --needed" > /tmp/makepkg.log 2>&1 || { echo "::error::MAKEPKG FAILED: $(tail -c 1800 /tmp/makepkg.log | tr '\n' ' ')"; exit 1; }
+          su builder -c "cd /tmp/build && makepkg -s --noconfirm --needed" > /tmp/makepkg.log 2>&1 || { echo "::error::MAKEPKG FAILED: $(tail -c 4000 /tmp/makepkg.log | tr '\n' ' ')"; exit 1; }
           tail -20 /tmp/makepkg.log
           ls -la /tmp/build/*.pkg.tar.zst
           pacman -U --noconfirm /tmp/build/payvand-*.pkg.tar.zst

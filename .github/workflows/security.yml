@@ -28,11 +28,12 @@ jobs:
       - name: cargo audit (diagnose)
         run: |
           set +e
-          CARGO_TERM_COLOR=never cargo audit 2> /tmp/audit.err
+          CARGO_TERM_COLOR=never cargo audit > /tmp/audit.out 2> /tmp/audit.err
           STATUS=$?
           if [ $STATUS -ne 0 ]; then
-            echo "::error::CARGO AUDIT FAILED (exit $STATUS): $(grep -E '^(Crate|Version|ID|Title|error|warning:.*advisory)' /tmp/audit.err | head -24 | tr '\n' ' ' | head -c 1600)"
-            cat /tmp/audit.err | tail -40
+            echo "::error::CARGO AUDIT FAILED (exit $STATUS): $(grep -E '^(Crate|Version|ID|Title):' /tmp/audit.out | head -40 | tr '\n' ' ' | head -c 3500)"
+            tail -30 /tmp/audit.out
+            tail -5 /tmp/audit.err
             exit 1
           fi
 
@@ -55,11 +56,11 @@ jobs:
       - name: cargo deny (diagnose)
         run: |
           set +e
-          CARGO_TERM_COLOR=never cargo deny check licenses bans sources 2> /tmp/deny.err
+          CARGO_TERM_COLOR=never cargo deny check licenses bans sources > /tmp/deny.out 2> /tmp/deny.err
           STATUS=$?
-          cat /tmp/deny.err | tail -30
+          cat /tmp/deny.out /tmp/deny.err | tail -30
           if [ $STATUS -ne 0 ]; then
-            echo "::error::CARGO DENY FAILED (exit $STATUS): $(grep -E '^(error|warning)' /tmp/deny.err | head -24 | tr '\n' ' ' | head -c 1600)"
+            echo "::error::CARGO DENY FAILED (exit $STATUS): $(grep -hE '^error' /tmp/deny.out /tmp/deny.err | head -20 | tr '\n' ' ' | head -c 3000)"
             exit 1
           fi
 

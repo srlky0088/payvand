@@ -1,11 +1,12 @@
 //! Phase 0 `PKCS#12` adapter over maintained `RustCrypto` libraries.
 //!
 //! * Key/certificate generation: `rcgen` (ECDSA `P-256`, self-signed).
-//! * `PKCS#12` writing: `pkcs12_builder` with its defaults — `PBES2` +
+//! * `PKCS#12` writing: this crate's own [`crate::p12`] module over
+//!   the `pkcs12`/`pkcs5`/`pkcs8` types — `PBES2` +
 //!   `PBKDF2`-HMAC-SHA-256 + `AES-256-CBC`, `HMAC`-SHA-256 MAC, 600k
 //!   iterations. Legacy algorithms are never selected for creation.
-//! * `PKCS#12` reading: `pkcs12_builder::parse_pkcs12` (MAC verified;
-//!   wrong password or corruption fails closed).
+//! * `PKCS#12` reading: `p12::parse_p12` (MAC verified; wrong
+//!   password or corruption fails closed).
 //! * Signing: `p256` pre-hash ECDSA/`SHA-256`.
 //!
 //! No cryptographic primitive is implemented in this crate. Private key
@@ -215,7 +216,6 @@ pub fn create_identity(
     password: &SecretPassword,
     created_unix: i64,
 ) -> Result<CreatedIdentity, IdentityAdapterError> {
-    use der::Decode as _;
     // Policy validation first (fingerprint placeholder replaced below).
     validate_new_identity(id, subject_name, "", created_unix, password)?;
     let password_text = password_str(password)?;
@@ -232,17 +232,7 @@ pub fn create_identity(
     let certificate_der = cert.der().to_vec();
     let key_pkcs8_der = key_pair.serialize_der();
 
-    let certificate = x509_cert::Certificate::from_der(&certificate_der)
-        .map_err(|_| IdentityAdapterError::GenerationFailed)?;
-
-    let mut builder = pkcs12_builder::Pkcs12Builder::new();
-    let pkcs12_der = builder
-        .build_with_rng(
-            &certificate,
-            &key_pkcs8_der,
-            password_text,
-            &mut rand::rng(),
-        )
+    let pkcs12_der = crate::p12::build_p12(&certificate_der, &key_pkcs8_der, password_text)
         .map_err(|_| IdentityAdapterError::GenerationFailed)?;
 
     let fingerprint_hex = hex_lower(&sha256_digest(&certificate_der));
@@ -269,15 +259,11 @@ pub fn import_pkcs12(
         return Err(IdentityAdapterError::EmptyPassword);
     }
     let password_text = password_str(password)?;
-    let contents = pkcs12_builder::parse_pkcs12(pkcs12_der, password_text)
+    let parsed = crate::p12::parse_p12(pkcs12_der, password_text)
         .map_err(|_| IdentityAdapterError::WrongPasswordOrCorrupt)?;
-    let key_pkcs8_der = contents.key_der.as_slice().to_vec();
-    let certificate_der = contents.certificate.der.clone();
-    let subject_name = contents
-        .certificate
-        .friendly_name
-        .clone()
-        .unwrap_or_default();
+    let key_pkcs8_der = parsed.key_pkcs8_der;
+    let certificate_der = parsed.certificate_der;
+    let subject_name = parsed.friendly_name.unwrap_or_default();
     let signer = Pkcs12Signer::from_material(
         certificate_der.clone(),
         &key_pkcs8_der,

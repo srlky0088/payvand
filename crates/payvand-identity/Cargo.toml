@@ -9,35 +9,47 @@ description = "Payvand identity policy and Phase 0 PKCS#12 adapter (RustCrypto s
 [features]
 default = []
 # Phase 0 adapter: real PKCS#12 create/import via maintained RustCrypto
-# ecosystem crates (`pkcs12_builder`, `rcgen`, `p256`, `x509-cert`).
+# ecosystem crates (`pkcs12`/`cms`/`pkcs8`/`pkcs5` types, `rcgen`,
+# `p256`). Archive assembly lives in this crate (`src/p12.rs`); the
+# former `pkcs12_builder` git dependency was dropped because it ships
+# without any license metadata.
 rustcrypto = [
     "dep:payvand-application",
-    "dep:pkcs12_builder",
+    "dep:pkcs12",
+    "dep:cms",
+    "dep:pkcs8",
+    "dep:pkcs5",
+    "dep:hmac",
+    "dep:sha2",
+    "dep:getrandom",
     "dep:rcgen",
-    "dep:x509-cert",
     "dep:der",
     "dep:p256",
-    "dep:rand",
     "payvand-crypto/sha256",
 ]
-# Marker feature documenting that legacy PBE *parsing* is compiled in
-# (via `pkcs12_builder/legacy`); creation always uses PBES2 defaults.
+# Marker feature documenting that legacy PBE *parsing* is best-effort
+# compiled in (via `pkcs8` sha1-insecure/3des features); creation
+# always uses the modern PBES2 profile.
 legacy-pbe = ["rustcrypto"]
 
 [dependencies]
 payvand-application = { path = "../payvand-application", optional = true }
 payvand-crypto = { path = "../payvand-crypto" }
 payvand-domain = { path = "../payvand-domain" }
-# Not published on crates.io (verified in CI: "no matching package");
-# pin the upstream git revision instead.
-pkcs12_builder = { git = "https://github.com/carl-wallace/pkcs12_builder", rev = "d014c3e3b75b2eb92b588dfca25d4cfaa65de2b2", features = ["legacy"], optional = true }
+# RustCrypto `formats` pre-releases, not yet published on crates.io;
+# the workspace root `[patch.crates-io]` pins them to a git revision.
+pkcs12 = { version = "0.2.0-rc.0", default-features = false, features = ["kdf"], optional = true }
+cms = { version = "0.3.0-rc.1", default-features = false, optional = true }
+pkcs8 = { version = "0.11", default-features = false, features = ["encryption", "getrandom", "sha1-insecure", "3des"], optional = true }
+pkcs5 = { version = "0.8", default-features = false, features = ["pbes2"], optional = true }
+hmac = { version = "0.13", default-features = false, optional = true }
+sha2 = { version = "0.11", default-features = false, optional = true }
+getrandom = { version = "0.3", optional = true }
 rcgen = { version = "0.14", optional = true }
-# Versions must match `pkcs12_builder`'s graph (x509-cert 0.3 / der 0.8).
-x509-cert = { version = "0.3", optional = true }
-# Pinned: der 0.8.2+ changed ContextSpecific::from_der and breaks pkcs12_builder.
+# Pinned to keep the whole RustCrypto graph on the der 0.8.1 line that
+# the patched pkcs12/cms types target (see root `[patch]` note).
 der = { version = "=0.8.1", optional = true }
 p256 = { version = "0.13", features = ["pkcs8"], optional = true }
-rand = { version = "0.10", optional = true }
 
 [lints]
 workspace = true

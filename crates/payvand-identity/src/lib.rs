@@ -10,6 +10,9 @@
 #[cfg(feature = "rustcrypto")]
 pub mod adapter;
 
+#[cfg(feature = "rustcrypto")]
+pub(crate) mod p12;
+
 use payvand_crypto::{SecretPassword, fingerprint_matches};
 use payvand_domain::{IdentitySummary, TrustLevel};
 

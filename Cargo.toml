@@ -25,16 +25,15 @@ authors = ["Payvand contributors"]
 all = "warn"
 pedantic = { level = "warn", priority = -1 }
 
-# `pkcs12_builder` 0.1.x depends on not-yet-published RustCrypto
-# pre-releases (`cms` 0.3.0-pre / `pkcs12` 0.2.0-pre); upstream patches
-# them from the `formats` git repository. Downstream patches do not
+# The `cms`/`pkcs12` crates exist only as RustCrypto pre-releases
+# (`cms` 0.3.0-rc.1 / `pkcs12` 0.2.0-rc.0); upstream patches them
+# from the `formats` git repository. Downstream patches do not
 # propagate, so the workspace must repeat them (see deny.toml
 # `[sources] allowed git` and docs/PHASE0_REPORT.md). Remove once
 # RustCrypto publishes stable releases.
 [patch.crates-io]
-# Pinned to the formats revision contemporaneous with the pinned
-# pkcs12_builder rev (2026-11-29): later formats revisions changed
-# APIs pkcs12_builder was written against.
+# Pinned to the formats revision whose `pkcs12 0.2.0-rc.0` /
+# `cms 0.3.0-rc.1` APIs the workspace code is written against.
 cms = { git = "https://github.com/RustCrypto/formats.git", rev = "40280b5f8d34b9234047e141b216b68f2b76c2dc" }
 pkcs12 = { git = "https://github.com/RustCrypto/formats.git", rev = "40280b5f8d34b9234047e141b216b68f2b76c2dc" }
 
