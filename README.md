@@ -54,3 +54,12 @@ before it is measured. If crates.io is blocked
 on your network, configure the mirror at
 https://mirror.rasanegaar.com/guides/crates.html in your local
 `~/.cargo/config.toml` (machine config, intentionally not committed).
+
+## License
+
+Payvand is free software under the **GNU General Public License
+v3.0 only** (see [LICENSE](LICENSE)). Third-party components keep
+their own licenses — see [THIRD-PARTY-NOTICES.md](THIRD-PARTY-NOTICES.md)
+and [docs/LICENSING.md](docs/LICENSING.md). The combined binary is
+distributed under GPL-3.0 terms because Slint is taken under its
+GPL-3.0-only option and `pdf_signer` under GPL-3.0-or-later.
