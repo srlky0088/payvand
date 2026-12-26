@@ -290,7 +290,7 @@ fn wire_sign_document(
             ui.set_action_status("رمز هویت را وارد کنید".into());
             return;
         }
-        gui_execute_sign(&ui, pdf_path, p12_path, &password);
+        gui_execute_sign(&ui, pdf_path, &p12_path, &password);
     });
 }
 
@@ -310,7 +310,7 @@ fn wire_sign_document(ui: &AppWindow) {
 fn gui_execute_sign(
     ui: &AppWindow,
     pdf_path: std::path::PathBuf,
-    p12_path: std::path::PathBuf,
+    p12_path: &std::path::Path,
     password: &str,
 ) {
     use payvand_platform::NativeFilePicker as _;
@@ -320,7 +320,7 @@ fn gui_execute_sign(
         || "gui-identity".to_owned(),
         |s| s.to_string_lossy().into_owned(),
     );
-    let signer = match std::fs::read(&p12_path)
+    let signer = match std::fs::read(p12_path)
         .map_err(|err| err.to_string())
         .and_then(|der| {
             payvand_identity::adapter::import_pkcs12(
@@ -366,12 +366,12 @@ fn gui_execute_sign(
     let sign = payvand_application::SignDocument { engine: &engine };
     let sign_result = sign.execute(&request, &confirmation, &signer.signer);
     match sign_result {
-        Ok(signed) => {
+        Ok(signed_pdf) => {
             let picker = payvand_platform::RfdFilePicker;
             let message = match picker.save_pdf("signed.pdf", &output_path) {
                 Ok(Some(destination)) => format!(
                     "سند امضا شد ({} امضاکننده): {}",
-                    signed.report_after_signing.signers.len(),
+                    signed_pdf.report_after_signing.signers.len(),
                     destination.display()
                 ),
                 Ok(None) => "امضا انجام شد ولی ذخیره لغو شد".to_owned(),
