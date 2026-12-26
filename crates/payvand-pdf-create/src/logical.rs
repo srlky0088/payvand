@@ -565,40 +565,37 @@ pub fn insert_join_controls(
     glyphs: Vec<PlacedGlyph>,
     join_gids: (Option<u16>, Option<u16>),
 ) -> Vec<PlacedGlyph> {
-    let (zwnj_gid, zwj_gid) = join_gids;
-    if zwnj_gid.is_none() && zwj_gid.is_none() {
+    if join_gids.0.is_none() && join_gids.1.is_none() {
         return glyphs;
     }
     let mut out: Vec<PlacedGlyph> = Vec::with_capacity(glyphs.len() + 4);
     for glyph in glyphs {
+        let before = out.len();
         let mut segment = String::new();
-        let mut emitted = false;
         for c in glyph.text.chars() {
             let control_gid = match c {
-                '\u{200c}' => zwnj_gid,
-                '\u{200d}' => zwj_gid,
+                '\u{200c}' => join_gids.0,
+                '\u{200d}' => join_gids.1,
                 _ => None,
             };
-            if control_gid.is_some() {
+            if let Some(gid) = control_gid {
                 if !segment.is_empty() {
                     let mut part = glyph.clone();
                     part.text = std::mem::take(&mut segment);
                     out.push(part);
-                    emitted = true;
                 }
                 out.push(PlacedGlyph {
                     font: glyph.font,
-                    gid: control_gid.unwrap_or_default(),
+                    gid,
                     x: glyph.x,
                     y: glyph.y,
                     text: c.to_string(),
                 });
-                emitted = true;
             } else {
                 segment.push(c);
             }
         }
-        if !segment.is_empty() || !emitted {
+        if !segment.is_empty() || out.len() == before {
             let mut part = glyph;
             part.text = segment;
             out.push(part);
