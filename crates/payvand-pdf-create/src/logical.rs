@@ -220,7 +220,7 @@ fn chars_equiv(a: char, b: char) -> bool {
 /// forms expand to their base spelling(s) via the embedded table.
 fn nominal_char(c: char) -> String {
     let cp = u32::from(c);
-    if (0xFB50..=0xFDFF).contains(&cp)
+    if ((0xFB50..=0xFDFF).contains(&cp) || (0xFE70..=0xFEFF).contains(&cp))
         && let Ok(cp16) = u16::try_from(cp)
         && let Ok(index) = PRESENTATION_DECOMP.binary_search_by_key(&cp16, |&(k, _)| k)
     {
@@ -454,8 +454,11 @@ fn align_and_reorder(
         }
         let start_pos = pos;
         let mut accumulated: Vec<char> = Vec::with_capacity(want.len());
-        let mut first: Option<usize> = None;
-        let mut last = pos;
+        // Logical span covered so far. In RTL runs the logical
+        // indices decrease along the visual walk, so track the
+        // min/max rather than first/last.
+        let mut lo = usize::MAX;
+        let mut hi = 0usize;
         while pos < visual_chars.len() && accumulated.len() < want.len() {
             let vc = visual_chars[pos];
             if is_free(vc) {
@@ -463,18 +466,16 @@ fn align_and_reorder(
                 continue;
             }
             accumulated.push(vc);
-            if first.is_none() {
-                first = Some(visual[pos]);
-            }
-            last = visual[pos];
+            let logical_index = visual[pos];
+            lo = lo.min(logical_index);
+            hi = hi.max(logical_index + 1);
             pos += 1;
             if identity_matches(&want, &accumulated) {
                 break;
             }
         }
         if identity_matches(&want, &accumulated) {
-            let start = first?;
-            let end = last + 1;
+            let (start, end) = (lo, hi);
             glyph.text = chars[start..end].iter().collect();
             aligned.push(AlignedGlyph { glyph, start, end });
             prev_covered = accumulated;
