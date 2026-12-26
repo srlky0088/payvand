@@ -15,12 +15,13 @@
 //! positions. CI cross-checks this with Poppler `pdftotext`.
 
 use crate::layout_document;
-use crate::logical::logical_order;
+use crate::logical::{glyph_identity_map, logical_order};
 use payvand_domain::Document;
 use printpdf::{
     AzulParsedFont, FontId, LineShaper, Mm, Op, ParsedFont, PdfDocument, PdfPage, PdfSaveOptions,
     Pt, TextMatrix, show_placed_glyphs,
 };
+use std::collections::HashMap;
 use std::fmt;
 
 const VAZIRMATN_REGULAR: &[u8] = include_bytes!("../assets/fonts/Vazirmatn-Regular.ttf");
@@ -66,6 +67,7 @@ fn page_ops(
     lines: &[String],
     shaper: &LineShaper,
     fonts: &[(FontId, &AzulParsedFont)],
+    identity: &HashMap<u16, String>,
 ) -> Result<Vec<Op>, PdfCreateError> {
     let mut ops = Vec::new();
     let mut y_mm = TOP_MM;
@@ -81,23 +83,17 @@ fn page_ops(
         // Emit in logical order at the shaped positions, with the
         // text matrix at the line's left edge so the line ends at
         // the right margin.
-        let glyphs = logical_order(line, placed.glyphs);
+        let glyphs = logical_order(line, placed.glyphs, identity);
         let x_pt = RIGHT_MARGIN_MM * 72.0 / 25.4 - placed.width.0;
         let y_pt = line_top_mm * 72.0 / 25.4;
         ops.push(Op::StartTextSection);
         ops.push(Op::SetTextMatrix {
             matrix: TextMatrix::Translate(Pt(x_pt), Pt(y_pt)),
         });
-        // The /ActualText span carries the logical line for
-        // extractors: around ZWNJ merges and lam-alef ligatures
-        // the shaper's per-glyph cluster texts are shifted, so the
-        // glyph stream alone cannot always reconstruct the string.
-        ops.extend(show_placed_glyphs(
-            fonts,
-            Pt(FONT_SIZE_PT),
-            &glyphs,
-            Some(line.as_str()),
-        ));
+        // No /ActualText span: poppler reorders RTL text inside
+        // marked-content spans, so the glyph layer (logical
+        // order, identity-derived texts) must stand on its own.
+        ops.extend(show_placed_glyphs(fonts, Pt(FONT_SIZE_PT), &glyphs, None));
         ops.push(Op::EndTextSection);
     }
     Ok(ops)
@@ -114,6 +110,7 @@ pub fn render_pdf(document: &Document) -> Result<Vec<u8>, PdfCreateError> {
         .ok_or(PdfCreateError::FontFailed)?;
 
     let shaper = LineShaper::new(&font);
+    let identity = glyph_identity_map(VAZIRMATN_REGULAR);
     let mut pdf = PdfDocument::new(&document.title);
     let font_id = pdf.add_font(&font);
     let fonts = [(font_id, &*font)];
@@ -124,27 +121,21 @@ pub fn render_pdf(document: &Document) -> Result<Vec<u8>, PdfCreateError> {
         pages.push(PdfPage::new(
             Mm(PAGE_WIDTH_MM),
             Mm(PAGE_HEIGHT_MM),
-            page_ops(&[], &shaper, &fonts)?,
+            page_ops(&[], &shaper, &fonts, &identity)?,
         ));
     } else {
         for chunk in chunks {
             pages.push(PdfPage::new(
                 Mm(PAGE_WIDTH_MM),
                 Mm(PAGE_HEIGHT_MM),
-                page_ops(chunk, &shaper, &fonts)?,
+                page_ops(chunk, &shaper, &fonts, &identity)?,
             ));
         }
     }
 
-    // optimize:false — the optimizer's text merge/drop pass must
-    // not rewrite our deliberately logical-order glyph runs or
-    // drop the /ActualText spans (it reads glyphs back with a
-    // gap-equals-space heuristic tuned for visual-order runs).
-    let save_options = PdfSaveOptions {
-        optimize: false,
-        ..PdfSaveOptions::default()
-    };
-    let bytes = pdf.with_pages(pages).save(&save_options, &mut Vec::new());
+    let bytes = pdf
+        .with_pages(pages)
+        .save(&PdfSaveOptions::default(), &mut Vec::new());
     if bytes.len() <= 8 {
         return Err(PdfCreateError::WriteFailed);
     }
@@ -170,21 +161,23 @@ mod tests {
         .unwrap()
     }
 
-    /// Every laid-out sample line without a lam-alef ligature must
-    /// round-trip through shaping + logical ordering exactly. Lines
-    /// where the shaper merges a ligature fall back to visual order
-    /// (the `/ActualText` span still carries the logical text).
+    /// Every laid-out sample line must round-trip through shaping
+    /// + logical ordering exactly (identity-driven alignment
+    /// covers ligature lines too).
     #[test]
     fn logical_text_matches_sample_lines() {
         let font = ParsedFont::from_bytes(VAZIRMATN_REGULAR, 0, &mut Vec::new()).unwrap();
         let shaper = LineShaper::new(&font);
+        let identity = glyph_identity_map(VAZIRMATN_REGULAR);
+        assert_eq!(identity.get(&592).map(String::as_str), Some(" "));
+        assert_eq!(identity.get(&541).map(String::as_str), Some("."));
+        assert_eq!(identity.get(&1301).map(String::as_str), Some("\u{0644}\u{0627}"));
+        assert_eq!(identity.get(&676).map(String::as_str), Some("\u{0622}"));
+        assert_eq!(identity.get(&901).map(String::as_str), Some("\u{06F0}"));
         let laid_out = layout_document(&sample_document(), LAYOUT_CHARS);
         for line in &laid_out.lines {
-            if line.contains("\u{0644}\u{0627}") {
-                continue; // lam-alef ligature line: ActualText covers it
-            }
             let placed = shaper.shape(line, Pt(FONT_SIZE_PT)).unwrap();
-            let logical = logical_order(line, placed.glyphs);
+            let logical = logical_order(line, placed.glyphs, &identity);
             let joined: String = logical.iter().map(|g| g.text.as_str()).collect();
             assert_eq!(joined, *line, "logical text layer mismatch");
         }
