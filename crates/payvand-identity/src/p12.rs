@@ -13,7 +13,7 @@
 
 use cms::content_info::ContentInfo;
 use cms::encrypted_data::EncryptedData;
-use der::asn1::{Any, ContextSpecific, ContextSpecificRef, ObjectIdentifier, OctetString};
+use der::asn1::{Any, ContextSpecific, ObjectIdentifier, OctetString};
 use der::{Decode, Encode};
 use hmac::{Hmac, KeyInit, Mac};
 use pkcs12::kdf::{Pkcs12KeyType, derive_key_utf8};
@@ -81,13 +81,13 @@ fn push_der_len(len: usize, out: &mut Vec<u8>) -> P12Result<()> {
 /// `SafeBag` codec treats `bag_value` as the already-wrapped TLV
 /// bytes (mirroring what its decoder produces), so writers must
 /// supply the tag themselves.
-fn explicit_bag_value<T: der::EncodeValue>(value: &T) -> P12Result<Vec<u8>> {
-    let wrapped = ContextSpecificRef {
-        tag_number: der::TagNumber(0),
-        tag_mode: der::TagMode::Explicit,
-        value,
-    };
-    wrapped.to_der().map_err(|_| P12Error)
+fn explicit_bag_value<T: Encode>(value: &T) -> P12Result<Vec<u8>> {
+    let inner = der_of(value)?;
+    let mut out = Vec::with_capacity(inner.len() + 4);
+    out.push(0xa0);
+    push_der_len(inner.len(), &mut out)?;
+    out.extend_from_slice(&inner);
+    Ok(out)
 }
 
 fn data_content_info(payload_der: &[u8]) -> P12Result<ContentInfo> {
