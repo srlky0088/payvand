@@ -84,10 +84,7 @@ fn page_ops(
         // Emit in logical order at the shaped positions, with the
         // text matrix at the line's left edge so the line ends at
         // the right margin.
-        let glyphs = insert_join_controls(
-            logical_order(line, placed.glyphs, identity),
-            join_gids,
-        );
+        let glyphs = insert_join_controls(logical_order(line, placed.glyphs, identity), join_gids);
         let x_pt = RIGHT_MARGIN_MM * 72.0 / 25.4 - placed.width.0;
         let y_pt = line_top_mm * 72.0 / 25.4;
         ops.push(Op::StartTextSection);
