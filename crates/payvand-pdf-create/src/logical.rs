@@ -244,6 +244,9 @@ fn identity_for_name(name: &str) -> Option<String> {
         return Some(String::new());
     }
     let ligature = match base {
+        // AFII names for the join controls themselves.
+        "afii61664" => Some("\u{200c}"),
+        "afii57598" => Some("\u{200d}"),
         "f_f" => Some("ff"),
         "f_i" => Some("fi"),
         "f_l" => Some("fl"),
@@ -545,6 +548,63 @@ fn align_and_reorder(
     // Soundness gate: the reassembled text must be exactly the line.
     let joined: String = result.iter().map(|g| g.text.as_str()).collect();
     if joined == line { Some(result) } else { None }
+}
+
+/// Split join controls (ZWNJ/ZWJ) out of glyph texts onto
+/// dedicated invisible glyphs.
+///
+/// `/ToUnicode` maps each glyph id to one string, so a glyph
+/// that sometimes carries a trailing ZWNJ (alignment re-attaches
+/// orphaned join controls to it) would conflict with its plain
+/// occurrences. The font has zero-advance empty glyphs for the
+/// join controls themselves; emitting those with the control as
+/// their text keeps every other glyph's mapping single-valued
+/// and extraction keeps the control at its logical position.
+#[must_use]
+pub fn insert_join_controls(
+    glyphs: Vec<PlacedGlyph>,
+    join_gids: (Option<u16>, Option<u16>),
+) -> Vec<PlacedGlyph> {
+    let (zwnj_gid, zwj_gid) = join_gids;
+    if zwnj_gid.is_none() && zwj_gid.is_none() {
+        return glyphs;
+    }
+    let mut out: Vec<PlacedGlyph> = Vec::with_capacity(glyphs.len() + 4);
+    for glyph in glyphs {
+        let mut segment = String::new();
+        let mut emitted = false;
+        for c in glyph.text.chars() {
+            let control_gid = match c {
+                '\u{200c}' => zwnj_gid,
+                '\u{200d}' => zwj_gid,
+                _ => None,
+            };
+            if control_gid.is_some() {
+                if !segment.is_empty() {
+                    let mut part = glyph.clone();
+                    part.text = std::mem::take(&mut segment);
+                    out.push(part);
+                    emitted = true;
+                }
+                out.push(PlacedGlyph {
+                    font: glyph.font,
+                    gid: control_gid.unwrap_or_default(),
+                    x: glyph.x,
+                    y: glyph.y,
+                    text: c.to_string(),
+                });
+                emitted = true;
+            } else {
+                segment.push(c);
+            }
+        }
+        if !segment.is_empty() || !emitted {
+            let mut part = glyph;
+            part.text = segment;
+            out.push(part);
+        }
+    }
+    out
 }
 
 /// Fallback glyph texts: identity text (marks removed) where
@@ -1314,6 +1374,15 @@ mod tests {
     }
 
     #[test]
+    fn join_controls_split_onto_dedicated_glyphs() {
+        // ی carrying a trailing ZWNJ from re-attachment.
+        let glyphs = vec![glyph(10, 0.0, "ی\u{200c}"), glyph(11, 5.0, "م")];
+        let out = insert_join_controls(glyphs, (Some(322), Some(320)));
+        assert_eq!(gids(&out), vec![10, 322, 11]);
+        assert_eq!(joined_text(&out), "ی\u{200c}م");
+    }
+
+    #[test]
     fn identity_for_name_rules() {
         assert_eq!(identity_for_name("space").as_deref(), Some(" "));
         assert_eq!(identity_for_name("period").as_deref(), Some("."));
@@ -1323,6 +1392,8 @@ mod tests {
         assert_eq!(identity_for_name("arabic_dot").as_deref(), Some(""));
         assert_eq!(identity_for_name("zero").as_deref(), Some("0"));
         assert_eq!(identity_for_name("A").as_deref(), Some("A"));
+        assert_eq!(identity_for_name("afii61664").as_deref(), Some("\u{200c}"));
+        assert_eq!(identity_for_name("afii57598").as_deref(), Some("\u{200d}"));
         assert_eq!(identity_for_name(".notdef"), None);
         assert_eq!(identity_for_name("no_such_glyph_name"), None);
     }
