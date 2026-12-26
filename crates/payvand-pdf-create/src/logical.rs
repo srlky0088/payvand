@@ -220,12 +220,11 @@ fn chars_equiv(a: char, b: char) -> bool {
 /// forms expand to their base spelling(s) via the embedded table.
 fn nominal_char(c: char) -> String {
     let cp = u32::from(c);
-    if (0xFB50..=0xFDFF).contains(&cp) || (0xFE70..=0xFEFF).contains(&cp) {
-        if let Ok(cp16) = u16::try_from(cp) {
-            if let Ok(index) = PRESENTATION_DECOMP.binary_search_by_key(&cp16, |&(k, _)| k) {
-                return PRESENTATION_DECOMP[index].1.to_owned();
-            }
-        }
+    if (0xFB50..=0xFDFF).contains(&cp)
+        && let Ok(cp16) = u16::try_from(cp)
+        && let Ok(index) = PRESENTATION_DECOMP.binary_search_by_key(&cp16, |&(k, _)| k)
+    {
+        return PRESENTATION_DECOMP[index].1.to_owned();
     }
     c.to_string()
 }
@@ -262,29 +261,32 @@ fn identity_for_name(name: &str) -> Option<String> {
         // Single-character names: letters by name.
         return Some(first.to_string());
     }
-    if let Some(hex) = base.strip_prefix("uni") {
-        if !hex.is_empty() && hex.len() % 4 == 0 && hex.bytes().all(|b| b.is_ascii_hexdigit()) {
-            let mut out = String::new();
-            let mut index = 0;
-            while index < hex.len() {
-                let cp = u32::from_str_radix(&hex[index..index + 4], 16).ok()?;
-                let c = char::from_u32(cp)?;
-                // Vowel-sign presentation forms are marks.
-                if (0xFE70..=0xFE7F).contains(&cp) {
-                    return Some(String::new());
-                }
-                out.push_str(&nominal_char(c));
-                index += 4;
-            }
-            return Some(out);
-        }
-    }
-    if let Some(hex) = base.strip_prefix('u') {
-        if (4..=6).contains(&hex.len()) && hex.bytes().all(|b| b.is_ascii_hexdigit()) {
-            let cp = u32::from_str_radix(hex, 16).ok()?;
+    if let Some(hex) = base.strip_prefix("uni")
+        && !hex.is_empty()
+        && hex.len() % 4 == 0
+        && hex.bytes().all(|b| b.is_ascii_hexdigit())
+    {
+        let mut out = String::new();
+        let mut index = 0;
+        while index < hex.len() {
+            let cp = u32::from_str_radix(&hex[index..index + 4], 16).ok()?;
             let c = char::from_u32(cp)?;
-            return Some(nominal_char(c));
+            // Vowel-sign presentation forms are marks.
+            if (0xFE70..=0xFE7F).contains(&cp) {
+                return Some(String::new());
+            }
+            out.push_str(&nominal_char(c));
+            index += 4;
         }
+        return Some(out);
+    }
+    if let Some(hex) = base.strip_prefix('u')
+        && (4..=6).contains(&hex.len())
+        && hex.bytes().all(|b| b.is_ascii_hexdigit())
+    {
+        let cp = u32::from_str_radix(hex, 16).ok()?;
+        let c = char::from_u32(cp)?;
+        return Some(nominal_char(c));
     }
     if let Ok(index) = AGL_NAMES.binary_search_by_key(&base, |&(n, _)| n) {
         return Some(nominal_char(AGL_NAMES[index].1));
@@ -371,10 +373,10 @@ fn glyph_names(font_bytes: &[u8]) -> Vec<String> {
 pub fn glyph_identity_map(font_bytes: &[u8]) -> HashMap<u16, String> {
     let mut map = HashMap::new();
     for (gid, name) in glyph_names(font_bytes).iter().enumerate() {
-        if let Ok(gid16) = u16::try_from(gid) {
-            if let Some(text) = identity_for_name(name) {
-                map.insert(gid16, text);
-            }
+        if let Ok(gid16) = u16::try_from(gid)
+            && let Some(text) = identity_for_name(name)
+        {
+            map.insert(gid16, text);
         }
     }
     map

@@ -162,7 +162,7 @@ mod tests {
     }
 
     /// Every laid-out sample line must round-trip through shaping
-    /// + logical ordering exactly (identity-driven alignment
+    /// and logical ordering exactly (identity-driven alignment
     /// covers ligature lines too).
     #[test]
     fn logical_text_matches_sample_lines() {
