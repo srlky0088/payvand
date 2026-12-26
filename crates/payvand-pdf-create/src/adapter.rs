@@ -144,9 +144,7 @@ pub fn render_pdf(document: &Document) -> Result<Vec<u8>, PdfCreateError> {
         optimize: false,
         ..PdfSaveOptions::default()
     };
-    let bytes = pdf
-        .with_pages(pages)
-        .save(&save_options, &mut Vec::new());
+    let bytes = pdf.with_pages(pages).save(&save_options, &mut Vec::new());
     if bytes.len() <= 8 {
         return Err(PdfCreateError::WriteFailed);
     }
