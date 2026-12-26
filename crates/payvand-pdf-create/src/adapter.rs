@@ -156,6 +156,30 @@ mod tests {
     }
 
     #[test]
+    fn debug_shape_dump() {
+        use std::fmt::Write as _;
+        let font = ParsedFont::from_bytes(VAZIRMATN_REGULAR, 0, &mut Vec::new()).unwrap();
+        let shaper = LineShaper::new(&font);
+        let laid_out = layout_document(&sample_document(), LAYOUT_CHARS);
+        let mut dump = String::new();
+        for (index, line) in laid_out.lines.iter().enumerate() {
+            let placed = shaper.shape(line, Pt(FONT_SIZE_PT)).unwrap();
+            let logical = logical_order(line, placed.glyphs.clone());
+            let joined: String = logical.iter().map(|g| g.text.as_str()).collect();
+            let _ = write!(dump, "L{index} ok={} VIS:", joined == *line);
+            for g in &placed.glyphs {
+                let _ = write!(dump, " {}@{:.0}:{:?}", g.gid, g.x, g.text);
+            }
+            dump.push_str(" LOG:");
+            for g in &logical {
+                let _ = write!(dump, " {}@{:.0}:{:?}", g.gid, g.x, g.text);
+            }
+            let _ = write!(dump, " JOINED:{joined:?}\n");
+        }
+        assert_eq!(dump, "intentional diagnostic");
+    }
+
+    #[test]
     fn renders_persian_pdf_with_embedded_font() {
         let bytes = render_pdf(&sample_document()).expect("render must succeed");
         assert!(bytes.starts_with(b"%PDF"), "output must be a PDF");
