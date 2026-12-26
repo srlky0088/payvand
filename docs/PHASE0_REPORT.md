@@ -106,13 +106,19 @@ and the branch was merged to `main` as `e2221a5`:
 
 ## 4. Next steps (in order)
 
-1. **Phase 1 (started on `arena/f42484dc-payvand` after the Phase 0
-   merge):** SQLite metadata store (`rusqlite`, bundled) behind the
-   `DocumentStore` port with CI tests; native file picker (`rfd`)
-   behind `NativeFilePicker` (the honest `Unavailable` stub stays for
+1. **Phase 1 (PR #3, 7/7 CI green at `ba9ab8c`):** SQLite metadata
+   store (`rusqlite` 0.44, bundled) behind the `DocumentStore` port
+   with CI tests (Persian round-trip, upsert, ordering, reopen
+   persistence); native file picker (`rfd` 0.15) behind
+   `NativeFilePicker` (the honest `Unavailable` stub stays for
    shells without dialogs); GUI verify/sign flows calling the real
    `VerifyDocument`/`SignDocument` use-cases with explicit password +
-   confirmation; logical-order ToUnicode for generated Persian PDFs.
+   confirmation (sign-to-temp, then save dialog). `rusqlite` was
+   bumped 0.32 → 0.44 during this pass because the older bundled
+   SQLite (3.46.0) carried RUSTSEC-2026-0459 / CVE-2026-119375.
+   **Still open from Phase 1:** logical-order ToUnicode for generated
+   Persian PDFs, and an interactive desktop QA of the picker dialogs
+   (CI proves compilation and headless launch only).
 2. Commit a network-generated refreshed `Cargo.lock` (CI currently
    generates it) and drop the `cargo generate-lockfile` steps.
 3. Add the EU DSS validation job (Java 17 container, Maven Central
