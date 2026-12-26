@@ -13,7 +13,7 @@
 
 use cms::content_info::ContentInfo;
 use cms::encrypted_data::EncryptedData;
-use der::asn1::{Any, ContextSpecific, ObjectIdentifier, OctetString};
+use der::asn1::{Any, ContextSpecific, ContextSpecificRef, ObjectIdentifier, OctetString};
 use der::{Decode, Encode};
 use hmac::{Hmac, KeyInit, Mac};
 use pkcs12::kdf::{Pkcs12KeyType, derive_key_utf8};
@@ -77,6 +77,19 @@ fn push_der_len(len: usize, out: &mut Vec<u8>) -> P12Result<()> {
     Ok(())
 }
 
+/// Wrap a bag value in its `[0] EXPLICIT` tag. The `pkcs12` crate's
+/// `SafeBag` codec treats `bag_value` as the already-wrapped TLV
+/// bytes (mirroring what its decoder produces), so writers must
+/// supply the tag themselves.
+fn explicit_bag_value<T: der::EncodeValue>(value: &T) -> P12Result<Vec<u8>> {
+    let wrapped = ContextSpecificRef {
+        tag_number: der::TagNumber(0),
+        tag_mode: der::TagMode::Explicit,
+        value,
+    };
+    wrapped.to_der().map_err(|_| P12Error)
+}
+
 fn data_content_info(payload_der: &[u8]) -> P12Result<ContentInfo> {
     let octet = OctetString::new(payload_der).map_err(|_| P12Error)?;
     let content = Any::from_der(&der_of(&octet)?).map_err(|_| P12Error)?;
@@ -114,7 +127,7 @@ pub(crate) fn build_p12(
     };
     let key_bag = SafeBag {
         bag_id: pkcs12::PKCS_12_PKCS8_KEY_BAG_OID,
-        bag_value: der_of(&encrypted_key)?,
+        bag_value: explicit_bag_value(&encrypted_key)?,
         bag_attributes: None,
     };
 
@@ -125,7 +138,7 @@ pub(crate) fn build_p12(
     };
     let cert_bag_rec = SafeBag {
         bag_id: pkcs12::PKCS_12_CERT_BAG_OID,
-        bag_value: der_of(&cert_bag)?,
+        bag_value: explicit_bag_value(&cert_bag)?,
         bag_attributes: None,
     };
 
