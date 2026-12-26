@@ -332,11 +332,7 @@ fn align_and_reorder(line: &str, glyphs: Vec<PlacedGlyph>) -> Option<Vec<PlacedG
     // (The adapter additionally wraps every line in an /ActualText
     // span, so extraction stays correct even when this falls back.)
     let joined: String = result.iter().map(|g| g.text.as_str()).collect();
-    if joined == line {
-        Some(result)
-    } else {
-        None
-    }
+    if joined == line { Some(result) } else { None }
 }
 
 /// Reorder `glyphs` (visual order, from the shaper) into logical

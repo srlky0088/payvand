@@ -92,7 +92,12 @@ fn page_ops(
         // extractors: around ZWNJ merges and lam-alef ligatures
         // the shaper's per-glyph cluster texts are shifted, so the
         // glyph stream alone cannot always reconstruct the string.
-        ops.extend(show_placed_glyphs(fonts, Pt(FONT_SIZE_PT), &glyphs, Some(line.as_str())));
+        ops.extend(show_placed_glyphs(
+            fonts,
+            Pt(FONT_SIZE_PT),
+            &glyphs,
+            Some(line.as_str()),
+        ));
         ops.push(Op::EndTextSection);
     }
     Ok(ops)
