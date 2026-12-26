@@ -4,13 +4,20 @@
 //! JSON file store with atomic replace (write temp file in the same
 //! directory, then rename; owner-only permissions on Unix). This keeps
 //! the workspace buildable and testable offline with the standard
-//! library only. The production SQLite store (`rusqlite`, minimal
-//! features) implements the same [`DocumentStore`] port in Phase 1 CI
-//! gates; the JSON format here is the interim on-disk shape and carries
+//! library only. The production SQLite store (`rusqlite`, bundled
+//! engine, behind the opt-in `sqlite` feature) implements the same
+//! [`DocumentStore`] port since Phase 1; the JSON format here remains
+//! the portable on-disk shape and carries
 //! metadata only — never document bodies in logs, passwords, or keys
 //! (PDF bytes and P12 files remain user-controlled files).
 
 mod json;
+
+#[cfg(feature = "sqlite")]
+mod sqlite;
+
+#[cfg(feature = "sqlite")]
+pub use sqlite::SqliteDocumentStore;
 
 use json::JsonValue;
 use payvand_application::DocumentStore;

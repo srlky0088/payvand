@@ -62,6 +62,12 @@ impl Clock for SystemClock {
     }
 }
 
+#[cfg(feature = "native-picker")]
+mod rfd_picker;
+
+#[cfg(feature = "native-picker")]
+pub use rfd_picker::RfdFilePicker;
+
 /// Build without native dialogs wired in. Fails honestly instead of
 /// pretending a picker opened.
 #[derive(Debug, Default)]

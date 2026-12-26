@@ -6,5 +6,14 @@ version.workspace = true
 authors.workspace = true
 description = "Native platform service ports for Payvand (file pickers, clock)"
 
+[features]
+default = []
+# Phase 1: native dialogs via `rfd` (desktop backends; portal/GTK on
+# Linux). Compile-only on mobile targets is not claimed.
+native-picker = ["dep:rfd"]
+
+[dependencies]
+rfd = { version = "0.15", optional = true }
+
 [lints]
 workspace = true

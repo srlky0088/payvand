@@ -15,11 +15,30 @@ default = []
 # Phase 0 GUI: compiles ui/*.slint natively (never a WebView) and runs
 # the AppWindow. Without it the binary is the headless core reporter.
 gui = ["dep:slint", "dep:slint-build"]
+# Phase 1: real PAdES verify/sign in the GUI (engine + identity unlock
+# + native file pickers). Explicit password + confirmation in the UI
+# drive the same use-cases the CLI enforces.
+signing = [
+    "gui",
+    "dep:payvand-application",
+    "dep:payvand-crypto",
+    "dep:payvand-identity",
+    "dep:payvand-pdf",
+    "payvand-identity/rustcrypto",
+    "payvand-pdf/pdf-signer",
+    "payvand-platform/native-picker",
+    "dep:payvand-storage",
+]
 
 [dependencies]
 payvand-domain = { path = "../../crates/payvand-domain" }
 payvand-localization = { path = "../../crates/payvand-localization" }
 payvand-platform = { path = "../../crates/payvand-platform" }
+payvand-application = { path = "../../crates/payvand-application", optional = true }
+payvand-crypto = { path = "../../crates/payvand-crypto", optional = true }
+payvand-identity = { path = "../../crates/payvand-identity", optional = true }
+payvand-pdf = { path = "../../crates/payvand-pdf", optional = true }
+payvand-storage = { path = "../../crates/payvand-storage", features = ["sqlite"], optional = true }
 
 # Desktop (Linux/Windows/macOS/iOS): winit backend, femtovg + software
 # renderers. `default-features = false` avoids the system-tray stack.
