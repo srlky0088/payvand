@@ -550,6 +550,65 @@ fn align_and_reorder(
     if joined == line { Some(result) } else { None }
 }
 
+/// Glyph id for a `post` table name in `font_bytes`.
+#[must_use]
+pub fn glyph_id_by_name(font_bytes: &[u8], name: &str) -> Option<u16> {
+    glyph_names(font_bytes)
+        .iter()
+        .position(|n| n == name)
+        .and_then(|index| u16::try_from(index).ok())
+}
+
+/// Resolved glyph-selection fixes applied after alignment.
+#[derive(Debug, Clone, Copy)]
+pub struct TextFixes {
+    /// `(zwnj_gid, zwj_gid)` for `insert_join_controls`.
+    pub join_gids: (Option<u16>, Option<u16>),
+    /// `(ligature_gid, lam_initial_gid, alef_final_gid, lam_advance_pt)`
+    /// for `resolve_ligature_direction`.
+    pub lam_alef: Option<(u16, u16, u16, f32)>,
+}
+
+/// The lam-alef ligature glyph paints the visual pair lam+alef,
+/// whose logical string is either "لا" or "ال" depending on the
+/// word — but `/ToUnicode` allows each glyph id only one string,
+/// so one direction always extracts wrong. For the "ال" logical
+/// direction, replace the ligature with its two component glyphs
+/// (lam initial + alef final, advances summing to ~the ligature
+/// advance), which carry single-valued texts everywhere.
+#[must_use]
+pub fn resolve_ligature_direction(
+    glyphs: Vec<PlacedGlyph>,
+    lam_alef: Option<(u16, u16, u16, f32)>,
+) -> Vec<PlacedGlyph> {
+    let Some((ligature_gid, lam_gid, alef_gid, lam_advance_pt)) = lam_alef else {
+        return glyphs;
+    };
+    let mut out: Vec<PlacedGlyph> = Vec::with_capacity(glyphs.len() + 4);
+    for glyph in glyphs {
+        if glyph.gid == ligature_gid && glyph.text == "\u{0627}\u{0644}" {
+            // Logical order in the stream: alef, then lam.
+            out.push(PlacedGlyph {
+                font: glyph.font,
+                gid: alef_gid,
+                x: glyph.x + lam_advance_pt,
+                y: glyph.y,
+                text: "\u{0627}".to_owned(),
+            });
+            out.push(PlacedGlyph {
+                font: glyph.font,
+                gid: lam_gid,
+                x: glyph.x,
+                y: glyph.y,
+                text: "\u{0644}".to_owned(),
+            });
+        } else {
+            out.push(glyph);
+        }
+    }
+    out
+}
+
 /// Split join controls (ZWNJ/ZWJ) out of glyph texts onto
 /// dedicated invisible glyphs.
 ///
@@ -1368,6 +1427,22 @@ mod tests {
         let logical = logical_order("ارد", visual, &identity);
         assert_eq!(gids(&logical), vec![1, 2]);
         assert_eq!(joined_text(&logical), "زر");
+    }
+
+    #[test]
+    fn lam_alef_al_direction_splits_into_components() {
+        // Logical «ال» on the ligature glyph must split; «لا»
+        // keeps the ligature (single-valued mapping).
+        let glyphs = vec![
+            glyph(1301, 10.0, "\u{0627}\u{0644}"),
+            glyph(1301, 30.0, "\u{0644}\u{0627}"),
+        ];
+        let fix = Some((1301, 1262, 1173, 8.0));
+        let out = resolve_ligature_direction(glyphs, fix);
+        assert_eq!(gids(&out), vec![1173, 1262, 1301]);
+        assert_eq!(joined_text(&out), "\u{0627}\u{0644}\u{0644}\u{0627}");
+        assert_eq!(out[0].x, 18.0);
+        assert_eq!(out[1].x, 10.0);
     }
 
     #[test]

@@ -15,11 +15,14 @@
 //! positions. CI cross-checks this with Poppler `pdftotext`.
 
 use crate::layout_document;
-use crate::logical::{glyph_identity_map, insert_join_controls, logical_order};
+use crate::logical::{
+    TextFixes, glyph_id_by_name, glyph_identity_map, insert_join_controls, logical_order,
+    resolve_ligature_direction,
+};
 use payvand_domain::Document;
 use printpdf::{
     AzulParsedFont, FontId, LineShaper, Mm, Op, ParsedFont, PdfDocument, PdfPage, PdfSaveOptions,
-    Pt, TextMatrix, show_placed_glyphs,
+    Pt, TextMatrix, glyph_pdf_width, show_placed_glyphs,
 };
 use std::collections::HashMap;
 use std::fmt;
@@ -68,7 +71,7 @@ fn page_ops(
     shaper: &LineShaper,
     fonts: &[(FontId, &AzulParsedFont)],
     identity: &HashMap<u16, String>,
-    join_gids: (Option<u16>, Option<u16>),
+    fixes: &TextFixes,
 ) -> Result<Vec<Op>, PdfCreateError> {
     let mut ops = Vec::new();
     let mut y_mm = TOP_MM;
@@ -84,7 +87,10 @@ fn page_ops(
         // Emit in logical order at the shaped positions, with the
         // text matrix at the line's left edge so the line ends at
         // the right margin.
-        let glyphs = insert_join_controls(logical_order(line, placed.glyphs, identity), join_gids);
+        let glyphs = resolve_ligature_direction(
+            insert_join_controls(logical_order(line, placed.glyphs, identity), fixes.join_gids),
+            fixes.lam_alef,
+        );
         let x_pt = RIGHT_MARGIN_MM * 72.0 / 25.4 - placed.width.0;
         let y_pt = line_top_mm * 72.0 / 25.4;
         ops.push(Op::StartTextSection);
@@ -121,6 +127,24 @@ pub fn render_pdf(document: &Document) -> Result<Vec<u8>, PdfCreateError> {
             .map(|(&gid, _)| gid)
     };
     let join_gids = (join_gid("\u{200c}"), join_gid("\u{200d}"));
+    // Lam-alef ligature direction fix (see
+    // `resolve_ligature_direction`): ids by glyph name, lam
+    // advance measured from the font at the text size.
+    let lam_alef = match (
+        glyph_id_by_name(VAZIRMATN_REGULAR, "uniFEFB"),
+        glyph_id_by_name(VAZIRMATN_REGULAR, "uniFEDF"),
+        glyph_id_by_name(VAZIRMATN_REGULAR, "uniFE8E"),
+    ) {
+        (Some(lig), Some(lam), Some(alef)) => {
+            let advance_pt = glyph_pdf_width(&font, lam) as f32 / 1000.0 * FONT_SIZE_PT;
+            Some((lig, lam, alef, advance_pt))
+        }
+        _ => None,
+    };
+    let fixes = TextFixes {
+        join_gids,
+        lam_alef,
+    };
     let mut pdf = PdfDocument::new(&document.title);
     let font_id = pdf.add_font(&font);
     let fonts = [(font_id, &*font)];
@@ -131,14 +155,14 @@ pub fn render_pdf(document: &Document) -> Result<Vec<u8>, PdfCreateError> {
         pages.push(PdfPage::new(
             Mm(PAGE_WIDTH_MM),
             Mm(PAGE_HEIGHT_MM),
-            page_ops(&[], &shaper, &fonts, &identity, join_gids)?,
+            page_ops(&[], &shaper, &fonts, &identity, &fixes)?,
         ));
     } else {
         for chunk in chunks {
             pages.push(PdfPage::new(
                 Mm(PAGE_WIDTH_MM),
                 Mm(PAGE_HEIGHT_MM),
-                page_ops(chunk, &shaper, &fonts, &identity, join_gids)?,
+                page_ops(chunk, &shaper, &fonts, &identity, &fixes)?,
             ));
         }
     }
