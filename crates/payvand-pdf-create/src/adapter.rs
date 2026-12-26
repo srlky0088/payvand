@@ -174,7 +174,7 @@ mod tests {
             for g in &logical {
                 let _ = write!(dump, " {}@{:.0}:{:?}", g.gid, g.x, g.text);
             }
-            let _ = write!(dump, " JOINED:{joined:?}\n");
+            let _ = writeln!(dump, " JOINED:{joined:?}");
         }
         assert_eq!(dump, "intentional diagnostic");
     }
