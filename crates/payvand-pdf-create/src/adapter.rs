@@ -6,16 +6,20 @@
 //! `assets/fonts/Vazirmatn-OFL.txt`); printpdf subsets the font at
 //! embed time, so only used glyphs are stored.
 //!
-//! Geometry: A4 portrait, right-aligned lines (cursor at the right
-//! margin; the shaping engine lays RTL runs out right-to-left),
-//! 14 pt type on 20 pt leading, 38 lines per page. Visual bidi
-//! correctness is cross-checked in CI by extracting the text layer
-//! with Poppler `pdftotext`; pixel-perfect proof is a Phase 1 gate.
+//! Geometry: A4 portrait, right-aligned lines (each line's shaped
+//! width is measured and its text matrix placed so the line ends at
+//! the right margin), 14 pt type on 20 pt leading, 37 lines per
+//! page. The shaper returns glyphs in visual order; we emit them in
+//! logical order (see `crate::logical`) so the text layer extracts
+//! as the original string while glyphs stay at their shaped
+//! positions. CI cross-checks this with Poppler `pdftotext`.
 
 use crate::layout_document;
+use crate::logical::logical_order;
 use payvand_domain::Document;
 use printpdf::{
-    Mm, Op, ParsedFont, PdfDocument, PdfFontHandle, PdfPage, PdfSaveOptions, Point, Pt, TextItem,
+    AzulParsedFont, FontId, LineShaper, Mm, Op, ParsedFont, PdfDocument, PdfPage, PdfSaveOptions,
+    Pt, TextMatrix, show_placed_glyphs,
 };
 use std::fmt;
 
@@ -42,6 +46,8 @@ pub enum PdfCreateError {
     FontFailed,
     /// The PDF writer failed to serialize.
     WriteFailed,
+    /// The text layout engine could not shape a line.
+    ShapingFailed,
 }
 
 impl fmt::Display for PdfCreateError {
@@ -49,35 +55,43 @@ impl fmt::Display for PdfCreateError {
         match self {
             Self::FontFailed => f.write_str("embedded font could not be parsed"),
             Self::WriteFailed => f.write_str("PDF serialization failed"),
+            Self::ShapingFailed => f.write_str("text shaping failed"),
         }
     }
 }
 
 impl std::error::Error for PdfCreateError {}
 
-fn page_ops(lines: &[String], font_handle: &PdfFontHandle) -> Vec<Op> {
+fn page_ops(
+    lines: &[String],
+    shaper: &LineShaper,
+    fonts: &[(FontId, &AzulParsedFont)],
+) -> Result<Vec<Op>, PdfCreateError> {
     let mut ops = Vec::new();
     let mut y_mm = TOP_MM;
     for line in lines {
-        let line_top = y_mm;
+        let line_top_mm = y_mm;
         y_mm -= LINE_HEIGHT_PT * (25.4 / 72.0);
+        let placed = shaper
+            .shape(line, Pt(FONT_SIZE_PT))
+            .map_err(|_| PdfCreateError::ShapingFailed)?;
+        if placed.glyphs.is_empty() {
+            continue;
+        }
+        // Emit in logical order at the shaped positions, with the
+        // text matrix at the line's left edge so the line ends at
+        // the right margin.
+        let glyphs = logical_order(placed.glyphs);
+        let x_pt = RIGHT_MARGIN_MM * 72.0 / 25.4 - placed.width.0;
+        let y_pt = line_top_mm * 72.0 / 25.4;
         ops.push(Op::StartTextSection);
-        ops.push(Op::SetTextCursor {
-            pos: Point::new(Mm(RIGHT_MARGIN_MM), Mm(line_top)),
+        ops.push(Op::SetTextMatrix {
+            matrix: TextMatrix::Translate(Pt(x_pt), Pt(y_pt)),
         });
-        ops.push(Op::SetFont {
-            font: font_handle.clone(),
-            size: Pt(FONT_SIZE_PT),
-        });
-        ops.push(Op::SetLineHeight {
-            lh: Pt(LINE_HEIGHT_PT),
-        });
-        ops.push(Op::ShowText {
-            items: vec![TextItem::Text(line.clone())],
-        });
+        ops.extend(show_placed_glyphs(fonts, Pt(FONT_SIZE_PT), &glyphs, None));
         ops.push(Op::EndTextSection);
     }
-    ops
+    Ok(ops)
 }
 
 /// Render a document to PDF bytes with the Persian text embedded.
@@ -90,9 +104,10 @@ pub fn render_pdf(document: &Document) -> Result<Vec<u8>, PdfCreateError> {
     let font = ParsedFont::from_bytes(VAZIRMATN_REGULAR, 0, &mut Vec::new())
         .ok_or(PdfCreateError::FontFailed)?;
 
+    let shaper = LineShaper::new(&font);
     let mut pdf = PdfDocument::new(&document.title);
     let font_id = pdf.add_font(&font);
-    let handle = PdfFontHandle::External(font_id);
+    let fonts = [(font_id, &*font)];
 
     let mut pages = Vec::new();
     let mut chunks = laid_out.lines.chunks(LINES_PER_PAGE).peekable();
@@ -100,14 +115,14 @@ pub fn render_pdf(document: &Document) -> Result<Vec<u8>, PdfCreateError> {
         pages.push(PdfPage::new(
             Mm(PAGE_WIDTH_MM),
             Mm(PAGE_HEIGHT_MM),
-            page_ops(&[String::new()], &handle),
+            page_ops(&[], &shaper, &fonts)?,
         ));
     } else {
         for chunk in chunks {
             pages.push(PdfPage::new(
                 Mm(PAGE_WIDTH_MM),
                 Mm(PAGE_HEIGHT_MM),
-                page_ops(chunk, &handle),
+                page_ops(chunk, &shaper, &fonts)?,
             ));
         }
     }
