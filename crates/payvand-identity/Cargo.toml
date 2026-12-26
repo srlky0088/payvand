@@ -23,6 +23,7 @@ rustcrypto = [
     "dep:sha2",
     "dep:getrandom",
     "dep:spki",
+    "dep:x509-cert",
     "dep:rcgen",
     "dep:der",
     "dep:p256",
@@ -47,6 +48,7 @@ hmac = { version = "0.13", default-features = false, optional = true }
 sha2 = { version = "0.11", default-features = false, optional = true }
 getrandom = { version = "0.3", optional = true }
 spki = { version = "0.8", default-features = false, optional = true }
+x509-cert = { version = "0.3", optional = true }
 rcgen = { version = "0.14", optional = true }
 # Pinned to keep the whole RustCrypto graph on the der 0.8.1 line that
 # the patched pkcs12/cms types target (see root `[patch]` note).

@@ -232,7 +232,7 @@ pub fn create_identity(
     let certificate_der = cert.der().to_vec();
     let key_pkcs8_der = key_pair.serialize_der();
 
-    let pkcs12_der = crate::p12::build_p12(&certificate_der, &key_pkcs8_der, password_text)
+    let pkcs12_der = crate::p12::build_p12(&certificate_der, &key_pkcs8_der, password_text, subject_name)
         .map_err(|_| IdentityAdapterError::GenerationFailed)?;
 
     let fingerprint_hex = hex_lower(&sha256_digest(&certificate_der));

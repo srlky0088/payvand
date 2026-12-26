@@ -13,7 +13,7 @@
 
 use cms::content_info::ContentInfo;
 use cms::encrypted_data::EncryptedData;
-use der::asn1::{Any, ContextSpecific, ObjectIdentifier, OctetString};
+use der::asn1::{Any, BmpString, ContextSpecific, ObjectIdentifier, OctetString, SetOfVec};
 use der::{Decode, Encode};
 use hmac::{Hmac, KeyInit, Mac};
 use pkcs12::kdf::{Pkcs12KeyType, derive_key_utf8};
@@ -22,6 +22,7 @@ use pkcs12::safe_bag::SafeContents;
 use pkcs12::{AuthenticatedSafe, CertBag, DigestInfo, MacData, Pfx, SafeBag};
 use sha2::Sha256;
 use spki::AlgorithmIdentifierOwned;
+use x509_cert::attr::{Attribute, Attributes};
 
 /// Single failure mode for this module: every caller-visible problem
 /// (malformed DER, MAC mismatch, unsupported protection) collapses to
@@ -36,6 +37,7 @@ const OID_DATA: ObjectIdentifier = ObjectIdentifier::new_unwrap("1.2.840.113549.
 const OID_ENCRYPTED_DATA: ObjectIdentifier = ObjectIdentifier::new_unwrap("1.2.840.113549.1.7.6");
 const OID_SHA256: ObjectIdentifier = ObjectIdentifier::new_unwrap("2.16.840.1.101.3.4.2.1");
 const OID_FRIENDLY_NAME: ObjectIdentifier = ObjectIdentifier::new_unwrap("1.2.840.113549.1.9.20");
+const OID_LOCAL_KEY_ID: ObjectIdentifier = ObjectIdentifier::new_unwrap("1.2.840.113549.1.9.21");
 
 /// `PBKDF2` iterations for newly created key bags (OWASP 2023 guidance
 /// for `PBKDF2`-HMAC-SHA-256).
@@ -77,17 +79,24 @@ fn push_der_len(len: usize, out: &mut Vec<u8>) -> P12Result<()> {
     Ok(())
 }
 
-/// Wrap a bag value in its `[0] EXPLICIT` tag. The `pkcs12` crate's
-/// `SafeBag` codec treats `bag_value` as the already-wrapped TLV
-/// bytes (mirroring what its decoder produces), so writers must
-/// supply the tag themselves.
-fn explicit_bag_value<T: Encode>(value: &T) -> P12Result<Vec<u8>> {
-    let inner = der_of(value)?;
-    let mut out = Vec::with_capacity(inner.len() + 4);
-    out.push(0xa0);
-    push_der_len(inner.len(), &mut out)?;
-    out.extend_from_slice(&inner);
-    Ok(out)
+fn bag_attributes(key_id: &[u8], friendly_name: &str) -> P12Result<Option<Attributes>> {
+    let key_id_octet = OctetString::new(key_id).map_err(|_| P12Error)?;
+    let key_id_value = Any::from_der(&der_of(&key_id_octet)?).map_err(|_| P12Error)?;
+    let name_bmp = BmpString::from_utf8(friendly_name).map_err(|_| P12Error)?;
+    let name_value = Any::from_der(&der_of(&name_bmp)?).map_err(|_| P12Error)?;
+    let attributes = [
+        Attribute {
+            oid: OID_LOCAL_KEY_ID,
+            values: SetOfVec::from_iter([key_id_value]).map_err(|_| P12Error)?,
+        },
+        Attribute {
+            oid: OID_FRIENDLY_NAME,
+            values: SetOfVec::from_iter([name_value]).map_err(|_| P12Error)?,
+        },
+    ];
+    Attributes::from_iter(attributes)
+        .map_err(|_| P12Error)
+        .map(Some)
 }
 
 fn data_content_info(payload_der: &[u8]) -> P12Result<ContentInfo> {
@@ -108,7 +117,14 @@ pub(crate) fn build_p12(
     certificate_der: &[u8],
     key_pkcs8_der: &[u8],
     password: &str,
+    friendly_name: &str,
 ) -> P12Result<Vec<u8>> {
+    // Key/cert pairing attributes: keystore readers (e.g. the
+    // `p12-keystore` crate used by `pdf_signer`) only form a private
+    // key chain for bags carrying a matching `localKeyID`, so both
+    // bags get the same key id (the certificate fingerprint) and the
+    // same friendly name.
+    let key_id = payvand_crypto::sha256_digest(certificate_der);
     // Shrouded key bag: PBES2 + PBKDF2-HMAC-SHA-256 + AES-256-CBC.
     let mut salt = [0u8; 16];
     let mut iv = [0u8; 16];
@@ -127,8 +143,8 @@ pub(crate) fn build_p12(
     };
     let key_bag = SafeBag {
         bag_id: pkcs12::PKCS_12_PKCS8_KEY_BAG_OID,
-        bag_value: explicit_bag_value(&encrypted_key)?,
-        bag_attributes: None,
+        bag_value: der_of(&encrypted_key)?,
+        bag_attributes: bag_attributes(&key_id, friendly_name)?,
     };
 
     // Plain X.509 cert bag.
@@ -138,8 +154,8 @@ pub(crate) fn build_p12(
     };
     let cert_bag_rec = SafeBag {
         bag_id: pkcs12::PKCS_12_CERT_BAG_OID,
-        bag_value: explicit_bag_value(&cert_bag)?,
-        bag_attributes: None,
+        bag_value: der_of(&cert_bag)?,
+        bag_attributes: bag_attributes(&key_id, friendly_name)?,
     };
 
     let mut safe_contents = der_of(&key_bag)?;
