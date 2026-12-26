@@ -265,7 +265,7 @@ jobs:
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
       - name: Install build/runtime dependencies
-        run: pacman -Syu --noconfirm --needed rust cargo sudo git python poppler nss libxcb libxcursor libxext libxfixes libxi libxrandr libxrender xorg-server-xvfb
+        run: pacman -Syu --noconfirm --needed rust cargo sudo git python poppler nss libxkbcommon-x11 libxcb libxcursor libxext libxfixes libxi libxrandr libxrender xorg-server-xvfb
       - name: PKGBUILD syntax + files present
         run: |
           bash -n packaging/arch/PKGBUILD
