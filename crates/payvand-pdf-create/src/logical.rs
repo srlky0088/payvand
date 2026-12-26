@@ -365,9 +365,13 @@ mod tests {
     #[test]
     fn zwnj_cluster_uses_first_strong_character() {
         // «می‌خواهم» is one cluster in shaping; ZWNJ must not flip it.
-        let visual = vec![glyph(20, 0.0, "را"), glyph(10, 20.0, "می‌خواهم")];
+        let visual = vec![
+            glyph(30, 0.0, "را"),
+            glyph(20, 15.0, " "),
+            glyph(10, 25.0, "می‌خواهم"),
+        ];
         let logical = logical_order(visual);
-        assert_eq!(gids(&logical), vec![10, 20]);
+        assert_eq!(gids(&logical), vec![10, 20, 30]);
         assert_eq!(joined_text(&logical), "می‌خواهم را");
     }
 }
