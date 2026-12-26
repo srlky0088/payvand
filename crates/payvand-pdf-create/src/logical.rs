@@ -198,29 +198,22 @@ fn visual_order(levels: &[u8]) -> Vec<usize> {
     order
 }
 
-/// Character equivalence for identity matching: presentation-form
+/// Equivalence group for identity matching: presentation-form
 /// nominals can differ from the line's spelling in a few known
 /// pairs (Arabic vs Persian yeh/kaf, teh marbuta spellings).
-const fn chars_equiv(a: char, b: char) -> bool {
-    if a == b {
-        return true;
+/// Group 0 means the character only equals itself.
+fn equiv_group(c: char) -> u8 {
+    match c {
+        '\u{064A}' | '\u{06CC}' | '\u{0649}' => 1,
+        '\u{0643}' | '\u{06A9}' => 2,
+        '\u{0629}' | '\u{0647}' | '\u{06C3}' => 3,
+        '\u{0671}' | '\u{0627}' => 4,
+        _ => 0,
     }
-    let pair = (u32::from(a), u32::from(b));
-    matches!(
-        pair,
-        (0x064A, 0x06CC)
-            | (0x06CC, 0x064A)
-            | (0x064A, 0x0649)
-            | (0x0649, 0x064A)
-            | (0x06CC, 0x0649)
-            | (0x0649, 0x06CC)
-            | (0x0643, 0x06A9)
-            | (0x06A9, 0x0643)
-            | (0x0629, 0x0647)
-            | (0x0647, 0x0629)
-            | (0x0671, 0x0627)
-            | (0x0627, 0x0671)
-    )
+}
+
+fn chars_equiv(a: char, b: char) -> bool {
+    a == b || (equiv_group(a) != 0 && equiv_group(a) == equiv_group(b))
 }
 
 /// The nominal text of a glyph-name codepoint: Arabic presentation
