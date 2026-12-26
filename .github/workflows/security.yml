@@ -25,10 +25,23 @@ jobs:
           tool: cargo-audit
       # Audit the full Phase 0 dependency graph, not the stale lockfile.
       - run: cargo generate-lockfile
+      # Advisory ignores (transitive via pdf_signer 0.3.3, whose pinned
+      # graph cannot move yet; revisit when pdf_signer is upgraded or
+      # replaced — tracked in docs/PHASE0_REPORT.md):
+      # * RUSTSEC-2026-0387 crypto-bigint timing: only reachable via
+      #   the rsa crate; no RSA operations are performed (P-256 only).
+      # * RUSTSEC-2023-0071 rsa Marvin timing: same unused path.
+      # * RUSTSEC-2026-0620 curve25519-dalek AVX-512 bug: ed25519 code
+      #   paths are unused (identities are ECDSA P-256).
+      # * RUSTSEC-2026-0187 lopdf stack overflow on deeply nested PDF
+      #   objects: accepted Phase 0 DoS risk on the verify path
+      #   (crash only, no signature bypass); Phase 1 isolates parsing.
+      # "Unmaintained" notices (bincode, chrono, pin-utils, ttf-parser,
+      # zbus...) are informational and do not fail this job.
       - name: cargo audit (diagnose)
         run: |
           set +e
-          CARGO_TERM_COLOR=never cargo audit > /tmp/audit.out 2> /tmp/audit.err
+          CARGO_TERM_COLOR=never cargo audit --ignore RUSTSEC-2026-0387 --ignore RUSTSEC-2023-0071 --ignore RUSTSEC-2026-0620 --ignore RUSTSEC-2026-0187 > /tmp/audit.out 2> /tmp/audit.err
           STATUS=$?
           if [ $STATUS -ne 0 ]; then
             echo "::error::CARGO AUDIT FAILED (exit $STATUS): $(grep -E '^(Crate|Version|ID|Title):' /tmp/audit.out | head -40 | tr '\n' ' ' | head -c 3500)"

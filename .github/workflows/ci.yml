@@ -39,7 +39,12 @@ jobs:
             echo "::error::DEPENDENCY RESOLUTION FAILED: $(head -c 1500 /tmp/resolve.err | tr '\n' ' ')"
             exit 1
           fi
-      - run: cargo fmt --all -- --check
+      - name: Rustfmt (diagnose)
+        run: |
+          if ! cargo fmt --all -- --check > /tmp/fmt.out 2>&1; then
+            echo "::error::FMT FAILED: $(head -c 3000 /tmp/fmt.out | tr '\n' ' ')"
+            exit 1
+          fi
       - name: Clippy workspace (diagnose)
         run: |
           if ! CARGO_TERM_COLOR=never cargo clippy --workspace --all-targets --locked -- -D warnings 2> /tmp/clippy.err; then
@@ -270,14 +275,12 @@ jobs:
       - name: Build package with makepkg (from local source tarball)
         run: |
           set -ex
-          git config --global --add safe.directory '*'
           VERSION=$(grep -m1 '^pkgver=' packaging/arch/PKGBUILD | cut -d= -f2)
           mkdir -p /tmp/build
-          git archive --format=tar.gz --prefix="payvand/" HEAD > "/tmp/build/payvand-${VERSION}.tar.gz"
+          git -c safe.directory='*' archive --format=tar.gz --prefix="payvand/" HEAD > "/tmp/build/payvand-${VERSION}.tar.gz" || { echo "::error::git archive failed"; exit 1; }
           cp packaging/arch/PKGBUILD /tmp/build/
           sed -i "s|^source=.*|source=(\"payvand-${VERSION}.tar.gz\")|" /tmp/build/PKGBUILD
           useradd -m builder
-          su builder -c "git config --global --add safe.directory '*'"
           echo 'builder ALL=(ALL) NOPASSWD: ALL' > /etc/sudoers.d/builder
           chown -R builder:builder /tmp/build
           su builder -c "cd /tmp/build && makepkg -s --noconfirm --needed" > /tmp/makepkg.log 2>&1 || { echo "::error::MAKEPKG FAILED: $(tail -c 4000 /tmp/makepkg.log | tr '\n' ' ')"; exit 1; }
