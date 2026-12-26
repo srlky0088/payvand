@@ -166,15 +166,19 @@ mod tests {
             let placed = shaper.shape(line, Pt(FONT_SIZE_PT)).unwrap();
             let logical = logical_order(line, placed.glyphs.clone());
             let joined: String = logical.iter().map(|g| g.text.as_str()).collect();
-            let _ = write!(dump, "L{index} ok={} VIS:", joined == *line);
+            if joined == *line {
+                let _ = write!(dump, "L{index}=OK ");
+                continue;
+            }
+            let _ = write!(dump, "L{index}=FAIL VIS:");
             for g in &placed.glyphs {
-                let _ = write!(dump, " {}@{:.0}:{:?}", g.gid, g.x, g.text);
+                let _ = write!(dump, " {}@{:.0},{:.0}:{:?}", g.gid, g.x, g.y, g.text);
             }
             dump.push_str(" LOG:");
             for g in &logical {
-                let _ = write!(dump, " {}@{:.0}:{:?}", g.gid, g.x, g.text);
+                let _ = write!(dump, " {}@{:.0},{:.0}:{:?}", g.gid, g.x, g.y, g.text);
             }
-            let _ = writeln!(dump, " JOINED:{joined:?}");
+            let _ = writeln!(dump, " JOINED:{joined:?} LINE:{line:?}");
         }
         assert_eq!(dump, "intentional diagnostic");
     }
