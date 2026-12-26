@@ -13,6 +13,9 @@
 //! `PAdES` signing, and validate independently (EU DSS) before any signing
 //! is claimed to work. See `docs/PHASE0_REPORT.md`.
 
+#[cfg(feature = "pdf-signer")]
+pub mod adapter;
+
 use payvand_application::{
     DocumentSigner, PdfSignatureEngine, SignPdfRequest, SignedPdf, SigningError, VerifyError,
 };

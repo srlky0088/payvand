@@ -8,6 +8,9 @@
 //!   visual bidi ordering is the PDF text-layout library's job and is
 //!   verified in the Phase 0 interop gate, not faked here.
 
+#[cfg(feature = "printpdf")]
+pub mod adapter;
+
 use payvand_domain::Document;
 use payvand_localization::{ZWNJ, kind_label, role_label};
 

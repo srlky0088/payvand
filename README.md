@@ -42,11 +42,15 @@ cargo run -p payvand-cli -- documents create --db /tmp/meta.json \
 cargo run -p payvand-cli -- documents list --db /tmp/meta.json
 ```
 
-Slint GUI sources live in `apps/payvand-app/ui/`; wiring the `slint`
-crate, the real PAdES/PKCS#12 adapters, and per-target builds are
-Phase 0 gates tracked in [docs/PHASE0_REPORT.md](docs/PHASE0_REPORT.md).
-Signing/verification commands fail closed until those gates pass —
-no capability is claimed before it is measured. If crates.io is blocked
+Slint GUI sources live in `apps/payvand-app/ui/`. The real Phase 0
+adapters are wired behind feature flags (`payvand-app --features gui`,
+`payvand-cli --features signing`: PKCS#12 create/import, PAdES
+single/second-signer signing, verification, Persian PDF generation)
+and proven by CI (five-target checks, Poppler `pdfsig` cross-check,
+Arch `makepkg` clean-install smoke) — see
+[docs/PHASE0_REPORT.md](docs/PHASE0_REPORT.md). Default builds without
+those features still fail closed on signing; no capability is claimed
+before it is measured. If crates.io is blocked
 on your network, configure the mirror at
 https://mirror.rasanegaar.com/guides/crates.html in your local
 `~/.cargo/config.toml` (machine config, intentionally not committed).

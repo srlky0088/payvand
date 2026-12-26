@@ -1,34 +1,35 @@
-//! Payvand application composition root.
+//! Payvand application binary.
 //!
-//! Phase 0 status: the Slint GUI (`ui/*.slint`, compiled natively with
-//! the Rust API — never a `WebView`) is gated on the CI target build
-//! matrix because crates.io is unreachable from the offline development
-//! sandbox. This binary is the headless core entry point: it proves the
-//! composition root links, resolves platform services, and reports the
-//! honest Phase 0 capability state instead of showing a fake UI.
+//! With the `gui` feature this runs the native Slint UI (compiled from
+//! `ui/*.slint`, never a `WebView`). Without it, it is the headless core
+//! reporter proving the composition root links and resolving platform
+//! services — the honest Phase 0 state when crates.io is unavailable.
 
-use payvand_platform::{Clock as _, SystemClock};
+use std::process::ExitCode;
 
-fn main() {
-    let args: Vec<String> = std::env::args().collect();
-    if args.iter().any(|arg| arg == "--help" || arg == "-h") {
-        println!("payvand-app — پیوند (هسته فاز صفر)");
-        println!();
-        println!(
-            "GUI (Slint) در گیت CI فاز صفر فعال می‌شود؛ این باینری هسته را اجرا و وضعیت قابلیت‌ها را گزارش می‌کند."
-        );
-        return;
+fn main() -> ExitCode {
+    #[cfg(feature = "gui")]
+    {
+        match payvand_app::run_gui() {
+            Ok(()) => ExitCode::SUCCESS,
+            Err(err) => {
+                eprintln!("خطا در اجرای رابط گرافیکی: {err}");
+                ExitCode::from(2)
+            }
+        }
     }
-
-    let now = SystemClock.now_unix();
-    println!("پیوند — Payvand {}", env!("CARGO_PKG_VERSION"));
-    println!("وضعیت: هسته دامنه/کاربرد آماده؛ رابط Slint و موتور PAdES در انتظار گیت CI فاز صفر.");
-    println!(
-        "زمان سیستم (Unix): {}",
-        payvand_localization::format_int_fa(now)
-    );
-    println!(
-        "اسناد نمونه: {}",
-        payvand_domain::DocumentKind::Agreement.key()
-    );
+    #[cfg(not(feature = "gui"))]
+    {
+        let args: Vec<String> = std::env::args().collect();
+        if args.iter().any(|arg| arg == "--help" || arg == "-h") {
+            println!("payvand-app — پیوند (هسته فاز صفر)");
+            println!();
+            println!(
+                "GUI (Slint) در گیت CI فاز صفر فعال می‌شود؛ این باینری هسته را اجرا و وضعیت قابلیت‌ها را گزارش می‌کند."
+            );
+            return ExitCode::SUCCESS;
+        }
+        println!("{}", payvand_app::headless_report());
+        ExitCode::SUCCESS
+    }
 }

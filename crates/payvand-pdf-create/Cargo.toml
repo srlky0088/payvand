@@ -4,11 +4,19 @@ edition.workspace = true
 license.workspace = true
 version.workspace = true
 authors.workspace = true
-description = "Persian document text layout for later printpdf-based PDF generation"
+description = "Persian document rendering to PDF via the printpdf adapter (Vazirmatn subset)"
+
+[features]
+default = []
+# Phase 0 adapter: real PDF generation via `printpdf` with text shaping
+# (`text_layout` embeds the subsetted font source bytes; without it
+# fonts would embed as empty streams — see printpdf docs).
+printpdf = ["dep:printpdf"]
 
 [dependencies]
 payvand-domain = { path = "../payvand-domain" }
 payvand-localization = { path = "../payvand-localization" }
+printpdf = { version = "0.14", default-features = false, features = ["text_layout"], optional = true }
 
 [lints]
 workspace = true

@@ -4,12 +4,47 @@ edition.workspace = true
 license.workspace = true
 version.workspace = true
 authors.workspace = true
-description = "Payvand native app composition root (Slint GUI gated in Phase 0 CI)"
+description = "Payvand native app composition root (Slint GUI behind the gui feature)"
+
+[lib]
+# cdylib for Android (`android_main`); rlib for the desktop binary/tests.
+crate-type = ["cdylib", "rlib"]
+
+[features]
+default = []
+# Phase 0 GUI: compiles ui/*.slint natively (never a WebView) and runs
+# the AppWindow. Without it the binary is the headless core reporter.
+gui = ["dep:slint", "dep:slint-build"]
 
 [dependencies]
 payvand-domain = { path = "../../crates/payvand-domain" }
 payvand-localization = { path = "../../crates/payvand-localization" }
 payvand-platform = { path = "../../crates/payvand-platform" }
+
+# Desktop (Linux/Windows/macOS/iOS): winit backend, femtovg + software
+# renderers. `default-features = false` avoids the system-tray stack.
+[target.'cfg(not(target_os = "android"))'.dependencies]
+slint = { version = "1.19", default-features = false, optional = true, features = [
+    "std",
+    "backend-winit",
+    "renderer-femtovg",
+    "renderer-software",
+    "accessibility",
+    "compat-1-2",
+] }
+
+# Android: activity backend (Slint docs: minSdk 26, NDK r30+).
+[target.'cfg(target_os = "android")'.dependencies]
+slint = { version = "1.19", default-features = false, optional = true, features = [
+    "std",
+    "backend-android-activity-06",
+    "renderer-femtovg",
+    "renderer-software",
+    "compat-1-2",
+] }
+
+[build-dependencies]
+slint-build = { version = "1.19", optional = true }
 
 [lints]
 workspace = true

@@ -1,10 +1,11 @@
 //! Secret handling helpers and public-key fingerprint formatting.
 //!
-//! This crate intentionally contains **no cryptographic primitives**.
-//! Hashing, signing, PKCS#12, and X.509 are performed by maintained
-//! standard libraries behind the traits in `payvand-application`
-//! (see `docs/ARCHITECTURE.md` section 5). Until those adapters are
-//! vendored and gated in CI (Phase 0), [`UnavailableHasher`] fails closed.
+//! This crate intentionally contains **no cryptographic primitives of
+//! its own**. Hashing, signing, `PKCS#12`, and `X.509` are performed by
+//! maintained standard libraries behind the traits in
+//! `payvand-application` (see `docs/ARCHITECTURE.md` section 5). The
+//! optional `sha256` feature wires the real `RustCrypto` implementation;
+//! without it, [`unavailable_sha256`] fails closed.
 
 use std::fmt;
 
@@ -147,6 +148,18 @@ impl std::error::Error for HasherUnavailable {}
 /// Always returns [`HasherUnavailable`] in this build.
 pub fn unavailable_sha256(_data: &[u8]) -> Result<[u8; 32], HasherUnavailable> {
     Err(HasherUnavailable)
+}
+
+/// SHA-256 digest via the maintained `RustCrypto` `sha2` crate.
+/// Available only with the `sha256` feature (Phase 0 gate).
+#[cfg(feature = "sha256")]
+#[must_use]
+pub fn sha256_digest(data: &[u8]) -> [u8; 32] {
+    use sha2::Digest as _;
+    let digest = sha2::Sha256::digest(data);
+    let mut out = [0u8; 32];
+    out.copy_from_slice(&digest);
+    out
 }
 
 #[cfg(test)]

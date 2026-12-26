@@ -6,5 +6,13 @@ version.workspace = true
 authors.workspace = true
 description = "Secret handling and public fingerprint formatting for Payvand"
 
+[features]
+default = []
+# Real SHA-256 via the maintained RustCrypto `sha2` crate (Phase 0 gate).
+sha256 = ["dep:sha2"]
+
+[dependencies]
+sha2 = { version = "0.10", optional = true }
+
 [lints]
 workspace = true
