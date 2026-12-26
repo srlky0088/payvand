@@ -118,6 +118,8 @@ jobs:
           [ "$COUNT2" = "2" ] || { echo "::error::pdfsig: expected 2 valid signatures in signed2.pdf, got $COUNT2"; FAIL=1; }
           echo "== pdftotext persian.pdf =="
           pdftotext "$A/persian.pdf" /tmp/persian.txt 2>&1
+          pdftotext -raw "$A/persian.pdf" /tmp/persian_raw.txt 2>&1 || true
+          echo "ACTUALTEXT_COUNT=$(grep -a -o ActualText "$A/persian.pdf" | wc -l)" 
           cat /tmp/persian.txt
           python3 -c "
           import sys
@@ -125,6 +127,9 @@ jobs:
           # Glyphs are emitted in logical (storage) order at their shaped
           # positions, so extraction must read as the original strings:
           # the title phrase and a ZWNJ body phrase, in order.
+          raw = open('/tmp/persian_raw.txt', encoding='utf-8', errors='replace').read()
+          print('::error::DIAG default_title=' + str('قرارداد همکاری' in text) + ' raw_title=' + str('قرارداد همکاری' in raw) + ' default_zwnj=' + str('لازم‌الاتباع' in text) + ' raw_zwnj=' + str('لازم‌الاتباع' in raw))
+          print('::error::DIAG raw_head=' + raw[:160].replace(chr(10), ' '))
           if 'قرارداد همکاری' not in text:
               print('::error::pdftotext: logical-order title missing: ' + text[:300].replace(chr(10), ' '))
               sys.exit(1)

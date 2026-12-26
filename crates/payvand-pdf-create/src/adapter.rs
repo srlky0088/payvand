@@ -136,9 +136,17 @@ pub fn render_pdf(document: &Document) -> Result<Vec<u8>, PdfCreateError> {
         }
     }
 
+    // optimize:false — the optimizer's text merge/drop pass must
+    // not rewrite our deliberately logical-order glyph runs or
+    // drop the /ActualText spans (it reads glyphs back with a
+    // gap-equals-space heuristic tuned for visual-order runs).
+    let save_options = PdfSaveOptions {
+        optimize: false,
+        ..PdfSaveOptions::default()
+    };
     let bytes = pdf
         .with_pages(pages)
-        .save(&PdfSaveOptions::default(), &mut Vec::new());
+        .save(&save_options, &mut Vec::new());
     if bytes.len() <= 8 {
         return Err(PdfCreateError::WriteFailed);
     }
