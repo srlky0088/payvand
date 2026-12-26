@@ -13,13 +13,13 @@
 
 use cms::content_info::ContentInfo;
 use cms::encrypted_data::EncryptedData;
-use der::{Decode, Encode, Tag};
 use der::asn1::{Any, ContextSpecific, ObjectIdentifier, OctetString};
+use der::{Decode, Encode, Tag};
 use hmac::{Hmac, Mac};
-use pkcs12::{AuthenticatedSafe, CertBag, DigestInfo, MacData, Pfx, SafeBag};
 use pkcs12::kdf::{Pkcs12KeyType, derive_key_utf8};
 use pkcs12::pfx::Version;
 use pkcs12::safe_bag::SafeContents;
+use pkcs12::{AuthenticatedSafe, CertBag, DigestInfo, MacData, Pfx, SafeBag};
 use sha2::Sha256;
 use spki::AlgorithmIdentifierOwned;
 
@@ -106,7 +106,9 @@ pub(crate) fn build_p12(
         pkcs5::pbes2::Parameters::generate_pbkdf2_sha256_aes256cbc(PBKDF2_ITERATIONS, &salt, iv)
             .map_err(|_| P12Error)?;
     let scheme = pkcs5::EncryptionScheme::from(params);
-    let ciphertext = scheme.encrypt(password.as_bytes(), key_pkcs8_der).map_err(|_| P12Error)?;
+    let ciphertext = scheme
+        .encrypt(password.as_bytes(), key_pkcs8_der)
+        .map_err(|_| P12Error)?;
     let encrypted_key = pkcs8::EncryptedPrivateKeyInfoOwned {
         encryption_algorithm: scheme,
         encrypted_data: OctetString::new(&ciphertext).map_err(|_| P12Error)?,
@@ -139,14 +141,9 @@ pub(crate) fn build_p12(
     // the AuthenticatedSafe DER bytes.
     let mut mac_salt = [0u8; 8];
     getrandom::fill(&mut mac_salt).map_err(|_| P12Error)?;
-    let mac_key = derive_key_utf8::<Sha256>(
-        password,
-        &mac_salt,
-        Pkcs12KeyType::Mac,
-        MAC_ITERATIONS,
-        32,
-    )
-    .map_err(|_| P12Error)?;
+    let mac_key =
+        derive_key_utf8::<Sha256>(password, &mac_salt, Pkcs12KeyType::Mac, MAC_ITERATIONS, 32)
+            .map_err(|_| P12Error)?;
     let mut mac_state = Hmac::<Sha256>::new_from_slice(&mac_key).map_err(|_| P12Error)?;
     mac_state.update(&auth_safe_der);
     let tag = mac_state.finalize().into_bytes();
@@ -258,8 +255,7 @@ fn constant_time_eq(a: &[u8], b: &[u8]) -> bool {
 
 fn safe_contents_of(content_info: &ContentInfo, password: &str) -> P12Result<SafeContents> {
     if content_info.content_type == OID_DATA {
-        let octet = OctetString::from_der(&der_of(&content_info.content)?)
-            .map_err(|_| P12Error)?;
+        let octet = OctetString::from_der(&der_of(&content_info.content)?).map_err(|_| P12Error)?;
         SafeContents::from_der(octet.as_bytes()).map_err(|_| P12Error)
     } else if content_info.content_type == OID_ENCRYPTED_DATA {
         decrypt_safe_contents(content_info, password)
@@ -270,10 +266,7 @@ fn safe_contents_of(content_info: &ContentInfo, password: &str) -> P12Result<Saf
     }
 }
 
-fn decrypt_safe_contents(
-    content_info: &ContentInfo,
-    password: &str,
-) -> P12Result<SafeContents> {
+fn decrypt_safe_contents(content_info: &ContentInfo, password: &str) -> P12Result<SafeContents> {
     let encrypted =
         EncryptedData::from_der(&der_of(&content_info.content)?).map_err(|_| P12Error)?;
     let params_any = encrypted
@@ -288,13 +281,17 @@ fn decrypt_safe_contents(
         .encrypted_content
         .ok_or(P12Error)?;
     let mut ciphertext = ciphertext_octet.as_bytes().to_vec();
-    let plaintext = scheme.decrypt_in_place(password, &mut ciphertext).map_err(|_| P12Error)?;
+    let plaintext = scheme
+        .decrypt_in_place(password, &mut ciphertext)
+        .map_err(|_| P12Error)?;
     SafeContents::from_der(plaintext).map_err(|_| P12Error)
 }
 
 fn decrypt_key_bag(bag: &SafeBag, password: &str) -> P12Result<Vec<u8>> {
     let encrypted_key = parse_encrypted_key(&bag.bag_value)?;
-    let secret = encrypted_key.decrypt(password.as_bytes()).map_err(|_| P12Error)?;
+    let secret = encrypted_key
+        .decrypt(password.as_bytes())
+        .map_err(|_| P12Error)?;
     Ok(secret.as_bytes().to_vec())
 }
 

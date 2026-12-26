@@ -277,7 +277,9 @@ jobs:
           set -ex
           VERSION=$(grep -m1 '^pkgver=' packaging/arch/PKGBUILD | cut -d= -f2)
           mkdir -p /tmp/build
-          git -c safe.directory='*' archive --format=tar.gz --prefix="payvand/" HEAD > "/tmp/build/payvand-${VERSION}.tar.gz" || { echo "::error::git archive failed"; exit 1; }
+          mkdir -p /tmp/payvand-src/payvand
+          tar --exclude='./.git' --exclude='./target' --exclude='./phase0-artifacts' -cf - -C "$GITHUB_WORKSPACE" . | tar -xf - -C /tmp/payvand-src/payvand || { echo "::error::source staging failed"; exit 1; }
+          tar -czf "/tmp/build/payvand-${VERSION}.tar.gz" -C /tmp/payvand-src payvand || { echo "::error::tarball creation failed"; exit 1; }
           cp packaging/arch/PKGBUILD /tmp/build/
           sed -i "s|^source=.*|source=(\"payvand-${VERSION}.tar.gz\")|" /tmp/build/PKGBUILD
           useradd -m builder
