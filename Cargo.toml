@@ -41,7 +41,11 @@ pkcs12 = { git = "https://github.com/RustCrypto/formats.git", rev = "40280b5f8d3
 # Benchmark opt-level="z" and fat LTO separately before changing.
 [profile.release]
 opt-level = "s"
-lto = "thin"
+# LTO stays off for now: with thin LTO the `ring` assembly symbols
+# (ring_core_*) fail to link (undefined symbol at final link, seen in
+# CI on Ubuntu and Arch). Revisit with size benchmarks per
+# docs/BUILD_AND_RELEASE.md before enabling.
+lto = false
 codegen-units = 1
 strip = "symbols"
 debug = 0

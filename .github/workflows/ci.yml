@@ -120,9 +120,10 @@ jobs:
           [ $FAIL -eq 0 ] && echo "Independent Poppler checks PASSED" || exit 1
       - name: Release build (GUI + signing CLI) with size/startup measurement
         run: |
+          set +e
+          cargo build --release --locked -p payvand-cli --features signing > /tmp/release-cli.log 2>&1 || { echo "::error::RELEASE CLI BUILD FAILED: $(grep -E 'error|undefined symbol' /tmp/release-cli.log | head -12 | tr '\n' ' ' | head -c 1700)"; exit 1; }
+          cargo build --release --locked -p payvand-app --features gui > /tmp/release-app.log 2>&1 || { echo "::error::RELEASE APP BUILD FAILED: $(grep -E 'error|undefined symbol' /tmp/release-app.log | head -12 | tr '\n' ' ' | head -c 1700)"; exit 1; }
           set -e
-          cargo build --release --locked -p payvand-cli --features signing
-          cargo build --release --locked -p payvand-app --features gui
           echo "--- binary sizes (bytes) ---"
           stat -c '%n %s' target/release/payvand-app target/release/payvand-cli
           sha256sum target/release/payvand-app target/release/payvand-cli
