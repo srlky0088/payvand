@@ -1,4 +1,4 @@
-//! Minimal `PKCS#12` builder/parser on top of the RustCrypto `pkcs12`
+//! Minimal `PKCS#12` builder/parser on top of the `RustCrypto` `pkcs12`
 //! crate types. This module replaces the former `pkcs12_builder` git
 //! dependency, which ships without any license metadata.
 //!
@@ -91,7 +91,6 @@ fn data_content_info(payload_der: &[u8]) -> P12Result<ContentInfo> {
 ///
 /// # Errors
 /// [`P12Error`] on randomness, encoding, or encryption failure.
-#[must_use]
 pub(crate) fn build_p12(
     certificate_der: &[u8],
     key_pkcs8_der: &[u8],
@@ -181,7 +180,6 @@ pub(crate) struct ParsedP12 {
 /// # Errors
 /// [`P12Error`] on malformed DER, MAC mismatch, wrong password, or
 /// unsupported protection.
-#[must_use]
 pub(crate) fn parse_p12(pkcs12_der: &[u8], password: &str) -> P12Result<ParsedP12> {
     let pfx = Pfx::from_der(pkcs12_der).map_err(|_| P12Error)?;
     if pfx.auth_safe.content_type != OID_DATA {
@@ -342,8 +340,8 @@ fn decode_bmp_string(value: &Any) -> Option<String> {
     }
     let bytes = value.value();
     let mut units = Vec::with_capacity(bytes.len() / 2);
-    for pair in bytes.chunks_exact(2) {
-        units.push(u16::from_be_bytes([pair[0], pair[1]]));
+    for pair in bytes.array_chunks::<2>() {
+        units.push(u16::from_be_bytes(*pair));
     }
     String::from_utf16(&units).ok()
 }
