@@ -123,8 +123,7 @@ impl DocumentStore for SqliteDocumentStore {
             .map_err(|err| format!("cannot list document metadata: {err}"))?;
         let mut documents = Vec::new();
         for row in rows {
-            let payload =
-                row.map_err(|err| format!("cannot read document metadata row: {err}"))?;
+            let payload = row.map_err(|err| format!("cannot read document metadata row: {err}"))?;
             documents.push(parse_payload(&payload)?);
         }
         Ok(documents)

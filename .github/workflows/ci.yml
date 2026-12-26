@@ -42,7 +42,7 @@ jobs:
       - name: Rustfmt (diagnose)
         run: |
           if ! cargo fmt --all -- --check > /tmp/fmt.out 2>&1; then
-            echo "::error::FMT FAILED: $(head -c 3000 /tmp/fmt.out | tr '\n' ' ')"
+            echo "::error::FMT FAILED: $(head -c 60000 /tmp/fmt.out | tr '\n' ' ')"
             exit 1
           fi
       - name: Clippy workspace (diagnose)

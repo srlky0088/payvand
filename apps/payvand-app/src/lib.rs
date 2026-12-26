@@ -43,8 +43,7 @@ pub fn run_gui() -> Result<(), slint::PlatformError> {
     #[cfg(feature = "signing")]
     let picked_pdf: Rc<RefCell<Option<std::path::PathBuf>>> = Rc::new(RefCell::new(None));
     #[cfg(feature = "signing")]
-    let picked_identity: Rc<RefCell<Option<std::path::PathBuf>>> =
-        Rc::new(RefCell::new(None));
+    let picked_identity: Rc<RefCell<Option<std::path::PathBuf>>> = Rc::new(RefCell::new(None));
 
     {
         let ui_handle = ui.as_weak();
@@ -84,9 +83,7 @@ pub fn run_gui() -> Result<(), slint::PlatformError> {
                         let persist = payvand_storage::SqliteDocumentStore::open(db_path)
                             .and_then(|store| store.save_document(&doc));
                         if let Err(err) = persist {
-                            let message = format!(
-                                "خطا در ذخیره سند در پایگاه‌داده: {err}"
-                            );
+                            let message = format!("خطا در ذخیره سند در پایگاه‌داده: {err}");
                             ui.set_verification_summary(message.into());
                             return;
                         }
@@ -103,9 +100,7 @@ pub fn run_gui() -> Result<(), slint::PlatformError> {
                     #[cfg(feature = "signing")]
                     ui.set_verification_summary("سند ذخیره شد".into());
                     #[cfg(not(feature = "signing"))]
-                    ui.set_verification_summary(
-                        "سند ذخیره شد (حافظه موقت فاز صفر)".into(),
-                    );
+                    ui.set_verification_summary("سند ذخیره شد (حافظه موقت فاز صفر)".into());
                 }
                 Err(err) => {
                     ui.set_verification_summary(format!("خطا در ساخت سند: {err}").into());
@@ -132,9 +127,7 @@ pub fn run_gui() -> Result<(), slint::PlatformError> {
             #[cfg(feature = "signing")]
             {
                 if path.trim().is_empty() {
-                    ui.set_action_status(
-                        "ابتدا یک فایل PDF انتخاب کنید".into(),
-                    );
+                    ui.set_action_status("ابتدا یک فایل PDF انتخاب کنید".into());
                     return;
                 }
                 let engine = payvand_pdf::adapter::PdfSignerEngine::default();
@@ -167,12 +160,7 @@ pub fn run_gui() -> Result<(), slint::PlatformError> {
                 }
             }
             #[cfg(not(feature = "signing"))]
-            ui.set_verification_summary(
-                format!(
-                    "بررسی فایل انجام نشد (build بدون signing): {path}"
-                )
-                .into(),
-            );
+            ui.set_verification_summary(format!("بررسی فایل انجام نشد (build بدون signing): {path}").into());
         });
     }
 
@@ -201,16 +189,12 @@ pub fn run_gui() -> Result<(), slint::PlatformError> {
                     }
                     Ok(None) => ui.set_action_status("انتخاب فایل لغو شد".into()),
                     Err(err) => {
-                        ui.set_action_status(
-                            format!("خطا در انتخاب فایل: {err}").into(),
-                        );
+                        ui.set_action_status(format!("خطا در انتخاب فایل: {err}").into());
                     }
                 }
             }
             #[cfg(not(feature = "signing"))]
-            ui.set_action_status(
-                "انتخاب‌گر بومی در این build فعال نیست".into(),
-            );
+            ui.set_action_status("انتخاب‌گر بومی در این build فعال نیست".into());
         });
     }
 
@@ -238,16 +222,12 @@ pub fn run_gui() -> Result<(), slint::PlatformError> {
                     }
                     Ok(None) => ui.set_action_status("انتخاب هویت لغو شد".into()),
                     Err(err) => {
-                        ui.set_action_status(
-                            format!("خطا در انتخاب هویت: {err}").into(),
-                        );
+                        ui.set_action_status(format!("خطا در انتخاب هویت: {err}").into());
                     }
                 }
             }
             #[cfg(not(feature = "signing"))]
-            ui.set_action_status(
-                "انتخاب‌گر بومی در این build فعال نیست".into(),
-            );
+            ui.set_action_status("انتخاب‌گر بومی در این build فعال نیست".into());
         });
     }
 
@@ -270,9 +250,7 @@ pub fn run_gui() -> Result<(), slint::PlatformError> {
                     picked_pdf.borrow().clone(),
                     picked_identity.borrow().clone(),
                 ) else {
-                    ui.set_action_status(
-                        "ابتدا PDF و هویت (.p12) را انتخاب کنید".into(),
-                    );
+                    ui.set_action_status("ابتدا PDF و هویت (.p12) را انتخاب کنید".into());
                     return;
                 };
                 if password.trim().is_empty() {
@@ -298,9 +276,7 @@ pub fn run_gui() -> Result<(), slint::PlatformError> {
                     }) {
                     Ok(imported) => imported,
                     Err(err) => {
-                        ui.set_action_status(
-                            format!("بازکردن هویت ناموفق بود: {err}").into(),
-                        );
+                        ui.set_action_status(format!("بازکردن هویت ناموفق بود: {err}").into());
                         return;
                     }
                 };
@@ -315,9 +291,7 @@ pub fn run_gui() -> Result<(), slint::PlatformError> {
                 let pdf_bytes = match std::fs::read(&pdf_path) {
                     Ok(bytes) => bytes,
                     Err(err) => {
-                        ui.set_action_status(
-                            format!("خواندن PDF ناموفق بود: {err}").into(),
-                        );
+                        ui.set_action_status(format!("خواندن PDF ناموفق بود: {err}").into());
                         return;
                     }
                 };
@@ -348,9 +322,7 @@ pub fn run_gui() -> Result<(), slint::PlatformError> {
                                 destination.display()
                             ),
                             Ok(None) => "امضا انجام شد ولی ذخیره لغو شد".to_owned(),
-                            Err(err) => {
-                                format!("امضا انجام شد ولی ذخیره ناموفق بود: {err}")
-                            }
+                            Err(err) => format!("امضا انجام شد ولی ذخیره ناموفق بود: {err}"),
                         };
                         ui.set_action_status(message.into());
                     }
@@ -361,9 +333,7 @@ pub fn run_gui() -> Result<(), slint::PlatformError> {
                 let _ = std::fs::remove_file(&output_path);
             }
             #[cfg(not(feature = "signing"))]
-            ui.set_action_status(
-                "امضا در این build فعال نیست (بدون signing)".into(),
-            );
+            ui.set_action_status("امضا در این build فعال نیست (بدون signing)".into());
         });
     }
 
