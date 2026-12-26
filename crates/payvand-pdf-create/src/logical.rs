@@ -302,9 +302,7 @@ fn identity_for_name(name: &str) -> Option<String> {
 /// Identity text with combining marks removed (used for matching
 /// and for fallback texts).
 fn filtered_identity(text: &str) -> Vec<char> {
-    text.chars()
-        .filter(|&c| !is_mark(u32::from(c)))
-        .collect()
+    text.chars().filter(|&c| !is_mark(u32::from(c))).collect()
 }
 
 fn read_u16(bytes: &[u8], offset: usize) -> Option<u16> {
@@ -519,7 +517,11 @@ fn align_and_reorder(
     let covered: Vec<bool> = {
         let mut flags = vec![false; chars.len()];
         for entry in &aligned {
-            for flag in flags.iter_mut().skip(entry.start).take(entry.end - entry.start) {
+            for flag in flags
+                .iter_mut()
+                .skip(entry.start)
+                .take(entry.end - entry.start)
+            {
                 *flag = true;
             }
         }
@@ -582,6 +584,7 @@ pub fn logical_order(
     }
 }
 
+#[rustfmt::skip]
 const STANDARD_POST_NAMES: [&str; 258] = [
     ".notdef", ".null", "nonmarkingreturn", "space", "exclam", "quotedbl",
     "numbersign", "dollar", "percent", "ampersand", "quotesingle", "parenleft",
@@ -628,6 +631,7 @@ const STANDARD_POST_NAMES: [&str; 258] = [
     "scedilla", "Cacute", "cacute", "Ccaron", "ccaron", "dcroat",
 ];
 
+#[rustfmt::skip]
 const PRESENTATION_DECOMP: &[(u16, &str)] = &[
     (0xFB50, "ٱ"),
     (0xFB51, "ٱ"),
@@ -838,6 +842,7 @@ const PRESENTATION_DECOMP: &[(u16, &str)] = &[
     (0xFEFC, "لا"),
 ];
 
+#[rustfmt::skip]
 const AGL_NAMES: &[(&str, char)] = &[
     ("AE", '\u{00C6}'),
     ("AEacute", '\u{01FC}'),

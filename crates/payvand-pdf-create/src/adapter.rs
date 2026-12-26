@@ -171,7 +171,10 @@ mod tests {
         let identity = glyph_identity_map(VAZIRMATN_REGULAR);
         assert_eq!(identity.get(&592).map(String::as_str), Some(" "));
         assert_eq!(identity.get(&541).map(String::as_str), Some("."));
-        assert_eq!(identity.get(&1301).map(String::as_str), Some("\u{0644}\u{0627}"));
+        assert_eq!(
+            identity.get(&1301).map(String::as_str),
+            Some("\u{0644}\u{0627}")
+        );
         assert_eq!(identity.get(&676).map(String::as_str), Some("\u{0622}"));
         assert_eq!(identity.get(&901).map(String::as_str), Some("\u{06F0}"));
         let laid_out = layout_document(&sample_document(), LAYOUT_CHARS);
