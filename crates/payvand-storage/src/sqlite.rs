@@ -114,9 +114,7 @@ impl DocumentStore for SqliteDocumentStore {
     fn list_documents(&self) -> Result<Vec<Document>, String> {
         let connection = self.lock()?;
         let mut statement = connection
-            .prepare_cached(
-                "SELECT payload FROM documents ORDER BY created_unix ASC, id ASC",
-            )
+            .prepare_cached("SELECT payload FROM documents ORDER BY created_unix ASC, id ASC")
             .map_err(|err| format!("cannot list document metadata: {err}"))?;
         let rows = statement
             .query_map([], |row| row.get::<_, String>(0))
@@ -152,10 +150,8 @@ mod tests {
     }
 
     fn test_path(name: &str) -> PathBuf {
-        let dir = std::env::temp_dir().join(format!(
-            "payvand-sqlite-test-{}-{name}",
-            std::process::id()
-        ));
+        let dir =
+            std::env::temp_dir().join(format!("payvand-sqlite-test-{}-{name}", std::process::id()));
         let _ = std::fs::remove_dir_all(&dir);
         dir.join("nested/metadata.db")
     }

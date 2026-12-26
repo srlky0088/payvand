@@ -160,7 +160,9 @@ pub fn run_gui() -> Result<(), slint::PlatformError> {
                 }
             }
             #[cfg(not(feature = "signing"))]
-            ui.set_verification_summary(format!("بررسی فایل انجام نشد (build بدون signing): {path}").into());
+            ui.set_verification_summary(
+                format!("بررسی فایل انجام نشد (build بدون signing): {path}").into(),
+            );
         });
     }
 
@@ -284,10 +286,8 @@ pub fn run_gui() -> Result<(), slint::PlatformError> {
                 // signed output is offered to the save dialog, so a
                 // failed signing can never leave an unsigned copy at
                 // the user's chosen destination.
-                let output_path = std::env::temp_dir().join(format!(
-                    "payvand-gui-signing-{}.pdf",
-                    std::process::id()
-                ));
+                let output_path = std::env::temp_dir()
+                    .join(format!("payvand-gui-signing-{}.pdf", std::process::id()));
                 let pdf_bytes = match std::fs::read(&pdf_path) {
                     Ok(bytes) => bytes,
                     Err(err) => {
@@ -295,9 +295,8 @@ pub fn run_gui() -> Result<(), slint::PlatformError> {
                         return;
                     }
                 };
-                let digest_hex = payvand_crypto::hex_lower(&payvand_crypto::sha256_digest(
-                    &pdf_bytes,
-                ));
+                let digest_hex =
+                    payvand_crypto::hex_lower(&payvand_crypto::sha256_digest(&pdf_bytes));
                 let request = payvand_application::SignPdfRequest {
                     input_path: pdf_path,
                     output_path: output_path.clone(),

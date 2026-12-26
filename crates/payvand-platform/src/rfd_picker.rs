@@ -36,9 +36,8 @@ impl NativeFilePicker for RfdFilePicker {
         else {
             return Ok(None);
         };
-        std::fs::copy(source, &destination).map_err(|err| {
-            PlatformError::Failed(format!("cannot write signed PDF copy: {err}"))
-        })?;
+        std::fs::copy(source, &destination)
+            .map_err(|err| PlatformError::Failed(format!("cannot write signed PDF copy: {err}")))?;
         Ok(Some(destination))
     }
 }
