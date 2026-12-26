@@ -139,6 +139,8 @@ pub fn render_pdf(document: &Document) -> Result<Vec<u8>, PdfCreateError> {
         glyph_id_by_name(VAZIRMATN_REGULAR, "uniFE8E"),
     ) {
         (Some(lig), Some(lam), Some(alef)) => {
+            // Advances are ~10^3 units, exact in f32.
+            #[allow(clippy::cast_precision_loss)]
             let advance_pt = glyph_pdf_width(&font, lam) as f32 / 1000.0 * FONT_SIZE_PT;
             Some((lig, lam, alef, advance_pt))
         }
