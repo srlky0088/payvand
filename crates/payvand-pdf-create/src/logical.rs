@@ -430,6 +430,7 @@ fn align_and_reorder(
     line: &str,
     glyphs: Vec<PlacedGlyph>,
     identity: &HashMap<u16, String>,
+    paint_only_gid: Option<u16>,
 ) -> Option<Vec<PlacedGlyph>> {
     let chars: Vec<char> = line.chars().collect();
     let levels = char_levels(&chars);
@@ -492,6 +493,13 @@ fn align_and_reorder(
         if is_duplicate(&want, &prev_covered) {
             pos = start_pos;
             glyph.text = String::new();
+            // Repaint with the invisible glyph: keeping the real
+            // gid would make extraction repeat its text here
+            // (the serializer's /ToUnicode keeps one string per
+            // gid doc-wide).
+            if let Some(paint_only) = paint_only_gid {
+                glyph.gid = paint_only;
+            }
             let at = visual.get(pos).copied().unwrap_or(chars.len());
             aligned.push(AlignedGlyph {
                 glyph,
@@ -567,6 +575,10 @@ pub struct TextFixes {
     /// `(ligature_gid, lam_initial_gid, alef_final_gid, lam_advance_pt)`
     /// for `resolve_ligature_direction`.
     pub lam_alef: Option<(u16, u16, u16, f32)>,
+    /// Invisible glyph used to repaint duplicate glyphs (see
+    /// `logical_order`): its text is empty everywhere, so
+    /// extraction skips it while paint stays (invisible).
+    pub paint_only_gid: Option<u16>,
 }
 
 /// The lam-alef ligature glyph paints the visual pair lam+alef,
@@ -686,11 +698,12 @@ pub fn logical_order(
     line: &str,
     glyphs: Vec<PlacedGlyph>,
     identity: &HashMap<u16, String>,
+    paint_only_gid: Option<u16>,
 ) -> Vec<PlacedGlyph> {
     if glyphs.is_empty() {
         return glyphs;
     }
-    match align_and_reorder(line, glyphs.clone(), identity) {
+    match align_and_reorder(line, glyphs.clone(), identity, paint_only_gid) {
         Some(aligned) => aligned,
         None => fallback_glyphs(glyphs, identity),
     }
@@ -1318,7 +1331,7 @@ mod tests {
             glyph(10, 40.0, "junk"),
         ];
         let identity = idmap(&[(30, "همکاری"), (20, " "), (10, "قرارداد")]);
-        let logical = logical_order("قرارداد همکاری", visual, &identity);
+        let logical = logical_order("قرارداد همکاری", visual, &identity, None);
         assert_eq!(gids(&logical), vec![10, 20, 30]);
         assert_eq!(joined_text(&logical), "قرارداد همکاری");
     }
@@ -1327,7 +1340,7 @@ mod tests {
     fn latin_only_line_unchanged() {
         let visual = vec![glyph(1, 0.0, ""), glyph(2, 30.0, ""), glyph(3, 40.0, "")];
         let identity = idmap(&[(1, "Hello"), (2, " "), (3, "123")]);
-        let logical = logical_order("Hello 123", visual, &identity);
+        let logical = logical_order("Hello 123", visual, &identity, None);
         assert_eq!(gids(&logical), vec![1, 2, 3]);
         assert_eq!(joined_text(&logical), "Hello 123");
     }
@@ -1349,7 +1362,7 @@ mod tests {
             (15, " "),
             (10, "قرارداد"),
         ]);
-        let logical = logical_order("قرارداد ABC ثبت", visual, &identity);
+        let logical = logical_order("قرارداد ABC ثبت", visual, &identity, None);
         assert_eq!(gids(&logical), vec![10, 15, 20, 30, 40]);
         assert_eq!(joined_text(&logical), "قرارداد ABC ثبت");
     }
@@ -1371,7 +1384,7 @@ mod tests {
             (15, " "),
             (10, "مبلغ"),
         ]);
-        let logical = logical_order("مبلغ ۴۵۰ تومان", visual, &identity);
+        let logical = logical_order("مبلغ ۴۵۰ تومان", visual, &identity, None);
         assert_eq!(gids(&logical), vec![10, 15, 20, 30, 40]);
         assert_eq!(joined_text(&logical), "مبلغ ۴۵۰ تومان");
     }
@@ -1387,7 +1400,7 @@ mod tests {
             glyph(10, 33.0, ""),
         ];
         let identity = idmap(&[(14, "د"), (13, "و"), (12, "ش"), (11, "ی"), (10, "م")]);
-        let logical = logical_order("می‌شود", visual, &identity);
+        let logical = logical_order("می‌شود", visual, &identity, None);
         assert_eq!(gids(&logical), vec![10, 11, 12, 13, 14]);
         assert_eq!(joined_text(&logical), "می‌شود");
     }
@@ -1412,7 +1425,7 @@ mod tests {
             (20, "ا"),
             (10, "لا"),
         ]);
-        let logical = logical_order("الاتباع", visual, &identity);
+        let logical = logical_order("الاتباع", visual, &identity, None);
         assert_eq!(gids(&logical), vec![10, 20, 30, 40, 50, 60]);
         assert_eq!(joined_text(&logical), "الاتباع");
     }
@@ -1424,7 +1437,7 @@ mod tests {
         // identity texts.
         let visual = vec![glyph(1, 0.0, "shaper"), glyph(2, 10.0, "shaper")];
         let identity = idmap(&[(1, "ز"), (2, "ر")]);
-        let logical = logical_order("ارد", visual, &identity);
+        let logical = logical_order("ارد", visual, &identity, None);
         assert_eq!(gids(&logical), vec![1, 2]);
         assert_eq!(joined_text(&logical), "زر");
     }
@@ -1443,6 +1456,32 @@ mod tests {
         assert_eq!(joined_text(&out), "\u{0627}\u{0644}\u{0644}\u{0627}");
         assert_eq!(out[0].x, 18.0);
         assert_eq!(out[1].x, 10.0);
+    }
+
+    #[test]
+    fn duplicate_glyph_repainted_with_paint_only_gid() {
+        // Visual glyphs of «الاتباع» plus a duplicate alef glyph
+        // after the lam-alef ligature (azul emits one).
+        let visual = vec![
+            glyph(60, 0.0, ""),
+            glyph(50, 10.0, ""),
+            glyph(40, 20.0, ""),
+            glyph(30, 30.0, ""),
+            glyph(20, 40.0, ""),
+            glyph(10, 50.0, ""),
+            glyph(50, 55.0, ""),
+        ];
+        let identity = idmap(&[
+            (60, "ع"),
+            (50, "ا"),
+            (40, "ب"),
+            (30, "ت"),
+            (20, "ا"),
+            (10, "لا"),
+        ]);
+        let logical = logical_order("الاتباع", visual, &identity, Some(1303));
+        assert_eq!(joined_text(&logical), "الاتباع");
+        assert!(logical.iter().any(|g| g.gid == 1303 && g.text.is_empty()));
     }
 
     #[test]

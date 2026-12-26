@@ -129,7 +129,7 @@ jobs:
               print('::error::pdftotext: logical-order title missing: ' + text[:300].replace(chr(10), ' '))
               sys.exit(1)
           if 'لازم‌الاتباع' not in text:
-              print('::error::pdftotext codepoints: ' + ' '.join(f'{ord(c):04x}' for c in text))
+              print('::error::pdftotext: logical-order ZWNJ phrase missing: ' + text[:300].replace(chr(10), ' '))
               sys.exit(1)
           print('pdftotext logical-order Persian text present')
           " || FAIL=1

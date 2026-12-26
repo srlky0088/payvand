@@ -22,7 +22,7 @@ use crate::logical::{
 use payvand_domain::Document;
 use printpdf::{
     AzulParsedFont, FontId, LineShaper, Mm, Op, ParsedFont, PdfDocument, PdfPage, PdfSaveOptions,
-    Pt, TextMatrix, glyph_pdf_width, show_placed_glyphs,
+    Pt, TextItem, TextMatrix, glyph_pdf_width, show_placed_glyphs,
 };
 use std::collections::HashMap;
 use std::fmt;
@@ -89,7 +89,7 @@ fn page_ops(
         // the right margin.
         let glyphs = resolve_ligature_direction(
             insert_join_controls(
-                logical_order(line, placed.glyphs, identity),
+                logical_order(line, placed.glyphs, identity, fixes.paint_only_gid),
                 fixes.join_gids,
             ),
             fixes.lam_alef,
@@ -109,6 +109,38 @@ fn page_ops(
     Ok(ops)
 }
 
+/// Resolve the glyph-selection fixes for the bundled font:
+/// dedicated invisible glyphs for ZWNJ/ZWJ (found by identity
+/// text), the lam-alef ligature component ids by glyph name
+/// (lam advance measured at the text size), and an invisible
+/// paint-only glyph for duplicate glyphs.
+fn text_fixes(font: &ParsedFont, identity: &HashMap<u16, String>) -> TextFixes {
+    let join_gid = |control: &str| {
+        identity
+            .iter()
+            .find(|(_, text)| text.as_str() == control)
+            .map(|(&gid, _)| gid)
+    };
+    let lam_alef = match (
+        glyph_id_by_name(VAZIRMATN_REGULAR, "uniFEFB"),
+        glyph_id_by_name(VAZIRMATN_REGULAR, "uniFEDF"),
+        glyph_id_by_name(VAZIRMATN_REGULAR, "uniFE8E"),
+    ) {
+        (Some(lig), Some(lam), Some(alef)) => {
+            // Advances are ~10^3 units, exact in f32.
+            #[allow(clippy::cast_precision_loss)]
+            let advance_pt = glyph_pdf_width(font, lam) as f32 / 1000.0 * FONT_SIZE_PT;
+            Some((lig, lam, alef, advance_pt))
+        }
+        _ => None,
+    };
+    TextFixes {
+        join_gids: (join_gid("\u{200c}"), join_gid("\u{200d}")),
+        lam_alef,
+        paint_only_gid: glyph_id_by_name(VAZIRMATN_REGULAR, "uniFEFF"),
+    }
+}
+
 /// Render a document to PDF bytes with the Persian text embedded.
 ///
 /// # Errors
@@ -121,35 +153,7 @@ pub fn render_pdf(document: &Document) -> Result<Vec<u8>, PdfCreateError> {
 
     let shaper = LineShaper::new(&font);
     let identity = glyph_identity_map(VAZIRMATN_REGULAR);
-    // Dedicated invisible glyphs for ZWNJ/ZWJ (see
-    // `insert_join_controls`); found by their identity text.
-    let join_gid = |control: &str| {
-        identity
-            .iter()
-            .find(|(_, text)| text.as_str() == control)
-            .map(|(&gid, _)| gid)
-    };
-    let join_gids = (join_gid("\u{200c}"), join_gid("\u{200d}"));
-    // Lam-alef ligature direction fix (see
-    // `resolve_ligature_direction`): ids by glyph name, lam
-    // advance measured from the font at the text size.
-    let lam_alef = match (
-        glyph_id_by_name(VAZIRMATN_REGULAR, "uniFEFB"),
-        glyph_id_by_name(VAZIRMATN_REGULAR, "uniFEDF"),
-        glyph_id_by_name(VAZIRMATN_REGULAR, "uniFE8E"),
-    ) {
-        (Some(lig), Some(lam), Some(alef)) => {
-            // Advances are ~10^3 units, exact in f32.
-            #[allow(clippy::cast_precision_loss)]
-            let advance_pt = glyph_pdf_width(&font, lam) as f32 / 1000.0 * FONT_SIZE_PT;
-            Some((lig, lam, alef, advance_pt))
-        }
-        _ => None,
-    };
-    let fixes = TextFixes {
-        join_gids,
-        lam_alef,
-    };
+    let fixes = text_fixes(&font, &identity);
     let mut pdf = PdfDocument::new(&document.title);
     let font_id = pdf.add_font(&font);
     let fonts = [(font_id, &*font)];
@@ -216,13 +220,64 @@ mod tests {
         );
         assert_eq!(identity.get(&676).map(String::as_str), Some("\u{0622}"));
         assert_eq!(identity.get(&901).map(String::as_str), Some("\u{06F0}"));
+        assert_eq!(glyph_id_by_name(VAZIRMATN_REGULAR, "uniFEFB"), Some(1301));
+        assert_eq!(glyph_id_by_name(VAZIRMATN_REGULAR, "uniFEDF"), Some(1262));
+        assert_eq!(glyph_id_by_name(VAZIRMATN_REGULAR, "uniFE8E"), Some(1173));
         let laid_out = layout_document(&sample_document(), LAYOUT_CHARS);
         for line in &laid_out.lines {
             let placed = shaper.shape(line, Pt(FONT_SIZE_PT)).unwrap();
-            let logical = logical_order(line, placed.glyphs, &identity);
+            let logical = logical_order(line, placed.glyphs, &identity, None);
             let joined: String = logical.iter().map(|g| g.text.as_str()).collect();
             assert_eq!(joined, *line, "logical text layer mismatch");
         }
+    }
+
+    /// The emitted ops must give each glyph id at most one
+    /// non-empty text: `/ToUnicode` keeps a single string per
+    /// glyph id for the whole document, so conflicting texts
+    /// extract wrong at all but one position.
+    #[test]
+    fn ops_texts_are_gid_consistent() {
+        let font = ParsedFont::from_bytes(VAZIRMATN_REGULAR, 0, &mut Vec::new()).unwrap();
+        let identity = glyph_identity_map(VAZIRMATN_REGULAR);
+        let fixes = text_fixes(&font, &identity);
+        assert!(fixes.lam_alef.is_some(), "lam-alef fix must resolve");
+        assert!(fixes.paint_only_gid.is_some(), "paint-only gid must resolve");
+        let shaper = LineShaper::new(&font);
+        let mut doc = PdfDocument::new("t");
+        let font_id = doc.add_font(&font);
+        let fonts = [(font_id, &*font)];
+        let laid_out = layout_document(&sample_document(), LAYOUT_CHARS);
+        let ops = page_ops(&laid_out.lines, &shaper, &fonts, &identity, &fixes).unwrap();
+        let mut seen: HashMap<u16, String> = HashMap::new();
+        let mut conflict: Option<String> = None;
+        for op in &ops {
+            if let Op::ShowText { items } = op {
+                for item in items {
+                    if let TextItem::GlyphIds(codepoints) = item {
+                        for cp in codepoints {
+                            let Some(text) = cp.cid.as_ref().filter(|s| !s.is_empty()) else {
+                                continue;
+                            };
+                            match seen.get(&cp.gid) {
+                                Some(previous) if previous != text => {
+                                    conflict.get_or_insert_with(|| {
+                                        format!(
+                                            "gid {} carries {previous:?} and {text:?}",
+                                            cp.gid
+                                        )
+                                    });
+                                }
+                                _ => {
+                                    seen.insert(cp.gid, text.clone());
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+        }
+        assert!(conflict.is_none(), "gid text conflict: {:?}", conflict);
     }
 
     #[test]
