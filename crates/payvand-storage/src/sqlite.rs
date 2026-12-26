@@ -114,7 +114,7 @@ impl DocumentStore for SqliteDocumentStore {
     fn list_documents(&self) -> Result<Vec<Document>, String> {
         let connection = self.lock()?;
         let mut statement = connection
-            .prepare_cached("SELECT payload FROM documents ORDER BY created_unix ASC, id ASC")
+            .prepare("SELECT payload FROM documents ORDER BY created_unix ASC, id ASC")
             .map_err(|err| format!("cannot list document metadata: {err}"))?;
         let rows = statement
             .query_map([], |row| row.get::<_, String>(0))
