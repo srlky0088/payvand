@@ -340,8 +340,10 @@ fn decode_bmp_string(value: &Any) -> Option<String> {
     }
     let bytes = value.value();
     let mut units = Vec::with_capacity(bytes.len() / 2);
-    for pair in bytes.array_chunks::<2>() {
-        units.push(u16::from_be_bytes(*pair));
+    let mut index = 0;
+    while index + 1 < bytes.len() {
+        units.push(u16::from_be_bytes([bytes[index], bytes[index + 1]]));
+        index += 2;
     }
     String::from_utf16(&units).ok()
 }
