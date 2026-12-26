@@ -77,12 +77,13 @@ fn make_signer(id: &str, common_name: &str) -> Pkcs12Signer {
 fn export_artifacts(signed1: &Path, cert1: &[u8], signed2: &Path, cert2: &[u8]) {
     if let Ok(dir) = std::env::var("PAYVAND_PHASE0_ARTIFACTS") {
         let dir = PathBuf::from(dir);
-        if std::fs::create_dir_all(&dir).is_ok() {
-            let _ = std::fs::copy(signed1, dir.join("signed1.pdf"));
-            let _ = std::fs::copy(signed2, dir.join("signed2.pdf"));
-            let _ = std::fs::write(dir.join("signer1.der"), cert1);
-            let _ = std::fs::write(dir.join("signer2.der"), cert2);
-        }
+        std::fs::create_dir_all(&dir).expect("create artifacts dir");
+        // Loud on purpose: a silent copy failure here once left the
+        // CI pdfsig cross-check with nothing to inspect.
+        std::fs::copy(signed1, dir.join("signed1.pdf")).expect("export signed1.pdf");
+        std::fs::copy(signed2, dir.join("signed2.pdf")).expect("export signed2.pdf");
+        std::fs::write(dir.join("signer1.der"), cert1).expect("export signer1.der");
+        std::fs::write(dir.join("signer2.der"), cert2).expect("export signer2.der");
     }
 }
 

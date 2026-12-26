@@ -29,7 +29,7 @@ jobs:
       - name: System libraries for GUI build + independent PDF checkers
         run: |
           sudo apt-get update -qq
-          sudo apt-get install -y -qq poppler-utils xvfb libxkbcommon-dev libwayland-dev libx11-dev libgl1-mesa-dev libfontconfig1-dev fontconfig pkg-config
+          sudo apt-get install -y -qq poppler-utils libnss3-tools xvfb libxkbcommon-dev libwayland-dev libx11-dev libgl1-mesa-dev libfontconfig1-dev fontconfig pkg-config
       # The committed Cargo.lock predates the Phase 0 dependency graph;
       # regenerate it deterministically from the manifests each run
       # until a refreshed lockfile is committed from a networked host.
@@ -84,13 +84,15 @@ jobs:
       - name: Independent cross-checks (Poppler pdfsig + pdftotext)
         run: |
           set +e
-          # pdfsig (NSS) aborts when its database directory is missing.
+          # pdfsig (NSS) aborts unless its database exists and is
+          # initialized; mkdir alone is not enough on modern NSS.
           mkdir -p ~/.pki/nssdb
+          certutil -d sql:"$HOME/.pki/nssdb" -N --empty-password 2>/dev/null || true
           A="${{ github.workspace }}/phase0-artifacts"
           ls -la "$A" || ls -la phase0-artifacts || true
           FAIL=0
           if [ ! -f "$A/signed1.pdf" ] || [ ! -f "$A/signed2.pdf" ]; then
-            echo "::error::signed artifacts missing in $A: $(ls -la "$A" 2>&1 | head -c 600 | tr '\n' ' ')"
+            echo "::error::signed artifacts missing in $A: $(ls -la "$A" 2>&1 | head -c 400 | tr '\n' ' '; find "$GITHUB_WORKSPACE" -name 'signed*.pdf' 2>/dev/null | head -5 | tr '\n' ' ')"
             FAIL=1
           fi
           for f in signed1.pdf signed2.pdf; do
