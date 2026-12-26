@@ -157,9 +157,9 @@ mod tests {
 
     #[test]
     fn debug_shape_dump() {
+        use std::fmt::Write as _;
         let font = ParsedFont::from_bytes(VAZIRMATN_REGULAR, 0, &mut Vec::new()).unwrap();
         let shaper = LineShaper::new(&font);
-        use std::fmt::Write as _;
         let mut dump = String::new();
         for line in [
             "قرارداد همکاری",
