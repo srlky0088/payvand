@@ -1281,15 +1281,23 @@ mod tests {
         // Visual glyphs of «الاتباع»: the ligature glyph covers
         // the logical ل+ا pair.
         let visual = vec![
-            glyph(50, 0.0, ""),
-            glyph(40, 10.0, ""),
-            glyph(30, 20.0, ""),
-            glyph(20, 30.0, ""),
-            glyph(10, 40.0, ""),
+            glyph(60, 0.0, ""),
+            glyph(50, 10.0, ""),
+            glyph(40, 20.0, ""),
+            glyph(30, 30.0, ""),
+            glyph(20, 40.0, ""),
+            glyph(10, 50.0, ""),
         ];
-        let identity = idmap(&[(50, "ع"), (40, "ا"), (30, "ب"), (20, "ت"), (10, "لا")]);
+        let identity = idmap(&[
+            (60, "ع"),
+            (50, "ا"),
+            (40, "ب"),
+            (30, "ت"),
+            (20, "ا"),
+            (10, "لا"),
+        ]);
         let logical = logical_order("الاتباع", visual, &identity);
-        assert_eq!(gids(&logical), vec![10, 20, 30, 40, 50]);
+        assert_eq!(gids(&logical), vec![10, 20, 30, 40, 50, 60]);
         assert_eq!(joined_text(&logical), "الاتباع");
     }
 
