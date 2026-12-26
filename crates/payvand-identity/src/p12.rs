@@ -295,7 +295,7 @@ fn decrypt_safe_contents(
 fn decrypt_key_bag(bag: &SafeBag, password: &str) -> P12Result<Vec<u8>> {
     let encrypted_key = parse_encrypted_key(&bag.bag_value)?;
     let secret = encrypted_key.decrypt(password.as_bytes()).map_err(|_| P12Error)?;
-    Ok(secret.to_vec())
+    Ok(secret.as_bytes().to_vec())
 }
 
 fn parse_encrypted_key(bag_value: &[u8]) -> P12Result<pkcs8::EncryptedPrivateKeyInfoOwned> {
