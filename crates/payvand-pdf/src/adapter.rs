@@ -132,11 +132,7 @@ fn certificate_issuer_serial<'a>(cert: &DerTlv<'a>) -> Option<(&'a [u8], &'a [u8
     }
     let tbs_parts = der_children(tbs.content)?;
     // Optional version [0] EXPLICIT precedes the serial number.
-    let offset = usize::from(
-        tbs_parts
-            .first()
-            .is_some_and(|first| first.tag == 0xa0),
-    );
+    let offset = usize::from(tbs_parts.first().is_some_and(|first| first.tag == 0xa0));
     let serial = tbs_parts.get(offset)?;
     if serial.tag != 0x02 {
         return None;
