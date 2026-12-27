@@ -114,7 +114,7 @@ fn page_ops(
 /// text), the lam-alef ligature component ids by glyph name
 /// (lam advance measured at the text size), and an invisible
 /// paint-only glyph for duplicate glyphs.
-fn text_fixes(font: &ParsedFont, identity: &HashMap<u16, String>) -> TextFixes {
+fn text_fixes(font: &ParsedFont, _identity: &HashMap<u16, String>) -> TextFixes {
     let lam_alef = match (
         glyph_id_by_name(VAZIRMATN_REGULAR, "uniFEFB"),
         glyph_id_by_name(VAZIRMATN_REGULAR, "uniFEDF"),
