@@ -62,11 +62,25 @@ impl Clock for SystemClock {
     }
 }
 
-#[cfg(feature = "native-picker")]
+#[cfg(all(
+    feature = "native-picker",
+    not(any(target_os = "android", target_os = "ios"))
+))]
 mod rfd_picker;
 
-#[cfg(feature = "native-picker")]
+#[cfg(all(
+    feature = "native-picker",
+    not(any(target_os = "android", target_os = "ios"))
+))]
 pub use rfd_picker::RfdFilePicker;
+
+/// Mobile fallback: `rfd` ships no Android/iOS dialog backend, so
+/// the picker surface exists but reports unavailable honestly.
+#[cfg(all(
+    feature = "native-picker",
+    any(target_os = "android", target_os = "ios")
+))]
+pub type RfdFilePicker = UnavailableFilePicker;
 
 /// Build without native dialogs wired in. Fails honestly instead of
 /// pretending a picker opened.

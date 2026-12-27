@@ -947,8 +947,7 @@ mod tests {
                 1,
             ))
             .unwrap();
-        let financial =
-            FinancialTerms::new("۱۰۰ تومان", "IRR", "پرداخت کامل").unwrap();
+        let financial = FinancialTerms::new("۱۰۰ تومان", "IRR", "پرداخت کامل").unwrap();
         let revised = ReviseDocument { store: &store }
             .execute(
                 "doc-1",

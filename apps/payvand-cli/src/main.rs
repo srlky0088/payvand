@@ -5,7 +5,9 @@
 //! `pdf_signer` adapter gate passes in CI (see `docs/PHASE0_REPORT.md`).
 
 use payvand_application::DocumentStore as _;
-use payvand_domain::{Document, DocumentKind, FinancialTerms, Participant, ParticipantRole, TrustLevel};
+use payvand_domain::{
+    Document, DocumentKind, FinancialTerms, Participant, ParticipantRole, TrustLevel,
+};
 use payvand_platform::{Clock as _, SystemClock};
 use std::path::PathBuf;
 use std::process::ExitCode;

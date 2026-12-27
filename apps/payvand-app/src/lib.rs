@@ -145,29 +145,28 @@ fn wire_create_document(ui: &AppWindow, titles: &Rc<RefCell<Vec<String>>>) {
                         Ok(store) => {
                             let editing_id = ui.get_editing_doc_id().to_string();
                             let was_editing = !editing_id.trim().is_empty();
-                            let persisted: Result<payvand_domain::Document, String> =
-                                if was_editing {
-                                    payvand_application::ReviseDocument { store: &store }
-                                        .execute(
-                                            &editing_id,
-                                            &doc.title,
-                                            &doc.subject,
-                                            &doc.body,
-                                            doc.financial.clone(),
-                                            SystemClock.now_unix(),
-                                        )
-                                        .map_err(|err| err.to_string())
-                                } else {
-                                    store.save_document(&doc).map(|()| doc.clone())
-                                };
+                            let persisted: Result<payvand_domain::Document, String> = if was_editing
+                            {
+                                payvand_application::ReviseDocument { store: &store }
+                                    .execute(
+                                        &editing_id,
+                                        &doc.title,
+                                        &doc.subject,
+                                        &doc.body,
+                                        doc.financial.clone(),
+                                        SystemClock.now_unix(),
+                                    )
+                                    .map_err(|err| err.to_string())
+                            } else {
+                                store.save_document(&doc).map(|()| doc.clone())
+                            };
                             match persisted {
                                 Ok(saved_doc) => {
                                     ui.set_editing_doc_id("".into());
                                     if let Ok(documents) = store.list_documents() {
                                         let mut all = titles.borrow_mut();
                                         *all = documents.into_iter().map(|d| d.title).collect();
-                                        let count =
-                                            i32::try_from(all.len()).unwrap_or(i32::MAX);
+                                        let count = i32::try_from(all.len()).unwrap_or(i32::MAX);
                                         let shared: Vec<slint::SharedString> = all
                                             .iter()
                                             .map(|s| slint::SharedString::from(s.as_str()))
@@ -851,7 +850,7 @@ fn gui_registry_path() -> std::path::PathBuf {
     data_dir.join("identities.json")
 }
 
-#[cfg(feature = "gui")]
+#[cfg(all(feature = "gui", feature = "signing"))]
 fn refresh_registered_identities(ui: &AppWindow, cache: &SharedIdentityCache) {
     let registry = payvand_storage::JsonFileIdentityRegistry::new(gui_registry_path());
     let list_use_case = payvand_application::ListIdentities { store: &registry };
@@ -864,6 +863,12 @@ fn refresh_registered_identities(ui: &AppWindow, cache: &SharedIdentityCache) {
         .collect();
     *cache.borrow_mut() = identities;
     ui.set_registered_identity_labels(slint::ModelRc::new(slint::VecModel::from(labels)));
+}
+
+#[cfg(all(feature = "gui", not(feature = "signing")))]
+fn refresh_registered_identities(ui: &AppWindow, cache: &SharedIdentityCache) {
+    cache.borrow_mut().clear();
+    ui.set_registered_identity_labels(slint::ModelRc::default());
 }
 
 #[cfg(feature = "gui")]
@@ -938,10 +943,8 @@ fn wire_register_identity(
             });
         match imported {
             Ok(imported) => {
-                let registry =
-                    payvand_storage::JsonFileIdentityRegistry::new(gui_registry_path());
-                let register_use_case =
-                    payvand_application::RegisterIdentity { store: &registry };
+                let registry = payvand_storage::JsonFileIdentityRegistry::new(gui_registry_path());
+                let register_use_case = payvand_application::RegisterIdentity { store: &registry };
                 let registered = register_use_case.execute(
                     &identity_id,
                     &imported.summary.subject_name,

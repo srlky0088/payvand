@@ -9,10 +9,12 @@ description = "Native platform service ports for Payvand (file pickers, clock)"
 [features]
 default = []
 # Phase 1: native dialogs via `rfd` (desktop backends; portal/GTK on
-# Linux). Compile-only on mobile targets is not claimed.
+# Linux). `rfd` has no Android/iOS backend, so on mobile targets the
+# picker feature falls back to `UnavailableFilePicker` (honest
+# `PlatformError::Unavailable`, never a fake dialog).
 native-picker = ["dep:rfd"]
 
-[dependencies]
+[target.'cfg(not(any(target_os = "android", target_os = "ios")))'.dependencies]
 rfd = { version = "0.15", optional = true }
 
 [lints]
