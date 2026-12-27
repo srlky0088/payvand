@@ -555,7 +555,7 @@ mod tests {
         );
         store.delete_contact(&"AB".repeat(32)).unwrap();
         assert_eq!(store.load_contact(&"ab".repeat(32)).unwrap(), None);
-        assert!(store.list_contacts().unwrap().is_empty());
+        assert_eq!(store.list_contacts().unwrap(), Vec::new());
     }
 
     #[test]

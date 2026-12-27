@@ -152,10 +152,11 @@ impl std::error::Error for VerifyDocumentError {}
 /// as such — it does not change any cryptographic dimension.
 fn apply_trust(report: &mut VerificationReport, store: &dyn TrustStore) -> Result<(), String> {
     for signer in &mut report.signers {
-        if let Some(contact) = store.load_contact(&signer.fingerprint_sha256_hex)? {
-            if contact.trust > signer.trust {
-                signer.trust = contact.trust;
-            }
+        let Some(contact) = store.load_contact(&signer.fingerprint_sha256_hex)? else {
+            continue;
+        };
+        if contact.trust > signer.trust {
+            signer.trust = contact.trust;
         }
     }
     Ok(())
@@ -389,13 +390,13 @@ impl ExportEvidenceBundle<'_> {
             trust_store: self.trust_store,
         }
         .execute(pdf_path)?;
-        let manifest = match document {
-            Some(document) => payvand_evidence::EvidenceManifest::from_document_and_report(
+        let manifest = if let Some(document) = document {
+            payvand_evidence::EvidenceManifest::from_document_and_report(
                 document,
                 &report,
                 created_unix,
-            ),
-            None => {
+            )
+        } else {
                 let fingerprints: Vec<String> = report
                     .signers
                     .iter()
@@ -411,8 +412,7 @@ impl ExportEvidenceBundle<'_> {
                     .unwrap_or(&report.document_sha256_hex);
                 let stem = pdf_path
                     .file_stem()
-                    .map(|stem| stem.to_string_lossy().into_owned())
-                    .unwrap_or_default();
+                    .map_or_else(String::new, |stem| stem.to_string_lossy().into_owned());
                 payvand_evidence::EvidenceManifest::new(
                     format!("external-{short_hash}"),
                     stem,
@@ -671,12 +671,8 @@ mod tests {
         RevokeTrustedContact { store: &store }
             .execute(&"AB".repeat(32))
             .unwrap();
-        assert!(
-            ListTrustedContacts { store: &store }
-                .execute()
-                .unwrap()
-                .is_empty()
-        );
+        let remaining = ListTrustedContacts { store: &store }.execute().unwrap();
+        assert_eq!(remaining, Vec::new());
     }
 
     struct FakeDocumentStore {
