@@ -389,10 +389,7 @@ pub fn signing_progress(plan: &[String], report: &VerificationReport) -> Signing
 /// signer is present, `PartiallySigned` while signatures exist but
 /// the plan is incomplete, otherwise `Draft`.
 #[must_use]
-pub fn assess_document_status(
-    plan: &[String],
-    report: &VerificationReport,
-) -> DocumentStatus {
+pub fn assess_document_status(plan: &[String], report: &VerificationReport) -> DocumentStatus {
     if plan.is_empty() {
         return if report.signers.is_empty() {
             DocumentStatus::Draft
@@ -489,22 +486,19 @@ impl AppendSignature<'_> {
     ) -> Result<AppendSignatureOutcome, AppendSignatureError> {
         let before = self.engine.verify_pdf(&request.input_path)?;
         let fingerprint_hex = payvand_crypto::hex_lower(&signer.fingerprint_sha256());
-        if before
-            .signers
-            .iter()
-            .any(|existing| existing.fingerprint_sha256_hex.eq_ignore_ascii_case(&fingerprint_hex))
-        {
+        if before.signers.iter().any(|existing| {
+            existing
+                .fingerprint_sha256_hex
+                .eq_ignore_ascii_case(&fingerprint_hex)
+        }) {
             return Err(AppendSignatureError::DuplicateSigner);
         }
         let store = match document_id {
-            Some(_) => Some(
-                self.store
-                    .ok_or_else(|| {
-                        AppendSignatureError::Store(
-                            "document store required when a document is linked".to_owned(),
-                        )
-                    })?,
-            ),
+            Some(_) => Some(self.store.ok_or_else(|| {
+                AppendSignatureError::Store(
+                    "document store required when a document is linked".to_owned(),
+                )
+            })?),
             None => None,
         };
         let mut document = None;
@@ -516,13 +510,14 @@ impl AppendSignature<'_> {
                     .ok_or_else(|| AppendSignatureError::DocumentNotFound(id.to_owned()))?,
             );
         }
-        let signed = SignDocument { engine: self.engine }.execute(request, confirmation, signer)?;
+        let signed = SignDocument {
+            engine: self.engine,
+        }
+        .execute(request, confirmation, signer)?;
         let mut document_status = None;
         if let Some(linked) = &mut document {
-            let status = assess_document_status(
-                &linked.signing_plan(),
-                &signed.report_after_signing,
-            );
+            let status =
+                assess_document_status(&linked.signing_plan(), &signed.report_after_signing);
             document_status = Some(status);
             if persist_status {
                 linked.status = status;
@@ -887,8 +882,8 @@ mod tests {
     use super::*;
     use crate::ports::{SignerError, SigningError, VerifyError};
     use payvand_domain::{
-        ChainStatus, CmsStatus, IntegrityStatus, Participant, ParticipantRole,
-        RevisionStatus, RevocationStatus, SignerVerification, TimestampStatus, TrustLevel,
+        ChainStatus, CmsStatus, IntegrityStatus, Participant, ParticipantRole, RevisionStatus,
+        RevocationStatus, SignerVerification, TimestampStatus, TrustLevel,
     };
     use std::path::PathBuf;
 
@@ -1361,23 +1356,15 @@ mod tests {
         };
         store.save_document(&planned_document()).unwrap();
         let before = report_with_signers(&[("CN=تست", &"ab".repeat(32))]);
-        let after = report_with_signers(&[
-            ("CN=تست", &"ab".repeat(32)),
-            ("CN=دوم", &"09".repeat(32)),
-        ]);
+        let after =
+            report_with_signers(&[("CN=تست", &"ab".repeat(32)), ("CN=دوم", &"09".repeat(32))]);
         let engine = ScriptedEngine { before, after };
         let append = AppendSignature {
             engine: &engine,
             store: Some(&store),
         };
         let outcome = append
-            .execute(
-                Some("doc-1"),
-                true,
-                &request(),
-                &confirmation(),
-                &FakeSigner,
-            )
+            .execute(Some("doc-1"), true, &request(), &confirmation(), &FakeSigner)
             .unwrap();
         assert_eq!(outcome.existing_signers, 1);
         assert_eq!(outcome.document_status, Some(DocumentStatus::FullySigned));
@@ -1401,19 +1388,10 @@ mod tests {
             store: Some(&store),
         };
         let outcome = append
-            .execute(
-                Some("doc-1"),
-                false,
-                &request(),
-                &confirmation(),
-                &FakeSigner,
-            )
+            .execute(Some("doc-1"), false, &request(), &confirmation(), &FakeSigner)
             .unwrap();
         assert_eq!(outcome.existing_signers, 0);
-        assert_eq!(
-            outcome.document_status,
-            Some(DocumentStatus::PartiallySigned)
-        );
+        assert_eq!(outcome.document_status, Some(DocumentStatus::PartiallySigned));
         // Not persisted yet (caller records after the file is saved).
         let stored = store.load_document("doc-1").unwrap().unwrap();
         assert_eq!(stored.status, DocumentStatus::Draft);

@@ -629,7 +629,12 @@ fn gui_execute_sign(
     // Sign into a temp file first; only a successfully
     // signed output is offered to the save dialog, so a
     // failed signing can never leave an unsigned copy at
-    // the user's chosen destination.
+    // the user's chosen destination. Signing goes through
+    // AppendSignature so sequential signing is safe: the
+    // picked PDF is verified first and an identity that
+    // already signed it is refused (managed-document plan
+    // tracking is wired in the CLI; GUI document linking is
+    // part of the Phase 6 UI work).
     let output_path = gui_temp_path("payvand-gui-signing", "pdf");
     let pdf_bytes = match std::fs::read(&pdf_path) {
         Ok(bytes) => bytes,
@@ -656,15 +661,19 @@ fn gui_execute_sign(
         confirmed_identity_id: signer.summary.id.clone(),
     };
     let engine = payvand_pdf::adapter::PdfSignerEngine::default();
-    let sign = payvand_application::SignDocument { engine: &engine };
-    let sign_result = sign.execute(&request, &confirmation, &signer.signer);
+    let append = payvand_application::AppendSignature {
+        engine: &engine,
+        store: None,
+    };
+    let sign_result = append.execute(None, false, &request, &confirmation, &signer.signer);
     match sign_result {
-        Ok(signed_pdf) => {
+        Ok(outcome) => {
             let picker = payvand_platform::RfdFilePicker;
             let message = match picker.save_pdf("signed.pdf", &output_path) {
                 Ok(Some(destination)) => format!(
-                    "سند امضا شد ({} امضاکننده): {}",
-                    signed_pdf.report_after_signing.signers.len(),
+                    "سند امضا شد ({} امضاکننده؛ {} مورد پیشین): {}",
+                    outcome.signed.report_after_signing.signers.len(),
+                    outcome.existing_signers,
                     destination.display()
                 ),
                 Ok(None) => "امضا انجام شد ولی ذخیره لغو شد".to_owned(),
