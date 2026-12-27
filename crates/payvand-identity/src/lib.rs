@@ -7,6 +7,8 @@
 //! policy around that adapter: weak-encryption consent, trust
 //! transitions, and fingerprint verification.
 
+pub mod share;
+
 #[cfg(feature = "rustcrypto")]
 pub mod adapter;
 
