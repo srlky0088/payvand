@@ -135,6 +135,35 @@ jobs:
               echo "openssl cms $f: signature valid"
             fi
           done
+          # Evidence bundle: CLI export must produce a valid ZIP whose
+          # manifest hash matches the signed PDF (python zipfile is a
+          # third, independent ZIP reader).
+          echo "== evidence bundle zipfile check =="
+          CLI_BIN="$GITHUB_WORKSPACE/target/debug/payvand-cli"
+          if [ ! -x "$CLI_BIN" ]; then
+            cargo build -p payvand-cli --features signing --locked || { echo "::error::evidence: cannot build CLI"; FAIL=1; }
+          fi
+          if [ -x "$CLI_BIN" ]; then
+            "$CLI_BIN" evidence export --pdf "$A/signed1.pdf" --out /tmp/evidence.zip || { echo "::error::evidence export failed"; FAIL=1; }
+            python3 -c "
+          import hashlib, json, sys, zipfile
+          z = zipfile.ZipFile('/tmp/evidence.zip')
+          bad = z.testzip()
+          if bad is not None:
+              print('::error::evidence zip corrupt entry: ' + bad)
+              sys.exit(1)
+          names = sorted(z.namelist())
+          if names != ['document.pdf', 'manifest.json', 'report.json', 'signers.json']:
+              print('::error::evidence entries mismatch: ' + str(names))
+              sys.exit(1)
+          manifest = json.loads(z.read('manifest.json'))
+          pdf_hash = hashlib.sha256(open(sys.argv[1], 'rb').read()).hexdigest()
+          if manifest.get('pdf_sha256_hex') != pdf_hash:
+              print('::error::evidence manifest hash mismatch')
+              sys.exit(1)
+          print('evidence bundle ok: ' + str(names))
+          " "$A/signed1.pdf" || FAIL=1
+          fi
           echo "== pdftotext persian.pdf =="
           pdftotext "$A/persian.pdf" /tmp/persian.txt 2>&1
           cat /tmp/persian.txt

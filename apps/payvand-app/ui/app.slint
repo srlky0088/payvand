@@ -6,6 +6,7 @@
 // This file is compiled by the slint crate in the Phase 0 CI gate;
 // callbacks below are the exact Rust-side contract.
 
+import { ComboBox } from "std-widgets";
 import { Theme } from "theme.slint";
 export { Theme } from "theme.slint";
 import { PrimaryButton, SecondaryButton, StatusPill, NavItem, SectionHeader } from "components.slint";
@@ -26,6 +27,11 @@ export component AppWindow inherits Window {
     callback open-pdf-picker();
     callback open-identity-picker();
     callback sign-document(string); // identity password (never logged)
+    callback apply-template(int);
+    callback show-identity-qr(string); // identity password (never logged)
+    callback add-trusted-contact(string, string); // fingerprint, name
+    callback revoke-trusted-contact(string); // fingerprint
+    callback export-evidence();
 
     // --- Rust -> UI state ------------------------------------------------
     in property <int> selected-page: 0;
@@ -39,6 +45,14 @@ export component AppWindow inherits Window {
     in property <string> picked-pdf-name: "";
     in property <string> picked-identity-name: "";
     in property <string> action-status: "";
+    in property <[string]> template-titles: [];
+    in property <[string]> trusted-contacts: [];
+    in property <[string]> signature-lines: [];
+    in property <image> identity-qr-image;
+    in property <string> identity-fingerprint: "";
+    in-out property <string> new-doc-title: "";
+    in-out property <string> new-doc-subject: "";
+    in-out property <string> new-doc-body: "";
 
     HorizontalLayout {
         padding: 12px;
@@ -200,6 +214,11 @@ export component AppWindow inherits Window {
             if root.selected-page == 2: VerticalLayout {
                 spacing: 10px;
                 SectionHeader { title: "سند جدید"; }
+                Text { text: "قالب آماده (اختیاری)"; color: Theme.text-muted; font-family: Theme.font-family; font-size: 12px; horizontal-alignment: right; }
+                ComboBox {
+                    model: root.template-titles;
+                    selected => { root.apply-template(self.current-index); }
+                }
                 Text { text: "عنوان سند"; color: Theme.text-muted; font-family: Theme.font-family; font-size: 12px; horizontal-alignment: right; }
                 Rectangle {
                     height: 38px;
@@ -211,6 +230,7 @@ export component AppWindow inherits Window {
                         padding-left: 10px;
                         padding-right: 10px;
                         title-input := TextInput {
+                            text <=> root.new-doc-title;
                             horizontal-alignment: right;
                             color: Theme.text-primary;
                             font-family: Theme.font-family;
@@ -229,6 +249,7 @@ export component AppWindow inherits Window {
                         padding-left: 10px;
                         padding-right: 10px;
                         subject-input := TextInput {
+                            text <=> root.new-doc-subject;
                             horizontal-alignment: right;
                             color: Theme.text-primary;
                             font-family: Theme.font-family;
@@ -246,6 +267,7 @@ export component AppWindow inherits Window {
                     HorizontalLayout {
                         padding: 10px;
                         body-input := TextInput {
+                            text <=> root.new-doc-body;
                             horizontal-alignment: right;
                             color: Theme.text-primary;
                             font-family: Theme.font-family;
@@ -259,6 +281,19 @@ export component AppWindow inherits Window {
                     clicked => {
                         root.create-document(title-input.text, subject-input.text, body-input.text);
                     }
+                }
+            }
+
+            // Page: signatures (3) — filled by the last verification.
+            if root.selected-page == 3: VerticalLayout {
+                spacing: 10px;
+                SectionHeader { title: "امضاها"; }
+                for line in root.signature-lines: Text {
+                    text: line;
+                    color: Theme.text-primary;
+                    font-family: Theme.font-family;
+                    font-size: 13px;
+                    horizontal-alignment: right;
                 }
             }
 
@@ -285,6 +320,13 @@ export component AppWindow inherits Window {
                     text: "بررسی اصالت";
                     clicked => {
                         root.verify-document(root.picked-pdf-path);
+                    }
+                }
+                SecondaryButton {
+                    width: 200px;
+                    text: "خروجی بسته شواهد";
+                    clicked => {
+                        root.export-evidence();
                     }
                 }
                 SecondaryButton {
@@ -337,6 +379,125 @@ export component AppWindow inherits Window {
                 StatusPill {
                     width: 240px;
                     text: root.verification-summary;
+                }
+            }
+
+            // Page: my identities (5) — fingerprint QR sharing.
+            if root.selected-page == 5: VerticalLayout {
+                spacing: 10px;
+                SectionHeader { title: "هویت‌های من"; }
+                Text { text: "کد QR فقط اثر انگشت گواهی شماست و برای اشتراک‌گذاری عمومی امن است؛ کلید خصوصی هرگز در آن نیست."; color: Theme.text-muted; font-family: Theme.font-family; font-size: 12px; horizontal-alignment: right; wrap: word-wrap; }
+                if root.picked-identity-name != "": Text {
+                    text: root.picked-identity-name;
+                    color: Theme.text-primary;
+                    font-family: Theme.font-family;
+                    font-size: 13px;
+                    horizontal-alignment: right;
+                }
+                Text { text: "رمز هویت"; color: Theme.text-muted; font-family: Theme.font-family; font-size: 12px; horizontal-alignment: right; }
+                Rectangle {
+                    height: 38px;
+                    background: Theme.surface;
+                    border-radius: Theme.radius-control;
+                    border-width: 1px;
+                    border-color: Theme.border;
+                    HorizontalLayout {
+                        padding-left: 10px;
+                        padding-right: 10px;
+                        qr-pw-input := TextInput {
+                            input-type: password;
+                            horizontal-alignment: right;
+                            color: Theme.text-primary;
+                            font-family: Theme.font-family;
+                            font-size: 14px;
+                        }
+                    }
+                }
+                PrimaryButton {
+                    width: 200px;
+                    text: "نمایش QR هویت";
+                    clicked => {
+                        root.show-identity-qr(qr-pw-input.text);
+                    }
+                }
+                if root.identity-fingerprint != "": Text {
+                    text: root.identity-fingerprint;
+                    color: Theme.text-primary;
+                    font-family: Theme.font-family;
+                    font-size: 12px;
+                    horizontal-alignment: right;
+                }
+                Image {
+                    source: root.identity-qr-image;
+                    width: 220px;
+                    height: 220px;
+                }
+            }
+
+            // Page: trusted contacts (6) — local trust by fingerprint.
+            if root.selected-page == 6: VerticalLayout {
+                spacing: 10px;
+                SectionHeader { title: "مخاطبان مورد اعتماد"; }
+                Text { text: "اثر انگشت مخاطب باید از کانال مستقل (حضوری یا تماس امن) مقایسه شده باشد؛ ثبت اعتماد در این صفحه یعنی همین مقایسه انجام شده است."; color: Theme.text-muted; font-family: Theme.font-family; font-size: 12px; horizontal-alignment: right; wrap: word-wrap; }
+                Text { text: "اثر انگشت (۶۴ کاراکتر هگز)"; color: Theme.text-muted; font-family: Theme.font-family; font-size: 12px; horizontal-alignment: right; }
+                Rectangle {
+                    height: 38px;
+                    background: Theme.surface;
+                    border-radius: Theme.radius-control;
+                    border-width: 1px;
+                    border-color: Theme.border;
+                    HorizontalLayout {
+                        padding-left: 10px;
+                        padding-right: 10px;
+                        fp-input := TextInput {
+                            horizontal-alignment: right;
+                            color: Theme.text-primary;
+                            font-family: Theme.font-family;
+                            font-size: 13px;
+                        }
+                    }
+                }
+                Text { text: "نام مخاطب"; color: Theme.text-muted; font-family: Theme.font-family; font-size: 12px; horizontal-alignment: right; }
+                Rectangle {
+                    height: 38px;
+                    background: Theme.surface;
+                    border-radius: Theme.radius-control;
+                    border-width: 1px;
+                    border-color: Theme.border;
+                    HorizontalLayout {
+                        padding-left: 10px;
+                        padding-right: 10px;
+                        cname-input := TextInput {
+                            horizontal-alignment: right;
+                            color: Theme.text-primary;
+                            font-family: Theme.font-family;
+                            font-size: 14px;
+                        }
+                    }
+                }
+                HorizontalLayout {
+                    spacing: 10px;
+                    PrimaryButton {
+                        width: 170px;
+                        text: "افزودن اعتماد";
+                        clicked => {
+                            root.add-trusted-contact(fp-input.text, cname-input.text);
+                        }
+                    }
+                    SecondaryButton {
+                        width: 170px;
+                        text: "لغو اعتماد";
+                        clicked => {
+                            root.revoke-trusted-contact(fp-input.text);
+                        }
+                    }
+                }
+                for line in root.trusted-contacts: Text {
+                    text: line;
+                    color: Theme.text-primary;
+                    font-family: Theme.font-family;
+                    font-size: 13px;
+                    horizontal-alignment: right;
                 }
             }
         }
