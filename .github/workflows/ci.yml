@@ -29,7 +29,7 @@ jobs:
       - name: System libraries for GUI build + independent PDF checkers
         run: |
           sudo apt-get update -qq
-          sudo apt-get install -y -qq poppler-utils libnss3-tools xvfb libxkbcommon-dev libxkbcommon-x11-0 libwayland-dev libx11-dev libgl1-mesa-dev libfontconfig1-dev fontconfig pkg-config imagemagick xdotool openssl
+          sudo apt-get install -y -qq poppler-utils libnss3-tools xvfb libxkbcommon-dev libxkbcommon-x11-0 libwayland-dev libx11-dev libgl1-mesa-dev libfontconfig1-dev fontconfig pkg-config imagemagick xdotool openssl tesseract-ocr tesseract-ocr-fas
       # The committed Cargo.lock predates the Phase 0 dependency graph;
       # regenerate it deterministically from the manifests each run
       # until a refreshed lockfile is committed from a networked host.
@@ -188,6 +188,20 @@ jobs:
             echo "GUI VmRSS (kB): $GUI_RSS_KB"
             sleep 3
             DISPLAY=:99 import -window root gui-smoke.png 2> /tmp/import.err || echo "::warning::GUI screenshot failed: $(head -c 300 /tmp/import.err | tr '\n' ' ')"
+            # Visual QA on the captured frame: a rendered window is
+            # neither blank (few unique colors) nor text-free (OCR
+            # must recognize Persian UI labels from app.slint).
+            COLORS=$(identify -format "%k" gui-smoke.png 2>/dev/null || echo 0)
+            echo "GUI screenshot unique colors: $COLORS"
+            [ "$COLORS" -ge 50 ] || { echo "::error::GUI screenshot looks blank (unique colors=$COLORS)"; kill "$APP_PID" || true; kill "$XVFB_PID" || true; exit 1; }
+            OCR=$(tesseract gui-smoke.png stdout -l fas+eng 2>/dev/null || true)
+            echo "GUI OCR excerpt: $(echo "$OCR" | head -c 400 | tr '\n' ' ')"
+            HITS=0
+            for w in امضا سند اسناد اصالت هویت ذخیره بررسی; do
+              if echo "$OCR" | grep -q "$w"; then HITS=$((HITS+1)); fi
+            done
+            echo "GUI OCR Persian label hits: $HITS"
+            [ "$HITS" -ge 2 ] || { echo "::error::GUI screenshot OCR found too few Persian labels (hits=$HITS)"; kill "$APP_PID" || true; kill "$XVFB_PID" || true; exit 1; }
             kill "$APP_PID" || true
           else
             echo "GUI exited early; log follows:"
