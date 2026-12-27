@@ -337,6 +337,242 @@ impl RevokeTrustedContact<'_> {
     }
 }
 
+/// How many planned signers a verification report already satisfies.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct SigningProgress {
+    /// Planned signers matched by a signature in the report.
+    pub matched: usize,
+    /// Total planned signers.
+    pub planned: usize,
+}
+
+/// Extract the common-name value from a signer subject string
+/// (`"CN=Alice, O=Org"` → `"Alice"`); bare names pass through.
+fn subject_common_name(subject_name: &str) -> &str {
+    for segment in subject_name.split(['+', ',']) {
+        let segment = segment.trim();
+        if let Some(rest) = segment.strip_prefix("CN=") {
+            return rest.trim();
+        }
+    }
+    subject_name.trim()
+}
+
+/// Whether a report signer's subject corresponds to a planned name.
+fn signer_name_matches(subject_name: &str, planned_name: &str) -> bool {
+    subject_common_name(subject_name).eq_ignore_ascii_case(planned_name.trim())
+}
+
+/// Match planned signer names against a report's signers, in plan
+/// order, each report signer satisfying at most one plan entry.
+#[must_use]
+pub fn signing_progress(plan: &[String], report: &VerificationReport) -> SigningProgress {
+    let mut used = vec![false; report.signers.len()];
+    let mut matched = 0usize;
+    for expected in plan {
+        for (index, signer) in report.signers.iter().enumerate() {
+            if !used[index] && signer_name_matches(&signer.subject_name, expected) {
+                used[index] = true;
+                matched += 1;
+                break;
+            }
+        }
+    }
+    SigningProgress {
+        matched,
+        planned: plan.len(),
+    }
+}
+
+/// Derive a managed document's workflow status from its signing
+/// plan and a verification report: `FullySigned` once every planned
+/// signer is present, `PartiallySigned` while signatures exist but
+/// the plan is incomplete, otherwise `Draft`.
+#[must_use]
+pub fn assess_document_status(
+    plan: &[String],
+    report: &VerificationReport,
+) -> DocumentStatus {
+    if plan.is_empty() {
+        return if report.signers.is_empty() {
+            DocumentStatus::Draft
+        } else {
+            DocumentStatus::PartiallySigned
+        };
+    }
+    let progress = signing_progress(plan, report);
+    if progress.matched >= progress.planned {
+        DocumentStatus::FullySigned
+    } else if progress.matched > 0 || !report.signers.is_empty() {
+        DocumentStatus::PartiallySigned
+    } else {
+        DocumentStatus::Draft
+    }
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum AppendSignatureError {
+    /// The signing identity already signed this document.
+    DuplicateSigner,
+    /// Pre-sign verification of the input file failed.
+    Verify(VerifyError),
+    /// The signing itself (or its confirmation) was refused.
+    Signing(SignDocumentError),
+    /// The linked document id does not exist.
+    DocumentNotFound(String),
+    Store(String),
+}
+
+impl fmt::Display for AppendSignatureError {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        match self {
+            Self::DuplicateSigner => {
+                write!(f, "this identity has already signed this document")
+            }
+            Self::Verify(err) => write!(f, "{err}"),
+            Self::Signing(err) => write!(f, "{err}"),
+            Self::DocumentNotFound(id) => write!(f, "document not found: {id}"),
+            Self::Store(msg) => write!(f, "storage error: {msg}"),
+        }
+    }
+}
+
+impl std::error::Error for AppendSignatureError {}
+
+impl From<VerifyError> for AppendSignatureError {
+    fn from(err: VerifyError) -> Self {
+        Self::Verify(err)
+    }
+}
+
+impl From<SignDocumentError> for AppendSignatureError {
+    fn from(err: SignDocumentError) -> Self {
+        Self::Signing(err)
+    }
+}
+
+/// Outcome of appending one signature in a sequential workflow.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct AppendSignatureOutcome {
+    /// The signed output and its full re-verification report.
+    pub signed: SignedPdf,
+    /// Signatures already present before this append.
+    pub existing_signers: usize,
+    /// Assessed managed-document status, when a document was linked.
+    pub document_status: Option<DocumentStatus>,
+}
+
+/// Append the next signature to a PDF (SPEC section 5): verify the
+/// current revision first, refuse a signer whose certificate
+/// fingerprint already appears (no identity signs twice), then sign
+/// through [`SignDocument`] (incremental update; earlier signatures
+/// are re-validated after every append). When a managed document is
+/// linked, its status is assessed against the signing plan and —
+/// with `persist_status` — stored.
+pub struct AppendSignature<'a> {
+    pub engine: &'a dyn PdfSignatureEngine,
+    pub store: Option<&'a dyn DocumentStore>,
+}
+
+impl AppendSignature<'_> {
+    /// # Errors
+    /// [`AppendSignatureError`] when the input cannot be verified,
+    /// the signer already signed, confirmation mismatches, the
+    /// re-verification report is failed, or persistence fails.
+    pub fn execute(
+        &self,
+        document_id: Option<&str>,
+        persist_status: bool,
+        request: &SignPdfRequest,
+        confirmation: &ConfirmSigning,
+        signer: &dyn DocumentSigner,
+    ) -> Result<AppendSignatureOutcome, AppendSignatureError> {
+        let before = self.engine.verify_pdf(&request.input_path)?;
+        let fingerprint_hex = payvand_crypto::hex_lower(&signer.fingerprint_sha256());
+        if before
+            .signers
+            .iter()
+            .any(|existing| existing.fingerprint_sha256_hex.eq_ignore_ascii_case(&fingerprint_hex))
+        {
+            return Err(AppendSignatureError::DuplicateSigner);
+        }
+        let store = match document_id {
+            Some(_) => Some(
+                self.store
+                    .ok_or_else(|| {
+                        AppendSignatureError::Store(
+                            "document store required when a document is linked".to_owned(),
+                        )
+                    })?,
+            ),
+            None => None,
+        };
+        let mut document = None;
+        if let (Some(store), Some(id)) = (store, document_id) {
+            document = Some(
+                store
+                    .load_document(id)
+                    .map_err(AppendSignatureError::Store)?
+                    .ok_or_else(|| AppendSignatureError::DocumentNotFound(id.to_owned()))?,
+            );
+        }
+        let signed = SignDocument { engine: self.engine }.execute(request, confirmation, signer)?;
+        let mut document_status = None;
+        if let Some(linked) = &mut document {
+            let status = assess_document_status(
+                &linked.signing_plan(),
+                &signed.report_after_signing,
+            );
+            document_status = Some(status);
+            if persist_status {
+                linked.status = status;
+                // `store` is `Some` whenever a document was loaded.
+                if let Some(store) = store {
+                    store
+                        .save_document(linked)
+                        .map_err(AppendSignatureError::Store)?;
+                }
+            }
+        }
+        Ok(AppendSignatureOutcome {
+            signed,
+            existing_signers: before.signers.len(),
+            document_status,
+        })
+    }
+}
+
+/// Record signing progress for a managed document after its signed
+/// file was saved elsewhere (e.g. a GUI save dialog): recompute the
+/// status from the plan and the post-signing report, persist it,
+/// and return it.
+pub struct RecordSigningProgress<'a> {
+    pub store: &'a dyn DocumentStore,
+}
+
+impl RecordSigningProgress<'_> {
+    /// # Errors
+    /// [`AppendSignatureError`] when the document is missing or
+    /// persistence fails.
+    pub fn execute(
+        &self,
+        document_id: &str,
+        report: &VerificationReport,
+    ) -> Result<DocumentStatus, AppendSignatureError> {
+        let mut document = self
+            .store
+            .load_document(document_id)
+            .map_err(AppendSignatureError::Store)?
+            .ok_or_else(|| AppendSignatureError::DocumentNotFound(document_id.to_owned()))?;
+        let status = assess_document_status(&document.signing_plan(), report);
+        document.status = status;
+        self.store
+            .save_document(&document)
+            .map_err(AppendSignatureError::Store)?;
+        Ok(status)
+    }
+}
+
 /// List locally trusted identities, ordered by fingerprint.
 pub struct ListTrustedContacts<'a> {
     pub store: &'a dyn TrustStore,
@@ -651,8 +887,8 @@ mod tests {
     use super::*;
     use crate::ports::{SignerError, SigningError, VerifyError};
     use payvand_domain::{
-        ChainStatus, CmsStatus, IntegrityStatus, RevisionStatus, RevocationStatus,
-        SignerVerification, TimestampStatus, TrustLevel,
+        ChainStatus, CmsStatus, IntegrityStatus, Participant, ParticipantRole,
+        RevisionStatus, RevocationStatus, SignerVerification, TimestampStatus, TrustLevel,
     };
     use std::path::PathBuf;
 
@@ -1004,6 +1240,190 @@ mod tests {
             Err(ExportEvidenceError::Read(_))
         ));
         let _ = std::fs::remove_file(&path);
+    }
+
+    /// Engine with scripted before/after reports for sequential
+    /// signing tests.
+    struct ScriptedEngine {
+        before: VerificationReport,
+        after: VerificationReport,
+    }
+
+    impl PdfSignatureEngine for ScriptedEngine {
+        fn sign_pdf(
+            &self,
+            request: &SignPdfRequest,
+            _signer: &dyn DocumentSigner,
+        ) -> Result<SignedPdf, SigningError> {
+            Ok(SignedPdf {
+                output_path: request.output_path.clone(),
+                output_sha256_hex: "cd".repeat(32),
+                signer_fingerprint_sha256_hex: "09".repeat(32),
+                report_after_signing: self.after.clone(),
+            })
+        }
+
+        fn verify_pdf(&self, _path: &Path) -> Result<VerificationReport, VerifyError> {
+            Ok(self.before.clone())
+        }
+    }
+
+    fn report_with_signers(entries: &[(&str, &str)]) -> VerificationReport {
+        VerificationReport {
+            document_sha256_hex: "ab".repeat(32),
+            signers: entries
+                .iter()
+                .enumerate()
+                .map(|(index, (subject, fingerprint))| SignerVerification {
+                    signer_index: u32::try_from(index).unwrap_or(u32::MAX),
+                    subject_name: (*subject).to_owned(),
+                    fingerprint_sha256_hex: (*fingerprint).to_owned(),
+                    trust: TrustLevel::SelfAsserted,
+                    integrity: IntegrityStatus::Valid,
+                    cms: CmsStatus::Valid,
+                    chain: ChainStatus::Unavailable,
+                    revocation: RevocationStatus::NotChecked,
+                    timestamp: TimestampStatus::NotPresent,
+                    revisions: RevisionStatus::NoLaterRevisions,
+                })
+                .collect(),
+            verified_unix: 0,
+        }
+    }
+
+    fn planned_document() -> Document {
+        let mut document = sample_stored_document(DocumentStatus::Draft, 1);
+        document.participants = vec![
+            Participant::new("p1", "تست", ParticipantRole::Signer).unwrap(),
+            Participant::new("p2", "دوم", ParticipantRole::Signer).unwrap(),
+        ];
+        document
+    }
+
+    #[test]
+    fn subject_cn_matching_handles_dn_and_bare_names() {
+        assert!(signer_name_matches("CN=علی رضایی, O=شرکت", "علی رضایی"));
+        assert!(signer_name_matches("علی رضایی", "علی رضایی"));
+        assert!(signer_name_matches("CN=Alice+O=Org", "alice"));
+        assert!(!signer_name_matches("CN=علی رضایی", "رضا کریمی"));
+    }
+
+    #[test]
+    fn append_signature_refuses_duplicate_signer() {
+        // FakeSigner's fingerprint is [9u8; 32], hex "09" repeated.
+        let before = report_with_signers(&[("تست", &"09".repeat(32))]);
+        let engine = ScriptedEngine {
+            before,
+            after: report_with_signers(&[]),
+        };
+        let append = AppendSignature {
+            engine: &engine,
+            store: None,
+        };
+        assert_eq!(
+            append
+                .execute(None, true, &request(), &confirmation(), &FakeSigner)
+                .err(),
+            Some(AppendSignatureError::DuplicateSigner)
+        );
+    }
+
+    #[test]
+    fn append_signature_propagates_verify_failure() {
+        struct RejectingEngine;
+        impl PdfSignatureEngine for RejectingEngine {
+            fn sign_pdf(
+                &self,
+                _request: &SignPdfRequest,
+                _signer: &dyn DocumentSigner,
+            ) -> Result<SignedPdf, SigningError> {
+                Err(SigningError::Rejected("unused".to_owned()))
+            }
+            fn verify_pdf(&self, _path: &Path) -> Result<VerificationReport, VerifyError> {
+                Err(VerifyError::Rejected("bad pdf".to_owned()))
+            }
+        }
+        let engine = RejectingEngine;
+        let append = AppendSignature {
+            engine: &engine,
+            store: None,
+        };
+        assert!(matches!(
+            append.execute(None, true, &request(), &confirmation(), &FakeSigner),
+            Err(AppendSignatureError::Verify(VerifyError::Rejected(_)))
+        ));
+    }
+
+    #[test]
+    fn append_signature_completes_plan_and_persists_status() {
+        let store = FakeDocumentStore {
+            documents: std::cell::RefCell::new(Vec::new()),
+        };
+        store.save_document(&planned_document()).unwrap();
+        let before = report_with_signers(&[("CN=تست", &"ab".repeat(32))]);
+        let after = report_with_signers(&[
+            ("CN=تست", &"ab".repeat(32)),
+            ("CN=دوم", &"09".repeat(32)),
+        ]);
+        let engine = ScriptedEngine { before, after };
+        let append = AppendSignature {
+            engine: &engine,
+            store: Some(&store),
+        };
+        let outcome = append
+            .execute(
+                Some("doc-1"),
+                true,
+                &request(),
+                &confirmation(),
+                &FakeSigner,
+            )
+            .unwrap();
+        assert_eq!(outcome.existing_signers, 1);
+        assert_eq!(outcome.document_status, Some(DocumentStatus::FullySigned));
+        let stored = store.load_document("doc-1").unwrap().unwrap();
+        assert_eq!(stored.status, DocumentStatus::FullySigned);
+    }
+
+    #[test]
+    fn append_signature_partial_plan_then_record_progress() {
+        let store = FakeDocumentStore {
+            documents: std::cell::RefCell::new(Vec::new()),
+        };
+        store.save_document(&planned_document()).unwrap();
+        let after = report_with_signers(&[("CN=تست", &"ab".repeat(32))]);
+        let engine = ScriptedEngine {
+            before: report_with_signers(&[]),
+            after: after.clone(),
+        };
+        let append = AppendSignature {
+            engine: &engine,
+            store: Some(&store),
+        };
+        let outcome = append
+            .execute(
+                Some("doc-1"),
+                false,
+                &request(),
+                &confirmation(),
+                &FakeSigner,
+            )
+            .unwrap();
+        assert_eq!(outcome.existing_signers, 0);
+        assert_eq!(
+            outcome.document_status,
+            Some(DocumentStatus::PartiallySigned)
+        );
+        // Not persisted yet (caller records after the file is saved).
+        let stored = store.load_document("doc-1").unwrap().unwrap();
+        assert_eq!(stored.status, DocumentStatus::Draft);
+
+        let status = RecordSigningProgress { store: &store }
+            .execute("doc-1", &after)
+            .unwrap();
+        assert_eq!(status, DocumentStatus::PartiallySigned);
+        let stored = store.load_document("doc-1").unwrap().unwrap();
+        assert_eq!(stored.status, DocumentStatus::PartiallySigned);
     }
 
     fn sample_stored_document(status: DocumentStatus, revision: u32) -> Document {
