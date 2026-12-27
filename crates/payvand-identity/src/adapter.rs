@@ -287,7 +287,7 @@ fn classify_safe_bag(bag: &DerTlv<'_>, flags: &mut EncryptionFlags) -> Option<()
 }
 
 /// Split a `ContentInfo` sequence into its content-type OID bytes
-/// and the `[0]` EXPLICIT value element.
+/// and the `[0]` `EXPLICIT` value element.
 fn content_info_parts<'a>(ci: &DerTlv<'a>) -> Option<(&'a [u8], DerTlv<'a>)> {
     if ci.tag != 0x30 {
         return None;
@@ -306,7 +306,7 @@ fn content_info_parts<'a>(ci: &DerTlv<'a>) -> Option<(&'a [u8], DerTlv<'a>)> {
 }
 
 /// Inner sequence content of a `data` ContentInfo value: `[0]`
-/// EXPLICIT `OCTET STRING` wrapping exactly one DER sequence.
+/// `EXPLICIT` `OCTET STRING` wrapping exactly one `DER` sequence.
 fn data_sequence_content<'a>(explicit: &DerTlv<'a>) -> Option<&'a [u8]> {
     let inner = der_children(explicit.content)?;
     let octet_string = inner.into_iter().next()?;
@@ -320,7 +320,7 @@ fn data_sequence_content<'a>(explicit: &DerTlv<'a>) -> Option<&'a [u8]> {
     Some(sequence.content)
 }
 
-/// Contribute the algorithm OID of an `encryptedData` ContentInfo.
+/// Contribute the algorithm `OID` of an `encryptedData` `ContentInfo`.
 fn classify_encrypted_data(explicit: &DerTlv<'_>, flags: &mut EncryptionFlags) -> Option<()> {
     let inner = der_children(explicit.content)?;
     let encrypted_data = inner.into_iter().next()?;
@@ -355,7 +355,7 @@ fn classify_safe_contents_ci(ci: &DerTlv<'_>, flags: &mut EncryptionFlags) -> Op
 }
 
 /// Classify the outer `ContentInfo` wrapping the
-/// `AuthenticatedSafe` (a sequence of inner ContentInfos).
+/// `AuthenticatedSafe` (a sequence of inner `ContentInfo` values).
 fn classify_auth_safe_ci(ci: &DerTlv<'_>, flags: &mut EncryptionFlags) -> Option<()> {
     let (oid, explicit) = content_info_parts(ci)?;
     if oid == OID_CONTENT_DATA {

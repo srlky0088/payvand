@@ -336,6 +336,7 @@ fn write_with_owner_only_permissions(path: &Path, text: &str) -> Result<(), Stri
     {
         use std::io::Write;
         use std::os::unix::fs::OpenOptionsExt;
+        use std::os::unix::fs::PermissionsExt as _;
         let mut file = std::fs::OpenOptions::new()
             .write(true)
             .create(true)
