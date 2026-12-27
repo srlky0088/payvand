@@ -373,7 +373,10 @@ mod tests {
         let manifest =
             EvidenceManifest::new("d", "t", "ab".repeat(32), vec![String::new()], false, 0)
                 .unwrap();
-        assert_eq!(manifest.signer_fingerprints_sha256_hex, Vec::<String>::new());
+        assert_eq!(
+            manifest.signer_fingerprints_sha256_hex,
+            Vec::<String>::new()
+        );
         let mixed = EvidenceManifest::new(
             "d",
             "t",
