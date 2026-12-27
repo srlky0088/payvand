@@ -18,6 +18,10 @@ pub enum DomainError {
     EmptyCustomRole,
     InvalidFingerprint,
     EmptyContactName,
+    EmptyIdentityId,
+    EmptyIdentitySubject,
+    EmptyIdentityPath,
+    EmptyFinancialTerms,
 }
 
 impl fmt::Display for DomainError {
@@ -31,6 +35,10 @@ impl fmt::Display for DomainError {
             Self::EmptyCustomRole => "custom participant role must not be empty",
             Self::InvalidFingerprint => "fingerprint must be 64 hexadecimal characters",
             Self::EmptyContactName => "contact name must not be empty",
+            Self::EmptyIdentityId => "identity id must not be empty",
+            Self::EmptyIdentitySubject => "identity subject name must not be empty",
+            Self::EmptyIdentityPath => "identity file path must not be empty",
+            Self::EmptyFinancialTerms => "financial terms must not be all empty",
         };
         f.write_str(msg)
     }
@@ -213,6 +221,13 @@ impl DocumentStatus {
         }
     }
 
+    /// True when at least one signature has been appended; such a
+    /// revision is immutable and edits create a new revision.
+    #[must_use]
+    pub fn is_signed(self) -> bool {
+        matches!(self, Self::PartiallySigned | Self::FullySigned)
+    }
+
     /// True when no further workflow transitions are expected.
     #[must_use]
     pub fn is_terminal(self) -> bool {
@@ -236,6 +251,9 @@ pub struct Document {
     pub created_unix: i64,
     /// Optional financial extension; never required.
     pub financial_note: Option<String>,
+    /// Optional structured financial section (SPEC section 4).
+    /// Finance-neutral by default: `None` unless the user opted in.
+    pub financial: Option<FinancialTerms>,
     /// Local workflow status (see [`DocumentStatus`]).
     pub status: DocumentStatus,
     /// Local path of an imported external PDF, when this document
@@ -280,6 +298,7 @@ impl Document {
             revision: 1,
             created_unix,
             financial_note: None,
+            financial: None,
             status: DocumentStatus::Draft,
             source_path: None,
         })
@@ -385,6 +404,88 @@ impl TrustedContact {
             subject_name,
             trust,
             note: note.into(),
+            created_unix,
+        })
+    }
+}
+
+/// Optional structured financial section of a document (SPEC
+/// section 4). Amount and currency are free-form localized text as
+/// entered by the user (for example `۱۰۰٬۰۰۰ تومان`); Payvand never
+/// interprets them numerically.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct FinancialTerms {
+    pub amount: String,
+    pub currency: String,
+    pub terms: String,
+}
+
+impl FinancialTerms {
+    /// # Errors
+    /// [`DomainError::EmptyFinancialTerms`] when every field is blank.
+    pub fn new(
+        amount: impl Into<String>,
+        currency: impl Into<String>,
+        terms: impl Into<String>,
+    ) -> Result<Self, DomainError> {
+        let amount = amount.into().trim().to_owned();
+        let currency = currency.into().trim().to_owned();
+        let terms = terms.into().trim().to_owned();
+        if amount.is_empty() && currency.is_empty() && terms.is_empty() {
+            return Err(DomainError::EmptyFinancialTerms);
+        }
+        Ok(Self {
+            amount,
+            currency,
+            terms,
+        })
+    }
+}
+
+/// A locally registered identity: public metadata only (SPEC
+/// section 6.1). The `.p12` file stays a user-controlled file; the
+/// registry never carries key material or passwords.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct RegisteredIdentity {
+    pub id: String,
+    pub subject_name: String,
+    pub fingerprint_sha256_hex: String,
+    pub p12_path: String,
+    pub created_unix: i64,
+}
+
+impl RegisteredIdentity {
+    /// # Errors
+    /// [`DomainError`] when the id, subject, or path is blank, or
+    /// the fingerprint is malformed.
+    pub fn new(
+        id: impl Into<String>,
+        subject_name: impl Into<String>,
+        fingerprint_sha256_hex: impl Into<String>,
+        p12_path: impl Into<String>,
+        created_unix: i64,
+    ) -> Result<Self, DomainError> {
+        let id = id.into();
+        if id.trim().is_empty() {
+            return Err(DomainError::EmptyIdentityId);
+        }
+        let subject_name = subject_name.into();
+        if subject_name.trim().is_empty() {
+            return Err(DomainError::EmptyIdentitySubject);
+        }
+        let p12_path = p12_path.into();
+        if p12_path.trim().is_empty() {
+            return Err(DomainError::EmptyIdentityPath);
+        }
+        let fingerprint_sha256_hex = fingerprint_sha256_hex.into().to_ascii_lowercase();
+        if !is_sha256_hex(&fingerprint_sha256_hex) {
+            return Err(DomainError::InvalidFingerprint);
+        }
+        Ok(Self {
+            id,
+            subject_name,
+            fingerprint_sha256_hex,
+            p12_path,
             created_unix,
         })
     }
