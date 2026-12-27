@@ -168,10 +168,9 @@ impl EvidenceManifest {
             OverallStatus::Failed => "failed",
             OverallStatus::Incomplete => "incomplete",
         };
-        let revision = self.document_revision.map_or_else(
-            || "null".to_owned(),
-            |revision| revision.to_string(),
-        );
+        let revision = self
+            .document_revision
+            .map_or_else(|| "null".to_owned(), |revision| revision.to_string());
         let status_value = match self.document_status {
             Some(status) => format!("\"{}\"", status.key()),
             None => "null".to_owned(),
@@ -459,14 +458,16 @@ mod tests {
             signers: Vec::new(),
             verified_unix: 0,
         };
-        let manifest =
-            EvidenceManifest::from_document_and_report(&document, &report, 5).unwrap();
+        let manifest = EvidenceManifest::from_document_and_report(&document, &report, 5).unwrap();
         assert_eq!(manifest.document_revision, Some(document.revision));
         assert_eq!(manifest.document_status, Some(document.status));
         assert_eq!(manifest.overall_status, OverallStatus::Incomplete);
         let json = manifest.to_canonical_json();
         assert!(json.contains(&format!("\"document_revision\":{}", document.revision)));
-        assert!(json.contains(&format!("\"document_status\":\"{}\"", document.status.key())));
+        assert!(json.contains(&format!(
+            "\"document_status\":\"{}\"",
+            document.status.key()
+        )));
     }
 
     #[test]

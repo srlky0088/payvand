@@ -501,13 +501,11 @@ fn cmd_sign(args: &[String]) -> Result<String, String> {
 /// Verification engine honoring an optional `--roots <pem>` trust
 /// bundle. Signing paths never use roots (see the PDF adapter).
 #[cfg(feature = "signing")]
-fn engine_with_roots(
-    args: &[String],
-) -> Result<payvand_pdf::adapter::PdfSignerEngine, String> {
+fn engine_with_roots(args: &[String]) -> Result<payvand_pdf::adapter::PdfSignerEngine, String> {
     match flag_value(args, "--roots") {
         Some(path) => {
-            let pem = std::fs::read(&path)
-                .map_err(|_| format!("cannot read trust roots PEM: {path}"))?;
+            let pem =
+                std::fs::read(&path).map_err(|_| format!("cannot read trust roots PEM: {path}"))?;
             payvand_pdf::adapter::PdfSignerEngine::with_pem_roots(&pem)
                 .map_err(|err| err.to_string())
         }
@@ -538,8 +536,7 @@ fn cmd_verify(args: &[String]) -> Result<String, String> {
     };
     if let Some(expected) = flag_value(args, "--expect-sha256") {
         let normalized = expected.trim().to_ascii_lowercase();
-        let valid = normalized.len() == 64
-            && normalized.bytes().all(|b| b.is_ascii_hexdigit());
+        let valid = normalized.len() == 64 && normalized.bytes().all(|b| b.is_ascii_hexdigit());
         if !valid {
             return Err("--expect-sha256 must be 64 hex characters".to_owned());
         }

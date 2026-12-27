@@ -570,8 +570,9 @@ impl PdfSignerEngine {
     /// Verify honoring this engine's trust roots when configured.
     fn verify_bytes(&self, bytes: &[u8]) -> Result<pdf_signer::SignatureReport, String> {
         match &self.roots {
-            Some(roots) => pdf_signer::verify_pdf_bytes_with_roots(bytes, roots)
-                .map_err(|err| err.to_string()),
+            Some(roots) => {
+                pdf_signer::verify_pdf_bytes_with_roots(bytes, roots).map_err(|err| err.to_string())
+            }
             None => Self::verify_bytes_plain(bytes),
         }
     }
@@ -833,14 +834,22 @@ mod tests {
         pdf.extend_from_slice(b"trailer");
         let extracted = signer_certificate_der_from_pdf(&pdf, [start1, len1, start2, 7]);
         assert_eq!(extracted, Some(cert_b_expected.clone()));
-        let fingerprint = extracted.map(|der| hex_lower(&sha256_digest(&der))).unwrap();
+        let fingerprint = extracted
+            .map(|der| hex_lower(&sha256_digest(&der)))
+            .unwrap();
         assert_eq!(fingerprint, hex_lower(&sha256_digest(&cert_b_expected)));
     }
 
     #[test]
     fn certificate_extraction_fails_closed_to_none() {
-        assert_eq!(signer_certificate_der_from_pdf(b"not a pdf", [0, 0, 3, 0]), None);
-        assert_eq!(signer_certificate_der_from_pdf(b"%PDF-<>", [0, 5, 6, 0]), None);
+        assert_eq!(
+            signer_certificate_der_from_pdf(b"not a pdf", [0, 0, 3, 0]),
+            None
+        );
+        assert_eq!(
+            signer_certificate_der_from_pdf(b"%PDF-<>", [0, 5, 6, 0]),
+            None
+        );
         assert_eq!(
             signer_certificate_der_from_pdf(b"%PDF-<zz>", [-1, 5, 6, 0]),
             None
@@ -898,10 +907,7 @@ mod tests {
     #[test]
     fn der_time_parsing_utc_and_generalized() {
         // 2025-01-01T12:00:00Z == 1_735_732_800
-        assert_eq!(
-            parse_der_time(0x17, b"250101120000Z"),
-            Some(1_735_732_800)
-        );
+        assert_eq!(parse_der_time(0x17, b"250101120000Z"), Some(1_735_732_800));
         assert_eq!(
             parse_der_time(0x18, b"20250101120000Z"),
             Some(1_735_732_800)
@@ -913,10 +919,7 @@ mod tests {
         );
         // 19xx UTCTime pivot and leap day.
         assert_eq!(parse_der_time(0x17, b"991231235959Z"), Some(946_684_799));
-        assert_eq!(
-            parse_der_time(0x18, b"20000229000000Z"),
-            Some(951_782_400)
-        );
+        assert_eq!(parse_der_time(0x18, b"20000229000000Z"), Some(951_782_400));
         // Offsets and garbage are rejected, never guessed.
         assert_eq!(parse_der_time(0x17, b"250101120000+0500"), None);
         assert_eq!(parse_der_time(0x17, b"garbage"), None);
@@ -926,10 +929,7 @@ mod tests {
 
     #[test]
     fn certificate_validity_window_is_located() {
-        let validity = seq(&[
-            tlv(0x17, b"250101000000Z"),
-            tlv(0x17, b"260101000000Z"),
-        ]);
+        let validity = seq(&[tlv(0x17, b"250101000000Z"), tlv(0x17, b"260101000000Z")]);
         let tbs = seq(&[
             tlv(0xa0, &[0x02, 0x01, 0x00]),
             integer(&[0x11]),
@@ -947,10 +947,7 @@ mod tests {
 
     #[test]
     fn refine_chain_marks_expired_and_not_yet_valid() {
-        let validity = seq(&[
-            tlv(0x17, b"250101000000Z"),
-            tlv(0x17, b"260101000000Z"),
-        ]);
+        let validity = seq(&[tlv(0x17, b"250101000000Z"), tlv(0x17, b"260101000000Z")]);
         let tbs = seq(&[integer(&[0x11]), validity]);
         let cert = seq(&[tbs]);
         // Judged inside the window: verdict unchanged.
