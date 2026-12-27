@@ -15,7 +15,7 @@
 #![allow(unused_crate_dependencies)]
 
 use payvand_application::{DocumentSigner as _, PdfSignatureEngine, SignPdfRequest, SigningError};
-use payvand_crypto::{SecretPassword, hex_lower, sha256_digest};
+use payvand_crypto::{SecretPassword, hex_decode, hex_lower, sha256_digest};
 use payvand_domain::{CmsStatus, IntegrityStatus, OverallStatus, RevisionStatus};
 use payvand_identity::adapter::{self, Pkcs12Signer};
 use payvand_pdf::adapter::PdfSignerEngine;
@@ -133,6 +133,21 @@ fn pades_single_and_second_signer_round_trip() {
     let verified1 = engine.verify_pdf(&signed1_path).expect("verify signed1");
     assert_eq!(verified1.signers.len(), 1);
     assert_eq!(verified1.signers[0].integrity, IntegrityStatus::Valid);
+    // The embedded signer certificate is the signer's real public
+    // certificate: its SHA-256 is the reported fingerprint.
+    let cert_hex = &verified1.signers[0].certificate_der_hex;
+    assert!(!cert_hex.is_empty(), "signer certificate must be embedded");
+    let cert_der = hex_decode(cert_hex).expect("certificate hex must decode");
+    assert_eq!(
+        hex_lower(&sha256_digest(&cert_der)),
+        verified1.signers[0].fingerprint_sha256_hex,
+        "fingerprint must be the SHA-256 of the embedded certificate"
+    );
+    assert_eq!(
+        cert_der,
+        signer1.certificate_der().expect("signer1 certificate"),
+        "embedded certificate must be the signer's public certificate"
+    );
 
     // --- second signer (incremental append) ------------------------------
     let signed2_path = dir.join("signed2.pdf");
@@ -185,6 +200,13 @@ fn pades_single_and_second_signer_round_trip() {
         tampered_report.overall_status(),
         OverallStatus::Failed,
         "tampered content must fail verification"
+    );
+    // The independent messageDigest cross-check pinpoints the
+    // integrity dimension of the tampered signature specifically.
+    assert_eq!(
+        tampered_report.signers[0].integrity,
+        IntegrityStatus::Invalid,
+        "tampered bytes must fail the integrity dimension"
     );
 
     export_artifacts(
