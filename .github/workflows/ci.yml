@@ -145,23 +145,28 @@ jobs:
                       for sec in re.findall(rb'beginbfchar(.*?)endbfchar', d, re.S):
                           for code, uni in re.findall(rb'<([0-9A-Fa-f]+)>\s*<([0-9A-Fa-f]+)>', sec):
                               cmap[int(code, 16)] = bytes.fromhex(uni.decode()).decode('utf-16-be')
+                      for lo, hi, st in re.findall(rb'<([0-9A-Fa-f]+)>\s*<([0-9A-Fa-f]+)>\s*<([0-9A-Fa-f]+)>', d):
+                          lo, hi = int(lo, 16), int(hi, 16)
+                          base = bytes.fromhex(st.decode()).decode('utf-16-be')
+                          if len(base) == 1 and hi - lo < 512:
+                              for k in range(hi - lo + 1):
+                                  cmap[lo + k] = chr(ord(base) + k)
                   seg = 'noseg'
-                  want = ['\u0639', '\u0627', '\u0628', '\u062a']
                   for d in streams:
                       seq = []
-                      for hx in re.findall(rb'<([0-9A-Fa-f]{4,})>', d):
-                          raw = bytes.fromhex(hx.decode())
+                      for hx in re.findall(rb'<([0-9A-Fa-f\s]{4,})>', d):
+                          raw = bytes.fromhex(re.sub(rb'\s', b'', hx).decode())
                           for i in range(0, len(raw) - 1, 2):
                               c = int.from_bytes(raw[i:i+2], 'big')
                               seq.append((c, cmap.get(c, '?')))
                       us = [u for _, u in seq]
-                      for i in range(len(us) - 3):
-                          if us[i:i+4] == want:
-                              seg = ' '.join(str(c) + ':' + u.encode('utf-16-be').hex() for c, u in seq[i:i+18])
+                      for i, u in enumerate(us):
+                          if u == '\u200c' and '\u062a' in us[i+1:i+7]:
+                              seg = ' '.join(str(c) + ':' + uu.encode('utf-16-be').hex() for c, uu in seq[max(0, i-8):i+10])
                               break
                       if seg != 'noseg':
                           break
-                  multi = ' '.join(str(c) + '=' + u.encode('utf-16-be').hex() for c, u in sorted(cmap.items()) if len(u) > 1)[:400]
+                  multi = ' '.join(str(c) + '=' + u.encode('utf-16-be').hex() for c, u in sorted(cmap.items()) if len(u) > 1)[:300]
                   alefs = ','.join(str(c) for c, u in sorted(cmap.items()) if u == '\u0627')
                   probe = 'SEG[' + seg + '] MULTI[' + multi + '] ALEFCODES[' + alefs + ']'
               except Exception as e:
