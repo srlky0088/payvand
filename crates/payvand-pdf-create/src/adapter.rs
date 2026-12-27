@@ -279,7 +279,7 @@ mod tests {
                 }
             }
         }
-        assert!(conflict.is_none(), "gid text conflict: {:?}", conflict);
+        assert!(conflict.is_none(), "gid text conflict: {conflict:?}");
     }
 
     #[test]
