@@ -99,6 +99,41 @@ mod tests {
         assert_eq!(picker.open_pdf(), Err(PlatformError::Unavailable));
     }
 
+    /// Picker double whose user always dismisses the dialog.
+    struct CancellingPicker;
+
+    impl NativeFilePicker for CancellingPicker {
+        fn open_pdf(&self) -> Result<Option<PathBuf>, PlatformError> {
+            Ok(None)
+        }
+
+        fn open_identity_file(&self) -> Result<Option<PathBuf>, PlatformError> {
+            Ok(None)
+        }
+
+        fn save_pdf(
+            &self,
+            _suggested_name: &str,
+            _source: &std::path::Path,
+        ) -> Result<Option<PathBuf>, PlatformError> {
+            Ok(None)
+        }
+    }
+
+    #[test]
+    fn cancellation_is_ok_none_through_trait_object() {
+        // A dismissed dialog is Ok(None) at every port entry point,
+        // distinct from Unavailable/Failed — callers must not treat
+        // cancellation as an error (or fabricate a path).
+        let picker: &dyn NativeFilePicker = &CancellingPicker;
+        assert_eq!(picker.open_pdf(), Ok(None));
+        assert_eq!(picker.open_identity_file(), Ok(None));
+        assert_eq!(
+            picker.save_pdf("signed.pdf", std::path::Path::new("input.pdf")),
+            Ok(None)
+        );
+    }
+
     #[test]
     fn system_clock_is_plausible() {
         assert!(SystemClock.now_unix() > 1_000_000_000);

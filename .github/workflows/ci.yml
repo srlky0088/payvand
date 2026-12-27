@@ -29,7 +29,7 @@ jobs:
       - name: System libraries for GUI build + independent PDF checkers
         run: |
           sudo apt-get update -qq
-          sudo apt-get install -y -qq poppler-utils libnss3-tools xvfb libxkbcommon-dev libxkbcommon-x11-0 libwayland-dev libx11-dev libgl1-mesa-dev libfontconfig1-dev fontconfig pkg-config
+          sudo apt-get install -y -qq poppler-utils libnss3-tools xvfb libxkbcommon-dev libxkbcommon-x11-0 libwayland-dev libx11-dev libgl1-mesa-dev libfontconfig1-dev fontconfig pkg-config imagemagick xdotool openssl tesseract-ocr tesseract-ocr-fas
       # The committed Cargo.lock predates the Phase 0 dependency graph;
       # regenerate it deterministically from the manifests each run
       # until a refreshed lockfile is committed from a networked host.
@@ -116,6 +116,32 @@ jobs:
           COUNT2=$(grep -c "Signature is Valid" /tmp/signed2.pdf.txt || true)
           echo "signed2 valid signatures: $COUNT2"
           [ "$COUNT2" = "2" ] || { echo "::error::pdfsig: expected 2 valid signatures in signed2.pdf, got $COUNT2"; FAIL=1; }
+          # Second independent validator: OpenSSL CMS verification of
+          # each signed PDF's last signature over its ByteRange
+          # content (pdfsig above validates the PAdES structure;
+          # OpenSSL independently verifies the CMS signature).
+          for f in signed1.pdf signed2.pdf; do
+            echo "== openssl cms verify $f =="
+            python3 -c "
+          import re, sys
+          data = open(sys.argv[1], 'rb').read()
+          ranges = list(re.finditer(rb'/ByteRange\s*\[\s*(\d+)\s+(\d+)\s+(\d+)\s+(\d+)\s*\]', data))
+          if not ranges or data[int(ranges[-1].group(2)):int(ranges[-1].group(2))+1] != b'<':
+              print('::error::openssl-verify: no usable ByteRange in ' + sys.argv[1])
+              sys.exit(1)
+          a, b = int(ranges[-1].group(2)), int(ranges[-1].group(3))
+          end = data.index(b'>', a)
+          der = bytes.fromhex(re.sub(rb'\s+', b'', data[a+1:end]).decode())
+          open('/tmp/cms.der', 'wb').write(der)
+          open('/tmp/cms-content.bin', 'wb').write(data[:a] + data[b:])
+          " "$A/$f" || { echo "::error::openssl-verify $f: CMS extraction failed"; FAIL=1; continue; }
+            if ! openssl cms -verify -binary -inform DER -in /tmp/cms.der -content /tmp/cms-content.bin -noverify -out /dev/null 2> /tmp/cms-verify.err; then
+              echo "::error::openssl cms $f: $(head -c 900 /tmp/cms-verify.err | tr '\n' ' ')"
+              FAIL=1
+            else
+              echo "openssl cms $f: signature valid"
+            fi
+          done
           echo "== pdftotext persian.pdf =="
           pdftotext "$A/persian.pdf" /tmp/persian.txt 2>&1
           cat /tmp/persian.txt
@@ -143,6 +169,12 @@ jobs:
           echo "--- binary sizes (bytes) ---"
           stat -c '%n %s' target/release/payvand-app target/release/payvand-cli
           sha256sum target/release/payvand-app target/release/payvand-cli
+          echo "--- CLI startup (avg ms over 10 runs) ---"
+          T0=$(date +%s%N)
+          for _ in 1 2 3 4 5 6 7 8 9 10; do ./target/release/payvand-cli version > /dev/null; done
+          T1=$(date +%s%N)
+          CLI_AVG_MS=$(( (T1 - T0) / 10000000 ))
+          echo "cli version avg (ms): $CLI_AVG_MS"
           echo "--- GUI startup smoke under Xvfb ---"
           Xvfb :99 -screen 0 1280x900x24 > /tmp/xvfb.log 2>&1 &
           XVFB_PID=$!
@@ -152,7 +184,24 @@ jobs:
           sleep 8
           if kill -0 "$APP_PID" 2>/dev/null; then
             echo "GUI process alive after 8s (pid $APP_PID)"
-            grep VmRSS "/proc/$APP_PID/status" || true
+            GUI_RSS_KB=$(awk '/VmRSS/{print $2}' "/proc/$APP_PID/status" 2>/dev/null || echo unknown)
+            echo "GUI VmRSS (kB): $GUI_RSS_KB"
+            sleep 3
+            DISPLAY=:99 import -window root gui-smoke.png 2> /tmp/import.err || echo "::warning::GUI screenshot failed: $(head -c 300 /tmp/import.err | tr '\n' ' ')"
+            # Visual QA on the captured frame: a rendered window is
+            # neither blank (few unique colors) nor text-free (OCR
+            # must recognize Persian UI labels from app.slint).
+            COLORS=$(identify -format "%k" gui-smoke.png 2>/dev/null || echo 0)
+            echo "GUI screenshot unique colors: $COLORS"
+            [ "$COLORS" -ge 50 ] || { echo "::error::GUI screenshot looks blank (unique colors=$COLORS)"; kill "$APP_PID" || true; kill "$XVFB_PID" || true; exit 1; }
+            OCR=$(tesseract gui-smoke.png stdout -l fas+eng 2>/dev/null || true)
+            echo "GUI OCR excerpt: $(echo "$OCR" | head -c 400 | tr '\n' ' ')"
+            HITS=0
+            for w in امضا سند اسناد اصالت هویت ذخیره بررسی; do
+              if echo "$OCR" | grep -q "$w"; then HITS=$((HITS+1)); fi
+            done
+            echo "GUI OCR Persian label hits: $HITS"
+            [ "$HITS" -ge 2 ] || { echo "::error::GUI screenshot OCR found too few Persian labels (hits=$HITS)"; kill "$APP_PID" || true; kill "$XVFB_PID" || true; exit 1; }
             kill "$APP_PID" || true
           else
             echo "GUI exited early; log follows:"
@@ -162,6 +211,7 @@ jobs:
             exit 1
           fi
           kill "$XVFB_PID" || true
+          echo "::warning::MEASURED cli_avg_ms=$CLI_AVG_MS gui_rss_kb=$GUI_RSS_KB app_bytes=$(stat -c%s target/release/payvand-app) cli_bytes=$(stat -c%s target/release/payvand-cli)"
       # actions/upload-artifact v7.0.2
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
         with:
@@ -175,6 +225,12 @@ jobs:
           name: payvand-phase0-evidence-${{ github.sha }}
           path: phase0-artifacts/
           if-no-files-found: error
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
+        if: always()
+        with:
+          name: gui-smoke-screenshot-${{ github.sha }}
+          path: gui-smoke.png
+          if-no-files-found: ignore
 
   # Phase 0 target gates (BUILD_AND_RELEASE.md §1): core crates must
   # check for every family; the Slint GUI must additionally check for
