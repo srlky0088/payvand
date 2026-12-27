@@ -1,8 +1,8 @@
 //! Synchronous use-cases called by the UI/composition root.
 
 use crate::ports::{
-    DocumentSigner, DocumentStore, PdfSignatureEngine, Sha256Hasher, SignPdfRequest, SignedPdf,
-    SigningError, TrustStore, VerifyError,
+    DocumentSigner, DocumentStore, PdfSignatureEngine, SignPdfRequest, SignedPdf, SigningError,
+    TrustStore, VerifyError,
 };
 use payvand_domain::{
     Document, DocumentKind, DocumentStatus, DomainError, OverallStatus, TrustedContact,

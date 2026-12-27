@@ -52,9 +52,7 @@ pub fn run_gui() -> Result<(), slint::PlatformError> {
         .iter()
         .map(|template| slint::SharedString::from(template.title))
         .collect();
-    ui.set_template_titles(slint::ModelRc::new(slint::VecModel::from(
-        template_titles,
-    )));
+    ui.set_template_titles(slint::ModelRc::new(slint::VecModel::from(template_titles)));
     ui.set_signature_lines(slint::ModelRc::new(slint::VecModel::from(vec![
         slint::SharedString::from("هنوز سندی بررسی نشده است. از صفحه «بررسی اصالت» شروع کنید."),
     ])));
@@ -215,9 +213,7 @@ fn wire_verify_document(ui: &AppWindow) {
                     let trusted = report
                         .signers
                         .iter()
-                        .filter(|signer| {
-                            signer.trust != payvand_domain::TrustLevel::SelfAsserted
-                        })
+                        .filter(|signer| signer.trust != payvand_domain::TrustLevel::SelfAsserted)
                         .count();
                     let text = format!(
                         "نتیجه بررسی: {status} — امضاکننده: {} — CMS معتبر: {} — اعتماد محلی: {}",
@@ -240,9 +236,7 @@ fn wire_verify_document(ui: &AppWindow) {
                         })
                         .collect();
                     if !lines.is_empty() {
-                        ui.set_signature_lines(slint::ModelRc::new(slint::VecModel::from(
-                            lines,
-                        )));
+                        ui.set_signature_lines(slint::ModelRc::new(slint::VecModel::from(lines)));
                     }
                 }
                 Err(err) => {
@@ -548,13 +542,17 @@ fn wire_trusted_contacts(ui: &AppWindow) {
     let ui_handle = ui.as_weak();
     ui.on_add_trusted_contact(move |_, _| {
         if let Some(ui) = ui_handle.upgrade() {
-            ui.set_action_status("مخاطبان مورد اعتماد در این build فعال نیست (بدون signing)".into());
+            ui.set_action_status(
+                "مخاطبان مورد اعتماد در این build فعال نیست (بدون signing)".into(),
+            );
         }
     });
     let ui_handle = ui.as_weak();
     ui.on_revoke_trusted_contact(move |_| {
         if let Some(ui) = ui_handle.upgrade() {
-            ui.set_action_status("مخاطبان مورد اعتماد در این build فعال نیست (بدون signing)".into());
+            ui.set_action_status(
+                "مخاطبان مورد اعتماد در این build فعال نیست (بدون signing)".into(),
+            );
         }
     });
 }
@@ -593,12 +591,9 @@ fn wire_show_identity_qr(ui: &AppWindow, picked_identity: &SharedPickedPath) {
             });
         match imported {
             Ok(imported) => {
-                let fingerprint_hex =
-                    payvand_crypto::hex_lower(imported.signer.fingerprint());
+                let fingerprint_hex = payvand_crypto::hex_lower(imported.signer.fingerprint());
                 let qr = payvand_identity::share::identity_share_payload(&fingerprint_hex)
-                    .and_then(|payload| {
-                        payvand_identity::share::identity_qr_rgba(&payload, 6)
-                    });
+                    .and_then(|payload| payvand_identity::share::identity_qr_rgba(&payload, 6));
                 match qr {
                     Some((width, height, rgba)) => {
                         let mut buffer = slint::SharedPixelBuffer::<u8>::new(width, height);
@@ -675,9 +670,7 @@ fn wire_export_evidence(ui: &AppWindow) {
                         ui.set_action_status(message.into());
                     }
                     Err(err) => {
-                        ui.set_action_status(
-                            format!("نوشتن بسته شواهد ناموفق بود: {err}").into(),
-                        );
+                        ui.set_action_status(format!("نوشتن بسته شواهد ناموفق بود: {err}").into());
                     }
                 }
                 let _ = std::fs::remove_file(&temp_path);

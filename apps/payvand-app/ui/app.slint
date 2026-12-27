@@ -6,7 +6,6 @@
 // This file is compiled by the slint crate in the Phase 0 CI gate;
 // callbacks below are the exact Rust-side contract.
 
-import { ComboBox } from "std-widgets";
 import { Theme } from "theme.slint";
 export { Theme } from "theme.slint";
 import { PrimaryButton, SecondaryButton, StatusPill, NavItem, SectionHeader } from "components.slint";
@@ -215,9 +214,10 @@ export component AppWindow inherits Window {
                 spacing: 10px;
                 SectionHeader { title: "سند جدید"; }
                 Text { text: "قالب آماده (اختیاری)"; color: Theme.text-muted; font-family: Theme.font-family; font-size: 12px; horizontal-alignment: right; }
-                ComboBox {
-                    model: root.template-titles;
-                    selected => { root.apply-template(self.current-index); }
+                for title[idx] in root.template-titles: SecondaryButton {
+                    width: 220px;
+                    text: title;
+                    clicked => { root.apply-template(idx); }
                 }
                 Text { text: "عنوان سند"; color: Theme.text-muted; font-family: Theme.font-family; font-size: 12px; horizontal-alignment: right; }
                 Rectangle {
