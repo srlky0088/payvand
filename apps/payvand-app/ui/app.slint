@@ -1,19 +1,24 @@
 // Payvand main window — compiled native Slint UI (no WebView, no HTML).
 //
 // Layout follows docs/UI_UX.md §4/§5: right-side RTL desktop navigation,
-// compact cards, floating mobile bottom navigation. Persian labels are
-// right-aligned; Rust supplies all data and handles every callback.
-// This file is compiled by the slint crate in the Phase 0 CI gate;
-// callbacks below are the exact Rust-side contract.
+// compact cards, floating mobile bottom navigation with a "more" sheet.
+// Persian labels are right-aligned; Rust supplies all data and handles
+// every callback. Phase 6 adds: Settings page, Ctrl+K command palette,
+// mobile bottom bar + bottom sheet, confirm dialog, toast feedback,
+// keyboard focus rings, reusable fields/cards, document-kind selector
+// and a laid-out PDF text preview on the new-document page.
 
 import { Theme } from "theme.slint";
 export { Theme } from "theme.slint";
-import { PrimaryButton, SecondaryButton, StatusPill, NavItem, SectionHeader } from "components.slint";
+import { ScrollView } from "std-widgets.slint";
+import { PrimaryButton, SecondaryButton, IconButton, StatusPill, NavItem, SectionHeader, Card, TextField, MultilineField, SegmentedControl, DocumentListItem, EmptyState, SignatureList, PDFPreviewPane, Toast, Dialog, BottomSheet, MobileBottomNav, SearchPalette } from "components.slint";
 
 export component AppWindow inherits Window {
     title: "پیوند — Payvand";
     preferred-width: 1280px;
     preferred-height: 900px;
+    min-width: 320px;
+    min-height: 480px;
     background: Theme.background;
 
     // --- Rust <- UI callbacks -------------------------------------------
@@ -34,6 +39,7 @@ export component AppWindow inherits Window {
     callback revise-document(string);
     callback pick-registered-identity(int);
     callback register-current-identity(string); // identity password (never logged)
+    callback refresh-preview(string); // document body being edited
 
     // --- Rust -> UI state ------------------------------------------------
     in property <int> selected-page: 0;
@@ -64,622 +70,619 @@ export component AppWindow inherits Window {
     in-out property <bool> sign-visible: false;
     in property <[string]> registered-identity-labels: [];
 
-    HorizontalLayout {
-        padding: 12px;
-        spacing: 12px;
+    // Phase 6 state -------------------------------------------------------
+    in-out property <int> new-doc-kind: 0;
+    in property <[string]> doc-kind-options: [];
+    in property <[string]> preview-lines: [];
+    in property <string> app-version: "";
+    in property <string> build-flavor: "";
+    in property <string> database-path: "";
+    in-out property <string> search-query: "";
+    in-out property <bool> palette-open: false;
+    in-out property <bool> more-open: false;
+    in-out property <bool> confirm-revoke-open: false;
+    in-out property <string> pending-revoke-fingerprint: "";
 
-        // Main column first so the navigation rail lands on the right
-        // in RTL reading order (UI_UX §4).
-        VerticalLayout {
+    // Toast feedback: every new Rust status message pops the toast.
+    changed action-status => {
+        if (root.action-status != "") {
+            toast.show-count = toast.show-count + 1;
+        }
+    }
+
+    // Window-level keyboard scope (ancestor of all page content, so
+    // unhandled keys bubble here): Ctrl+K opens the command palette,
+    // Esc closes the mobile "more" sheet. Palette/Dialog handle
+    // their own Esc closer to the focused element.
+    key-scope := FocusScope {
+        width: root.width;
+        height: root.height;
+        key-pressed(event) => {
+            if (event.text == "\u{001b}" && root.more-open) {
+                root.more-open = false;
+                return accept-event;
+            }
+            if (event.modifiers.control && (event.text == "k" || event.text == "K" || event.text == "\u{000b}")) {
+                root.palette-open = true;
+                palette.focus-requests = palette.focus-requests + 1;
+                return accept-event;
+            }
+            return reject-event;
+        }
+
+        HorizontalLayout {
+            width: root.width;
+            height: root.height;
+            padding: 12px;
             spacing: 12px;
 
-            // Top bar: search + theme toggle.
-            Rectangle {
-                height: 44px;
-                border-radius: Theme.radius-card;
-                background: Theme.panel;
-                border-width: 1px;
-                border-color: Theme.border;
+            // Main column first so the navigation rail lands on the right
+            // in RTL reading order (UI_UX §4).
+            VerticalLayout {
+                spacing: 12px;
 
-                HorizontalLayout {
-                    padding: 8px;
-                    spacing: 8px;
-                    Rectangle {
-                        border-radius: Theme.radius-control;
-                        background: Theme.surface;
-                        border-width: 1px;
-                        border-color: Theme.border;
-                        HorizontalLayout {
-                            padding-left: 10px;
-                            padding-right: 10px;
-                            search-input := TextInput {
-                                horizontal-alignment: right;
+                // Top bar: search + command palette + theme toggle.
+                Rectangle {
+                    height: 44px;
+                    border-radius: Theme.radius-card;
+                    background: Theme.panel;
+                    border-width: 1px;
+                    border-color: Theme.border;
+
+                    HorizontalLayout {
+                        padding: 8px;
+                        spacing: 8px;
+                        TextField {
+                            horizontal-stretch: 1;
+                            field-height: 28px;
+                            placeholder: "جست‌وجو… (Ctrl+K)";
+                            text <=> root.search-query;
+                            edited(value) => {
+                                root.search-changed(value);
+                            }
+                        }
+                        SecondaryButton {
+                            width: 96px;
+                            text: "فرمان‌ها";
+                            clicked => {
+                                root.palette-open = true;
+                                palette.focus-requests = palette.focus-requests + 1;
+                            }
+                        }
+                        IconButton {
+                            glyph: "☾";
+                            description: "تغییر تم روشن/تیره";
+                            clicked => {
+                                root.toggle-theme();
+                            }
+                        }
+                    }
+                }
+
+                ScrollView {
+                    VerticalLayout {
+                        spacing: 12px;
+
+                        // Page: overview (0)
+                        if root.selected-page == 0: VerticalLayout {
+                            spacing: 12px;
+                            SectionHeader { title: "نمای کلی"; }
+                            HorizontalLayout {
+                                spacing: 12px;
+                                Card {
+                                    horizontal-stretch: 1;
+                                    VerticalLayout {
+                                        padding: 14px;
+                                        spacing: 4px;
+                                        Text { text: "اسناد"; color: Theme.text-muted; font-family: Theme.font-family; font-size: 12px; horizontal-alignment: right; }
+                                        Text { text: root.document-count; color: Theme.accent-text; font-family: Theme.font-family; font-size: 22px; font-weight: 700; horizontal-alignment: right; }
+                                    }
+                                }
+                                Card {
+                                    horizontal-stretch: 1;
+                                    VerticalLayout {
+                                        padding: 14px;
+                                        spacing: 4px;
+                                        Text { text: "در انتظار امضا"; color: Theme.text-muted; font-family: Theme.font-family; font-size: 12px; horizontal-alignment: right; }
+                                        Text { text: root.pending-signatures; color: Theme.text-primary; font-family: Theme.font-family; font-size: 22px; font-weight: 700; horizontal-alignment: right; }
+                                    }
+                                }
+                                Card {
+                                    horizontal-stretch: 1;
+                                    VerticalLayout {
+                                        padding: 14px;
+                                        spacing: 4px;
+                                        Text { text: "امضاشده"; color: Theme.text-muted; font-family: Theme.font-family; font-size: 12px; horizontal-alignment: right; }
+                                        Text { text: root.completed-signatures; color: Theme.text-primary; font-family: Theme.font-family; font-size: 22px; font-weight: 700; horizontal-alignment: right; }
+                                    }
+                                }
+                                Card {
+                                    horizontal-stretch: 1;
+                                    VerticalLayout {
+                                        padding: 14px;
+                                        spacing: 4px;
+                                        Text { text: "هشدارهای بررسی"; color: Theme.text-muted; font-family: Theme.font-family; font-size: 12px; horizontal-alignment: right; }
+                                        Text { text: root.verification-warnings; color: Theme.warning; font-family: Theme.font-family; font-size: 22px; font-weight: 700; horizontal-alignment: right; }
+                                    }
+                                }
+                            }
+                            StatusPill {
+                                width: 240px;
+                                text: root.verification-summary;
+                            }
+                        }
+
+                        // Page: documents (1)
+                        if root.selected-page == 1: VerticalLayout {
+                            spacing: 8px;
+                            SectionHeader { title: "اسناد"; }
+                            for doc-title in root.document-titles: DocumentListItem {
+                                title: doc-title;
+                                opened => {
+                                    root.open-document(doc-title);
+                                }
+                                revise-requested => {
+                                    root.revise-document(doc-title);
+                                }
+                            }
+                            if root.document-titles.length == 0: EmptyState {
+                                message: "هنوز سندی وجود ندارد. از «سند جدید» شروع کنید.";
+                            }
+                        }
+
+                        // Page: new document (2)
+                        if root.selected-page == 2: VerticalLayout {
+                            spacing: 10px;
+                            SectionHeader { title: root.editing-doc-id != "" ? "ویرایش سند — ذخیره، نسخه جدید می‌سازد" : "سند جدید"; }
+                            Text { text: "نوع سند"; color: Theme.text-muted; font-family: Theme.font-family; font-size: 12px; horizontal-alignment: right; }
+                            SegmentedControl {
+                                options: root.doc-kind-options;
+                                selected-index <=> root.new-doc-kind;
+                                picked(idx) => {
+                                    root.refresh-preview(body-field.text);
+                                }
+                            }
+                            Text { text: "قالب آماده (اختیاری)"; color: Theme.text-muted; font-family: Theme.font-family; font-size: 12px; horizontal-alignment: right; }
+                            for title[idx] in root.template-titles: SecondaryButton {
+                                width: 220px;
+                                text: title;
+                                clicked => { root.apply-template(idx); }
+                            }
+                            title-field := TextField {
+                                label: "عنوان سند";
+                                text <=> root.new-doc-title;
+                            }
+                            subject-field := TextField {
+                                label: "موضوع";
+                                text <=> root.new-doc-subject;
+                            }
+                            body-field := MultilineField {
+                                label: "متن سند";
+                                text <=> root.new-doc-body;
+                                edited(value) => {
+                                    root.refresh-preview(value);
+                                }
+                            }
+                            amount-field := TextField {
+                                label: "مبلغ (اختیاری)";
+                                text <=> root.new-doc-amount;
+                            }
+                            currency-field := TextField {
+                                label: "ارز (اختیاری)";
+                                text <=> root.new-doc-currency;
+                            }
+                            terms-field := TextField {
+                                label: "شرایط مالی (اختیاری)";
+                                text <=> root.new-doc-terms;
+                            }
+                            PDFPreviewPane {
+                                title: "پیش‌نمایش چیدمان PDF";
+                                lines: root.preview-lines;
+                            }
+                            PrimaryButton {
+                                width: 180px;
+                                text: root.editing-doc-id != "" ? "ذخیره نسخه جدید" : "ذخیره سند";
+                                clicked => {
+                                    root.create-document(title-field.text, subject-field.text, body-field.text);
+                                }
+                            }
+                        }
+
+                        // Page: signatures (3) — filled by the last verification.
+                        if root.selected-page == 3: VerticalLayout {
+                            spacing: 10px;
+                            SectionHeader { title: "امضاها"; }
+                            SignatureList {
+                                lines: root.signature-lines;
+                                empty-text: "هنوز سندی بررسی نشده است. از صفحه «بررسی اصالت» شروع کنید.";
+                            }
+                        }
+
+                        // Page: verify & sign (4) — Phase 1 real engine wiring.
+                        if root.selected-page == 4: VerticalLayout {
+                            spacing: 10px;
+                            SectionHeader { title: "بررسی اصالت و امضا"; }
+                            SecondaryButton {
+                                width: 200px;
+                                text: "انتخاب فایل PDF";
+                                clicked => {
+                                    root.open-pdf-picker();
+                                }
+                            }
+                            if root.picked-pdf-name != "": Text {
+                                text: root.picked-pdf-name;
                                 color: Theme.text-primary;
                                 font-family: Theme.font-family;
                                 font-size: 13px;
-                                // Ctrl+K focuses this field (wired in Rust).
-                                edited => {
-                                    root.search-changed(self.text);
+                                horizontal-alignment: right;
+                            }
+                            PrimaryButton {
+                                width: 200px;
+                                text: "بررسی اصالت";
+                                clicked => {
+                                    root.verify-document(root.picked-pdf-path);
                                 }
                             }
-                            Text {
-                                text: "جست‌وجو… (Ctrl+K)";
+                            SecondaryButton {
+                                width: 200px;
+                                text: "خروجی بسته شواهد";
+                                clicked => {
+                                    root.export-evidence();
+                                }
+                            }
+                            SecondaryButton {
+                                width: 200px;
+                                text: "انتخاب هویت (.p12)";
+                                clicked => {
+                                    root.open-identity-picker();
+                                }
+                            }
+                            if root.picked-identity-name != "": Text {
+                                text: root.picked-identity-name;
+                                color: Theme.text-primary;
+                                font-family: Theme.font-family;
+                                font-size: 13px;
+                                horizontal-alignment: right;
+                            }
+                            pw-field := TextField {
+                                label: "رمز هویت";
+                                password: true;
+                            }
+                            reason-field := TextField {
+                                label: "دلیل امضا (اختیاری)";
+                                text <=> root.sign-reason;
+                            }
+                            location-field := TextField {
+                                label: "محل امضا (اختیاری)";
+                                text <=> root.sign-location;
+                            }
+                            SecondaryButton {
+                                width: 260px;
+                                text: root.sign-visible ? "امضای قابل مشاهده: روشن" : "امضای قابل مشاهده: خاموش";
+                                clicked => {
+                                    root.sign-visible = !root.sign-visible;
+                                }
+                            }
+                            PrimaryButton {
+                                width: 200px;
+                                text: "امضای سند";
+                                clicked => {
+                                    root.sign-document(pw-field.text);
+                                }
+                            }
+                            if root.action-status != "": Text {
+                                text: root.action-status;
                                 color: Theme.text-muted;
                                 font-family: Theme.font-family;
-                                font-size: 12px;
-                                visible: search-input.text == "";
+                                font-size: 13px;
                                 horizontal-alignment: right;
-                                vertical-alignment: center;
+                            }
+                            StatusPill {
+                                width: 240px;
+                                text: root.verification-summary;
                             }
                         }
-                    }
-                    SecondaryButton {
-                        width: 44px;
-                        text: "☾";
-                        clicked => {
-                            root.toggle-theme();
-                        }
-                    }
-                }
-            }
 
-            // Page: overview (0)
-            if root.selected-page == 0: VerticalLayout {
-                spacing: 12px;
-                SectionHeader { title: "نمای کلی"; }
-                HorizontalLayout {
-                    spacing: 12px;
-                    Rectangle {
-                        background: Theme.surface;
-                        border-radius: Theme.radius-card;
-                        border-width: 1px;
-                        border-color: Theme.border;
-                        VerticalLayout {
-                            padding: 14px;
-                            spacing: 4px;
-                            Text { text: "اسناد"; color: Theme.text-muted; font-family: Theme.font-family; font-size: 12px; horizontal-alignment: right; }
-                            Text { text: root.document-count; color: Theme.accent-text; font-family: Theme.font-family; font-size: 22px; font-weight: 700; horizontal-alignment: right; }
-                        }
-                    }
-                    Rectangle {
-                        background: Theme.surface;
-                        border-radius: Theme.radius-card;
-                        border-width: 1px;
-                        border-color: Theme.border;
-                        VerticalLayout {
-                            padding: 14px;
-                            spacing: 4px;
-                            Text { text: "در انتظار امضا"; color: Theme.text-muted; font-family: Theme.font-family; font-size: 12px; horizontal-alignment: right; }
-                            Text { text: root.pending-signatures; color: Theme.text-primary; font-family: Theme.font-family; font-size: 22px; font-weight: 700; horizontal-alignment: right; }
-                        }
-                    }
-                    Rectangle {
-                        background: Theme.surface;
-                        border-radius: Theme.radius-card;
-                        border-width: 1px;
-                        border-color: Theme.border;
-                        VerticalLayout {
-                            padding: 14px;
-                            spacing: 4px;
-                            Text { text: "امضاشده"; color: Theme.text-muted; font-family: Theme.font-family; font-size: 12px; horizontal-alignment: right; }
-                            Text { text: root.completed-signatures; color: Theme.text-primary; font-family: Theme.font-family; font-size: 22px; font-weight: 700; horizontal-alignment: right; }
-                        }
-                    }
-                    Rectangle {
-                        background: Theme.surface;
-                        border-radius: Theme.radius-card;
-                        border-width: 1px;
-                        border-color: Theme.border;
-                        VerticalLayout {
-                            padding: 14px;
-                            spacing: 4px;
-                            Text { text: "هشدارهای بررسی"; color: Theme.text-muted; font-family: Theme.font-family; font-size: 12px; horizontal-alignment: right; }
-                            Text { text: root.verification-warnings; color: Theme.warning; font-family: Theme.font-family; font-size: 22px; font-weight: 700; horizontal-alignment: right; }
-                        }
-                    }
-                }
-                StatusPill {
-                    width: 240px;
-                    text: root.verification-summary;
-                }
-            }
-
-            // Page: documents (1)
-            if root.selected-page == 1: VerticalLayout {
-                spacing: 8px;
-                SectionHeader { title: "اسناد"; }
-                for doc-title in root.document-titles: Rectangle {
-                    height: 44px;
-                    background: Theme.surface;
-                    border-radius: Theme.radius-card;
-                    border-width: 1px;
-                    border-color: Theme.border;
-                    TouchArea {
-                        clicked => {
-                            root.open-document(doc-title);
-                        }
-                    }
-                    HorizontalLayout {
-                        padding: 12px;
-                        spacing: 8px;
-                        Text {
-                            text: doc-title;
-                            color: Theme.text-primary;
-                            font-family: Theme.font-family;
-                            font-size: 14px;
-                            horizontal-alignment: right;
-                            vertical-alignment: center;
-                        }
-                        SecondaryButton {
-                            width: 110px;
-                            text: "نسخه جدید";
-                            clicked => {
-                                root.revise-document(doc-title);
+                        // Page: my identities (5) — fingerprint QR sharing.
+                        if root.selected-page == 5: VerticalLayout {
+                            spacing: 10px;
+                            SectionHeader { title: "هویت‌های من"; }
+                            Text { text: "کد QR فقط اثر انگشت گواهی شماست و برای اشتراک‌گذاری عمومی امن است؛ کلید خصوصی هرگز در آن نیست."; color: Theme.text-muted; font-family: Theme.font-family; font-size: 12px; horizontal-alignment: right; wrap: word-wrap; }
+                            if root.picked-identity-name != "": Text {
+                                text: root.picked-identity-name;
+                                color: Theme.text-primary;
+                                font-family: Theme.font-family;
+                                font-size: 13px;
+                                horizontal-alignment: right;
+                            }
+                            qr-pw-field := TextField {
+                                label: "رمز هویت";
+                                password: true;
+                            }
+                            PrimaryButton {
+                                width: 200px;
+                                text: "نمایش QR هویت";
+                                clicked => {
+                                    root.show-identity-qr(qr-pw-field.text);
+                                }
+                            }
+                            Text { text: "هویت‌های ثبت‌شده در این دستگاه"; color: Theme.text-muted; font-family: Theme.font-family; font-size: 12px; horizontal-alignment: right; }
+                            for label[idx] in root.registered-identity-labels: SecondaryButton {
+                                width: 300px;
+                                text: label;
+                                clicked => { root.pick-registered-identity(idx); }
+                            }
+                            if root.registered-identity-labels.length == 0: EmptyState {
+                                message: "هنوز هویتی ثبت نشده است؛ ابتدا هویت را انتخاب کنید و با رمز آن ثبت کنید.";
+                            }
+                            SecondaryButton {
+                                width: 220px;
+                                text: "ثبت هویت انتخاب‌شده";
+                                clicked => {
+                                    root.register-current-identity(qr-pw-field.text);
+                                }
+                            }
+                            if root.identity-fingerprint != "": Text {
+                                text: root.identity-fingerprint;
+                                color: Theme.text-primary;
+                                font-family: Theme.font-family;
+                                font-size: 12px;
+                                horizontal-alignment: right;
+                            }
+                            Image {
+                                source: root.identity-qr-image;
+                                width: 220px;
+                                height: 220px;
                             }
                         }
-                    }
-                }
-                if root.document-titles.length == 0: Text {
-                    text: "هنوز سندی وجود ندارد. از «سند جدید» شروع کنید.";
-                    color: Theme.text-muted;
-                    font-family: Theme.font-family;
-                    font-size: 13px;
-                    horizontal-alignment: right;
-                }
-            }
 
-            // Page: new document (2)
-            if root.selected-page == 2: VerticalLayout {
-                spacing: 10px;
-                SectionHeader { title: root.editing-doc-id != "" ? "ویرایش سند — ذخیره، نسخه جدید می‌سازد" : "سند جدید"; }
-                Text { text: "قالب آماده (اختیاری)"; color: Theme.text-muted; font-family: Theme.font-family; font-size: 12px; horizontal-alignment: right; }
-                for title[idx] in root.template-titles: SecondaryButton {
-                    width: 220px;
-                    text: title;
-                    clicked => { root.apply-template(idx); }
-                }
-                Text { text: "عنوان سند"; color: Theme.text-muted; font-family: Theme.font-family; font-size: 12px; horizontal-alignment: right; }
-                Rectangle {
-                    height: 38px;
-                    background: Theme.surface;
-                    border-radius: Theme.radius-control;
-                    border-width: 1px;
-                    border-color: Theme.border;
-                    HorizontalLayout {
-                        padding-left: 10px;
-                        padding-right: 10px;
-                        title-input := TextInput {
-                            text <=> root.new-doc-title;
-                            horizontal-alignment: right;
-                            color: Theme.text-primary;
-                            font-family: Theme.font-family;
-                            font-size: 14px;
+                        // Page: trusted contacts (6) — local trust by fingerprint.
+                        if root.selected-page == 6: VerticalLayout {
+                            spacing: 10px;
+                            SectionHeader { title: "مخاطبان مورد اعتماد"; }
+                            Text { text: "اثر انگشت مخاطب باید از کانال مستقل (حضوری یا تماس امن) مقایسه شده باشد؛ ثبت اعتماد در این صفحه یعنی همین مقایسه انجام شده است."; color: Theme.text-muted; font-family: Theme.font-family; font-size: 12px; horizontal-alignment: right; wrap: word-wrap; }
+                            fp-field := TextField {
+                                label: "اثر انگشت (۶۴ کاراکتر هگز)";
+                                placeholder: "مثلاً: 9f2c…";
+                            }
+                            cname-field := TextField {
+                                label: "نام مخاطب";
+                            }
+                            HorizontalLayout {
+                                spacing: 10px;
+                                PrimaryButton {
+                                    width: 170px;
+                                    text: "افزودن اعتماد";
+                                    clicked => {
+                                        root.add-trusted-contact(fp-field.text, cname-field.text);
+                                    }
+                                }
+                                SecondaryButton {
+                                    width: 170px;
+                                    text: "لغو اعتماد";
+                                    clicked => {
+                                        root.pending-revoke-fingerprint = fp-field.text;
+                                        if (fp-field.text != "") {
+                                            root.confirm-revoke-open = true;
+                                        }
+                                    }
+                                }
+                            }
+                            for line in root.trusted-contacts: Text {
+                                text: line;
+                                color: Theme.text-primary;
+                                font-family: Theme.font-family;
+                                font-size: 13px;
+                                horizontal-alignment: right;
+                            }
+                            if root.action-status != "": Text {
+                                text: root.action-status;
+                                color: Theme.text-muted;
+                                font-family: Theme.font-family;
+                                font-size: 13px;
+                                horizontal-alignment: right;
+                            }
                         }
-                    }
-                }
-                Text { text: "موضوع"; color: Theme.text-muted; font-family: Theme.font-family; font-size: 12px; horizontal-alignment: right; }
-                Rectangle {
-                    height: 38px;
-                    background: Theme.surface;
-                    border-radius: Theme.radius-control;
-                    border-width: 1px;
-                    border-color: Theme.border;
-                    HorizontalLayout {
-                        padding-left: 10px;
-                        padding-right: 10px;
-                        subject-input := TextInput {
-                            text <=> root.new-doc-subject;
-                            horizontal-alignment: right;
-                            color: Theme.text-primary;
-                            font-family: Theme.font-family;
-                            font-size: 14px;
+
+                        // Page: settings (7) — build facts + preferences.
+                        if root.selected-page == 7: VerticalLayout {
+                            spacing: 12px;
+                            SectionHeader { title: "تنظیمات"; }
+                            Card {
+                                VerticalLayout {
+                                    padding: 16px;
+                                    spacing: 8px;
+                                    Text { text: "پیوند — Payvand"; color: Theme.text-primary; font-family: Theme.font-family; font-size: 16px; font-weight: 700; horizontal-alignment: right; }
+                                    Text { text: "نسخه برنامه: " + root.app-version; color: Theme.text-muted; font-family: Theme.font-family; font-size: 13px; horizontal-alignment: right; }
+                                    if root.build-flavor != "": Text { text: root.build-flavor; color: Theme.text-muted; font-family: Theme.font-family; font-size: 13px; horizontal-alignment: right; wrap: word-wrap; }
+                                    if root.database-path != "": Text { text: "پایگاه‌داده محلی: " + root.database-path; color: Theme.text-muted; font-family: Theme.font-family; font-size: 12px; horizontal-alignment: right; wrap: word-wrap; }
+                                    Text { text: "حالت کار: کاملاً آفلاین — هیچ داده‌ای به سرور ارسال نمی‌شود."; color: Theme.text-muted; font-family: Theme.font-family; font-size: 13px; horizontal-alignment: right; wrap: word-wrap; }
+                                }
+                            }
+                            Card {
+                                VerticalLayout {
+                                    padding: 16px;
+                                    spacing: 10px;
+                                    Text { text: "تم رابط کاربری"; color: Theme.text-primary; font-family: Theme.font-family; font-size: 14px; font-weight: 600; horizontal-alignment: right; }
+                                    SecondaryButton {
+                                        width: 300px;
+                                        text: Theme.dark ? "تم تیره فعال است — تغییر به روشن" : "تم روشن فعال است — تغییر به تیره";
+                                        clicked => {
+                                            root.toggle-theme();
+                                        }
+                                    }
+                                    Text { text: "کلیدهای میانبر: Ctrl+K برای فرمان‌ها و جست‌وجو؛ Esc برای بستن پنجره‌ها؛ Tab و Space/Enter برای حرکت با صفحه‌کلید."; color: Theme.text-muted; font-family: Theme.font-family; font-size: 12px; horizontal-alignment: right; wrap: word-wrap; }
+                                }
+                            }
+                            Card {
+                                VerticalLayout {
+                                    padding: 16px;
+                                    spacing: 10px;
+                                    Text { text: "دسترسی سریع"; color: Theme.text-primary; font-family: Theme.font-family; font-size: 14px; font-weight: 600; horizontal-alignment: right; }
+                                    HorizontalLayout {
+                                        spacing: 10px;
+                                        SecondaryButton {
+                                            width: 170px;
+                                            text: "هویت‌های من";
+                                            clicked => {
+                                                root.navigate(5);
+                                            }
+                                        }
+                                        SecondaryButton {
+                                            width: 200px;
+                                            text: "مخاطبان مورد اعتماد";
+                                            clicked => {
+                                                root.navigate(6);
+                                            }
+                                        }
+                                    }
+                                }
+                            }
                         }
-                    }
-                }
-                Text { text: "متن سند"; color: Theme.text-muted; font-family: Theme.font-family; font-size: 12px; horizontal-alignment: right; }
-                Rectangle {
-                    height: 160px;
-                    background: Theme.surface;
-                    border-radius: Theme.radius-control;
-                    border-width: 1px;
-                    border-color: Theme.border;
-                    HorizontalLayout {
-                        padding: 10px;
-                        body-input := TextInput {
-                            text <=> root.new-doc-body;
-                            horizontal-alignment: right;
-                            color: Theme.text-primary;
-                            font-family: Theme.font-family;
-                            font-size: 14px;
+
+                        // Breathing room so the floating mobile bottom
+                        // bar never covers page content (UI_UX §5).
+                        if root.width < 720px: Rectangle {
+                            height: 80px;
+                            background: transparent;
                         }
-                    }
-                }
-                Text { text: "مبلغ (اختیاری)"; color: Theme.text-muted; font-family: Theme.font-family; font-size: 12px; horizontal-alignment: right; }
-                Rectangle {
-                    height: 38px;
-                    background: Theme.surface;
-                    border-radius: Theme.radius-control;
-                    border-width: 1px;
-                    border-color: Theme.border;
-                    HorizontalLayout {
-                        padding-left: 10px;
-                        padding-right: 10px;
-                        amount-input := TextInput {
-                            text <=> root.new-doc-amount;
-                            horizontal-alignment: right;
-                            color: Theme.text-primary;
-                            font-family: Theme.font-family;
-                            font-size: 14px;
-                        }
-                    }
-                }
-                Text { text: "ارز (اختیاری)"; color: Theme.text-muted; font-family: Theme.font-family; font-size: 12px; horizontal-alignment: right; }
-                Rectangle {
-                    height: 38px;
-                    background: Theme.surface;
-                    border-radius: Theme.radius-control;
-                    border-width: 1px;
-                    border-color: Theme.border;
-                    HorizontalLayout {
-                        padding-left: 10px;
-                        padding-right: 10px;
-                        currency-input := TextInput {
-                            text <=> root.new-doc-currency;
-                            horizontal-alignment: right;
-                            color: Theme.text-primary;
-                            font-family: Theme.font-family;
-                            font-size: 14px;
-                        }
-                    }
-                }
-                Text { text: "شرایط مالی (اختیاری)"; color: Theme.text-muted; font-family: Theme.font-family; font-size: 12px; horizontal-alignment: right; }
-                Rectangle {
-                    height: 38px;
-                    background: Theme.surface;
-                    border-radius: Theme.radius-control;
-                    border-width: 1px;
-                    border-color: Theme.border;
-                    HorizontalLayout {
-                        padding-left: 10px;
-                        padding-right: 10px;
-                        terms-input := TextInput {
-                            text <=> root.new-doc-terms;
-                            horizontal-alignment: right;
-                            color: Theme.text-primary;
-                            font-family: Theme.font-family;
-                            font-size: 14px;
-                        }
-                    }
-                }
-                PrimaryButton {
-                    width: 180px;
-                    text: root.editing-doc-id != "" ? "ذخیره نسخه جدید" : "ذخیره سند";
-                    clicked => {
-                        root.create-document(title-input.text, subject-input.text, body-input.text);
                     }
                 }
             }
 
-            // Page: signatures (3) — filled by the last verification.
-            if root.selected-page == 3: VerticalLayout {
-                spacing: 10px;
-                SectionHeader { title: "امضاها"; }
-                for line in root.signature-lines: Text {
-                    text: line;
-                    color: Theme.text-primary;
-                    font-family: Theme.font-family;
-                    font-size: 13px;
-                    horizontal-alignment: right;
-                }
-            }
+            // Right navigation rail (RTL start edge), UI_UX §4.
+            // Hidden on narrow windows; the mobile bottom bar and
+            // "more" sheet replace it there (UI_UX §5).
+            if root.width >= 720px: Rectangle {
+                width: 224px;
+                background: Theme.panel;
+                border-radius: Theme.radius-card;
+                border-width: 1px;
+                border-color: Theme.border;
 
-            // Page: verify & sign (4) — Phase 1 real engine wiring.
-            if root.selected-page == 4: VerticalLayout {
-                spacing: 10px;
-                SectionHeader { title: "بررسی اصالت و امضا"; }
-                SecondaryButton {
-                    width: 200px;
-                    text: "انتخاب فایل PDF";
-                    clicked => {
-                        root.open-pdf-picker();
+                VerticalLayout {
+                    padding: 12px;
+                    spacing: 6px;
+                    Text {
+                        text: "پیوند";
+                        color: Theme.text-primary;
+                        font-family: Theme.font-family;
+                        font-size: 18px;
+                        font-weight: 700;
+                        horizontal-alignment: right;
                     }
-                }
-                if root.picked-pdf-name != "": Text {
-                    text: root.picked-pdf-name;
-                    color: Theme.text-primary;
-                    font-family: Theme.font-family;
-                    font-size: 13px;
-                    horizontal-alignment: right;
-                }
-                PrimaryButton {
-                    width: 200px;
-                    text: "بررسی اصالت";
-                    clicked => {
-                        root.verify-document(root.picked-pdf-path);
+                    NavItem { label: "نمای کلی"; active: root.selected-page == 0; activated => { root.navigate(0); } }
+                    NavItem { label: "اسناد"; active: root.selected-page == 1; activated => { root.navigate(1); } }
+                    NavItem { label: "سند جدید"; active: root.selected-page == 2; activated => { root.navigate(2); } }
+                    NavItem { label: "امضاها"; active: root.selected-page == 3; activated => { root.navigate(3); } }
+                    NavItem { label: "بررسی اصالت"; active: root.selected-page == 4; activated => { root.navigate(4); } }
+                    NavItem { label: "هویت‌های من"; active: root.selected-page == 5; activated => { root.navigate(5); } }
+                    NavItem { label: "مخاطبان مورد اعتماد"; active: root.selected-page == 6; activated => { root.navigate(6); } }
+                    NavItem { label: "تنظیمات"; active: root.selected-page == 7; activated => { root.navigate(7); } }
+                    Rectangle { vertical-stretch: 1; background: transparent; }
+                    Text {
+                        text: "آفلاین — بدون سرور";
+                        color: Theme.text-muted;
+                        font-family: Theme.font-family;
+                        font-size: 11px;
+                        horizontal-alignment: right;
                     }
-                }
-                SecondaryButton {
-                    width: 200px;
-                    text: "خروجی بسته شواهد";
-                    clicked => {
-                        root.export-evidence();
-                    }
-                }
-                SecondaryButton {
-                    width: 200px;
-                    text: "انتخاب هویت (.p12)";
-                    clicked => {
-                        root.open-identity-picker();
-                    }
-                }
-                if root.picked-identity-name != "": Text {
-                    text: root.picked-identity-name;
-                    color: Theme.text-primary;
-                    font-family: Theme.font-family;
-                    font-size: 13px;
-                    horizontal-alignment: right;
-                }
-                Text { text: "رمز هویت"; color: Theme.text-muted; font-family: Theme.font-family; font-size: 12px; horizontal-alignment: right; }
-                Rectangle {
-                    height: 38px;
-                    background: Theme.surface;
-                    border-radius: Theme.radius-control;
-                    border-width: 1px;
-                    border-color: Theme.border;
-                    HorizontalLayout {
-                        padding-left: 10px;
-                        padding-right: 10px;
-                        pw-input := TextInput {
-                            input-type: password;
-                            horizontal-alignment: right;
-                            color: Theme.text-primary;
-                            font-family: Theme.font-family;
-                            font-size: 14px;
-                        }
-                    }
-                }
-                Text { text: "دلیل امضا (اختیاری)"; color: Theme.text-muted; font-family: Theme.font-family; font-size: 12px; horizontal-alignment: right; }
-                Rectangle {
-                    height: 38px;
-                    background: Theme.surface;
-                    border-radius: Theme.radius-control;
-                    border-width: 1px;
-                    border-color: Theme.border;
-                    HorizontalLayout {
-                        padding-left: 10px;
-                        padding-right: 10px;
-                        reason-input := TextInput {
-                            text <=> root.sign-reason;
-                            horizontal-alignment: right;
-                            color: Theme.text-primary;
-                            font-family: Theme.font-family;
-                            font-size: 14px;
-                        }
-                    }
-                }
-                Text { text: "محل امضا (اختیاری)"; color: Theme.text-muted; font-family: Theme.font-family; font-size: 12px; horizontal-alignment: right; }
-                Rectangle {
-                    height: 38px;
-                    background: Theme.surface;
-                    border-radius: Theme.radius-control;
-                    border-width: 1px;
-                    border-color: Theme.border;
-                    HorizontalLayout {
-                        padding-left: 10px;
-                        padding-right: 10px;
-                        location-input := TextInput {
-                            text <=> root.sign-location;
-                            horizontal-alignment: right;
-                            color: Theme.text-primary;
-                            font-family: Theme.font-family;
-                            font-size: 14px;
-                        }
-                    }
-                }
-                SecondaryButton {
-                    width: 260px;
-                    text: root.sign-visible ? "امضای قابل مشاهده: روشن" : "امضای قابل مشاهده: خاموش";
-                    clicked => {
-                        root.sign-visible = !root.sign-visible;
-                    }
-                }
-                PrimaryButton {
-                    width: 200px;
-                    text: "امضای سند";
-                    clicked => {
-                        root.sign-document(pw-input.text);
-                    }
-                }
-                if root.action-status != "": Text {
-                    text: root.action-status;
-                    color: Theme.text-muted;
-                    font-family: Theme.font-family;
-                    font-size: 13px;
-                    horizontal-alignment: right;
-                }
-                StatusPill {
-                    width: 240px;
-                    text: root.verification-summary;
-                }
-            }
-
-            // Page: my identities (5) — fingerprint QR sharing.
-            if root.selected-page == 5: VerticalLayout {
-                spacing: 10px;
-                SectionHeader { title: "هویت‌های من"; }
-                Text { text: "کد QR فقط اثر انگشت گواهی شماست و برای اشتراک‌گذاری عمومی امن است؛ کلید خصوصی هرگز در آن نیست."; color: Theme.text-muted; font-family: Theme.font-family; font-size: 12px; horizontal-alignment: right; wrap: word-wrap; }
-                if root.picked-identity-name != "": Text {
-                    text: root.picked-identity-name;
-                    color: Theme.text-primary;
-                    font-family: Theme.font-family;
-                    font-size: 13px;
-                    horizontal-alignment: right;
-                }
-                Text { text: "رمز هویت"; color: Theme.text-muted; font-family: Theme.font-family; font-size: 12px; horizontal-alignment: right; }
-                Rectangle {
-                    height: 38px;
-                    background: Theme.surface;
-                    border-radius: Theme.radius-control;
-                    border-width: 1px;
-                    border-color: Theme.border;
-                    HorizontalLayout {
-                        padding-left: 10px;
-                        padding-right: 10px;
-                        qr-pw-input := TextInput {
-                            input-type: password;
-                            horizontal-alignment: right;
-                            color: Theme.text-primary;
-                            font-family: Theme.font-family;
-                            font-size: 14px;
-                        }
-                    }
-                }
-                PrimaryButton {
-                    width: 200px;
-                    text: "نمایش QR هویت";
-                    clicked => {
-                        root.show-identity-qr(qr-pw-input.text);
-                    }
-                }
-                Text { text: "هویت‌های ثبت‌شده در این دستگاه"; color: Theme.text-muted; font-family: Theme.font-family; font-size: 12px; horizontal-alignment: right; }
-                for label[idx] in root.registered-identity-labels: SecondaryButton {
-                    width: 300px;
-                    text: label;
-                    clicked => { root.pick-registered-identity(idx); }
-                }
-                if root.registered-identity-labels.length == 0: Text {
-                    text: "هنوز هویتی ثبت نشده است؛ ابتدا هویت را انتخاب کنید و با رمز آن ثبت کنید.";
-                    color: Theme.text-muted;
-                    font-family: Theme.font-family;
-                    font-size: 12px;
-                    horizontal-alignment: right;
-                    wrap: word-wrap;
-                }
-                SecondaryButton {
-                    width: 220px;
-                    text: "ثبت هویت انتخاب‌شده";
-                    clicked => {
-                        root.register-current-identity(qr-pw-input.text);
-                    }
-                }
-                if root.identity-fingerprint != "": Text {
-                    text: root.identity-fingerprint;
-                    color: Theme.text-primary;
-                    font-family: Theme.font-family;
-                    font-size: 12px;
-                    horizontal-alignment: right;
-                }
-                Image {
-                    source: root.identity-qr-image;
-                    width: 220px;
-                    height: 220px;
-                }
-            }
-
-            // Page: trusted contacts (6) — local trust by fingerprint.
-            if root.selected-page == 6: VerticalLayout {
-                spacing: 10px;
-                SectionHeader { title: "مخاطبان مورد اعتماد"; }
-                Text { text: "اثر انگشت مخاطب باید از کانال مستقل (حضوری یا تماس امن) مقایسه شده باشد؛ ثبت اعتماد در این صفحه یعنی همین مقایسه انجام شده است."; color: Theme.text-muted; font-family: Theme.font-family; font-size: 12px; horizontal-alignment: right; wrap: word-wrap; }
-                Text { text: "اثر انگشت (۶۴ کاراکتر هگز)"; color: Theme.text-muted; font-family: Theme.font-family; font-size: 12px; horizontal-alignment: right; }
-                Rectangle {
-                    height: 38px;
-                    background: Theme.surface;
-                    border-radius: Theme.radius-control;
-                    border-width: 1px;
-                    border-color: Theme.border;
-                    HorizontalLayout {
-                        padding-left: 10px;
-                        padding-right: 10px;
-                        fp-input := TextInput {
-                            horizontal-alignment: right;
-                            color: Theme.text-primary;
-                            font-family: Theme.font-family;
-                            font-size: 13px;
-                        }
-                    }
-                }
-                Text { text: "نام مخاطب"; color: Theme.text-muted; font-family: Theme.font-family; font-size: 12px; horizontal-alignment: right; }
-                Rectangle {
-                    height: 38px;
-                    background: Theme.surface;
-                    border-radius: Theme.radius-control;
-                    border-width: 1px;
-                    border-color: Theme.border;
-                    HorizontalLayout {
-                        padding-left: 10px;
-                        padding-right: 10px;
-                        cname-input := TextInput {
-                            horizontal-alignment: right;
-                            color: Theme.text-primary;
-                            font-family: Theme.font-family;
-                            font-size: 14px;
-                        }
-                    }
-                }
-                HorizontalLayout {
-                    spacing: 10px;
-                    PrimaryButton {
-                        width: 170px;
-                        text: "افزودن اعتماد";
-                        clicked => {
-                            root.add-trusted-contact(fp-input.text, cname-input.text);
-                        }
-                    }
-                    SecondaryButton {
-                        width: 170px;
-                        text: "لغو اعتماد";
-                        clicked => {
-                            root.revoke-trusted-contact(fp-input.text);
-                        }
-                    }
-                }
-                for line in root.trusted-contacts: Text {
-                    text: line;
-                    color: Theme.text-primary;
-                    font-family: Theme.font-family;
-                    font-size: 13px;
-                    horizontal-alignment: right;
                 }
             }
         }
+    }
 
-        // Right navigation rail (RTL start edge), UI_UX §4.
-        Rectangle {
-            width: 224px;
-            background: Theme.panel;
-            border-radius: Theme.radius-card;
-            border-width: 1px;
-            border-color: Theme.border;
+    // --- Mobile overlays (UI_UX §5) -------------------------------------
+    if root.width < 720px: MobileBottomNav {
+        x: 12px;
+        width: root.width - 24px;
+        y: root.height - self.height - 12px;
+        active-page: root.selected-page;
+        selected(page) => {
+            root.navigate(page);
+        }
+        more-clicked => {
+            root.more-open = true;
+        }
+    }
 
-            VerticalLayout {
-                padding: 12px;
-                spacing: 6px;
-                Text {
-                    text: "پیوند";
-                    color: Theme.text-primary;
-                    font-family: Theme.font-family;
-                    font-size: 18px;
-                    font-weight: 700;
-                    horizontal-alignment: right;
-                }
-                NavItem { label: "نمای کلی"; active: root.selected-page == 0; activated => { root.navigate(0); } }
-                NavItem { label: "اسناد"; active: root.selected-page == 1; activated => { root.navigate(1); } }
-                NavItem { label: "سند جدید"; active: root.selected-page == 2; activated => { root.navigate(2); } }
-                NavItem { label: "امضاها"; active: root.selected-page == 3; activated => { root.navigate(3); } }
-                NavItem { label: "بررسی اصالت"; active: root.selected-page == 4; activated => { root.navigate(4); } }
-                NavItem { label: "هویت‌های من"; active: root.selected-page == 5; activated => { root.navigate(5); } }
-                NavItem { label: "مخاطبان مورد اعتماد"; active: root.selected-page == 6; activated => { root.navigate(6); } }
-                NavItem { label: "تنظیمات"; active: root.selected-page == 7; activated => { root.navigate(7); } }
-                Rectangle { vertical-stretch: 1; background: transparent; }
-                Text {
-                    text: "آفلاین — بدون سرور";
-                    color: Theme.text-muted;
-                    font-family: Theme.font-family;
-                    font-size: 11px;
-                    horizontal-alignment: right;
-                }
+    if root.more-open: Rectangle {
+        x: 0px;
+        y: 0px;
+        width: root.width;
+        height: root.height;
+        background: #80000000;
+        TouchArea {
+            clicked => {
+                root.more-open = false;
             }
         }
+    }
+
+    if root.more-open: BottomSheet {
+        x: 0px;
+        width: root.width;
+        y: root.height - self.height;
+        active-page: root.selected-page;
+        selected(page) => {
+            root.navigate(page);
+            root.more-open = false;
+        }
+    }
+
+    // --- Command palette (Ctrl+K, UI_UX §4) -----------------------------
+    palette := SearchPalette {
+        x: 0px;
+        y: 0px;
+        width: root.width;
+        height: root.height;
+        visible: root.palette-open;
+        query <=> root.search-query;
+        titles: root.document-titles;
+        document-picked(title) => {
+            root.palette-open = false;
+            root.search-query = "";
+            root.search-changed("");
+            root.open-document(title);
+            root.navigate(1);
+        }
+        command-picked(page) => {
+            root.palette-open = false;
+            root.search-query = "";
+            root.search-changed("");
+            root.navigate(page);
+        }
+        closed => {
+            root.palette-open = false;
+            root.search-query = "";
+            root.search-changed("");
+        }
+    }
+
+    // --- Revoke-trust confirmation (UI_UX §7 Dialog) --------------------
+    Dialog {
+        x: 0px;
+        y: 0px;
+        width: root.width;
+        height: root.height;
+        visible: root.confirm-revoke-open;
+        title: "لغو اعتماد مخاطب";
+        message: "اعتماد محلی به این مخاطب لغو می‌شود و از این پس امضاهای او دیگر به‌صورت خودکار مورد اعتماد شناخته نمی‌شوند. ادامه می‌دهید؟";
+        confirm-text: "لغو اعتماد";
+        confirmed => {
+            root.revoke-trusted-contact(root.pending-revoke-fingerprint);
+            root.confirm-revoke-open = false;
+        }
+        cancelled => {
+            root.confirm-revoke-open = false;
+        }
+    }
+
+    // --- Toast feedback for Rust status messages ------------------------
+    toast := Toast {
+        x: (root.width - self.width) / 2;
+        width: min(360px, root.width - 48px);
+        y: root.width < 720px ? root.height - self.height - 88px : root.height - self.height - 20px;
+        message: root.action-status;
     }
 }

@@ -26,6 +26,8 @@ signing = [
     "dep:payvand-pdf",
     "payvand-identity/rustcrypto",
     "payvand-pdf/pdf-signer",
+    "dep:payvand-pdf-create",
+    "payvand-pdf-create/printpdf",
     "payvand-platform/native-picker",
     "dep:payvand-storage",
 ]
@@ -38,6 +40,7 @@ payvand-application = { path = "../../crates/payvand-application", optional = tr
 payvand-crypto = { path = "../../crates/payvand-crypto", optional = true }
 payvand-identity = { path = "../../crates/payvand-identity", optional = true }
 payvand-pdf = { path = "../../crates/payvand-pdf", optional = true }
+payvand-pdf-create = { path = "../../crates/payvand-pdf-create", optional = true }
 payvand-storage = { path = "../../crates/payvand-storage", features = ["sqlite"], optional = true }
 
 # Desktop (Linux/Windows/macOS/iOS): winit backend, femtovg + software
