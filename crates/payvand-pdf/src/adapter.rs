@@ -192,9 +192,29 @@ impl PdfSignatureEngine for PdfSignerEngine {
             return Err(SigningError::Signer(SignerError::Unavailable));
         };
 
+        let appearance_text = request
+            .visible_appearance_text
+            .clone()
+            .filter(|text| !text.trim().is_empty())
+            .unwrap_or_else(|| request.signer_identity_id.clone());
         let options = pdf_signer::SignOptions {
             pades_level: pdf_signer::PadesLevel::Bb,
             reason: request.visible_appearance_text.clone(),
+            name: request.signer_name.clone(),
+            location: request.sign_location.clone(),
+            appearance: request.visible_appearance.then_some(pdf_signer::Appearance {
+                page: 1,
+                x: 36.0,
+                y: 36.0,
+                width: 320.0,
+                height: 52.0,
+                font_size: 10.0,
+                text: appearance_text,
+                border: true,
+                font: None,
+                image: None,
+                image_rect: None,
+            }),
             ..pdf_signer::SignOptions::default()
         };
 

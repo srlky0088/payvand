@@ -22,10 +22,10 @@ pub use sqlite::SqliteDocumentStore;
 pub use sqlite::SqliteTrustStore;
 
 use json::JsonValue;
-use payvand_application::{DocumentStore, TrustStore};
+use payvand_application::{DocumentStore, IdentityRegistryStore, TrustStore};
 use payvand_domain::{
-    Document, DocumentKind, DocumentStatus, Participant, ParticipantRole, TrustLevel,
-    TrustedContact,
+    Document, DocumentKind, DocumentStatus, FinancialTerms, Participant, ParticipantRole,
+    RegisteredIdentity, TrustLevel, TrustedContact,
 };
 use std::cell::RefCell;
 use std::path::{Path, PathBuf};
@@ -112,6 +112,17 @@ pub fn document_to_json(document: &Document) -> JsonValue {
                 None => JsonValue::Null,
             },
         ),
+        (
+            "financial",
+            match &document.financial {
+                Some(terms) => gently_object(vec![
+                    ("amount", JsonValue::Str(terms.amount.clone())),
+                    ("currency", JsonValue::Str(terms.currency.clone())),
+                    ("terms", JsonValue::Str(terms.terms.clone())),
+                ]),
+                None => JsonValue::Null,
+            },
+        ),
         ("id", JsonValue::Str(document.id.clone())),
         ("kind", kind_to_json(&document.kind)),
         ("language", JsonValue::Str(document.language.clone())),
@@ -181,6 +192,13 @@ pub fn document_from_json(value: &JsonValue) -> Option<Document> {
             .get("financial_note")
             .and_then(JsonValue::as_str)
             .map(ToOwned::to_owned),
+        financial: value.get("financial").and_then(|financial| {
+            Some(FinancialTerms {
+                amount: financial.get("amount")?.as_str()?.to_owned(),
+                currency: financial.get("currency")?.as_str()?.to_owned(),
+                terms: financial.get("terms")?.as_str()?.to_owned(),
+            })
+        }),
         status: value
             .get("status")
             .and_then(JsonValue::as_str)
@@ -520,6 +538,167 @@ impl TrustStore for JsonFileTrustStore {
     }
 }
 
+// ---------------------------------------------------------------------------
+// RegisteredIdentity <-> JSON
+// ---------------------------------------------------------------------------
+
+pub(crate) fn identity_to_json(identity: &RegisteredIdentity) -> JsonValue {
+    gently_object(vec![
+        ("created_unix", JsonValue::Number(identity.created_unix)),
+        (
+            "fingerprint_sha256_hex",
+            JsonValue::Str(identity.fingerprint_sha256_hex.clone()),
+        ),
+        ("id", JsonValue::Str(identity.id.clone())),
+        ("p12_path", JsonValue::Str(identity.p12_path.clone())),
+        ("subject_name", JsonValue::Str(identity.subject_name.clone())),
+    ])
+}
+
+pub(crate) fn identity_from_json(value: &JsonValue) -> Option<RegisteredIdentity> {
+    RegisteredIdentity::new(
+        value.get("id")?.as_str()?.to_owned(),
+        value.get("subject_name")?.as_str()?.to_owned(),
+        value.get("fingerprint_sha256_hex")?.as_str()?.to_owned(),
+        value.get("p12_path")?.as_str()?.to_owned(),
+        value.get("created_unix")?.as_i64()?,
+    )
+    .ok()
+}
+
+/// Process-local identity registry for tests and demos.
+#[derive(Debug, Default)]
+pub struct InMemoryIdentityRegistry {
+    identities: RefCell<Vec<RegisteredIdentity>>,
+}
+
+impl InMemoryIdentityRegistry {
+    #[must_use]
+    pub fn new() -> Self {
+        Self::default()
+    }
+}
+
+impl IdentityRegistryStore for InMemoryIdentityRegistry {
+    fn save_identity(&self, identity: &RegisteredIdentity) -> Result<(), String> {
+        let mut identities = self.identities.borrow_mut();
+        if let Some(existing) = identities
+            .iter_mut()
+            .find(|existing| existing.id == identity.id)
+        {
+            *existing = identity.clone();
+        } else {
+            identities.push(identity.clone());
+        }
+        Ok(())
+    }
+
+    fn load_identity(&self, id: &str) -> Result<Option<RegisteredIdentity>, String> {
+        Ok(self.identities.borrow().iter().find(|i| i.id == id).cloned())
+    }
+
+    fn list_identities(&self) -> Result<Vec<RegisteredIdentity>, String> {
+        Ok(self.identities.borrow().clone())
+    }
+
+    fn delete_identity(&self, id: &str) -> Result<(), String> {
+        self.identities.borrow_mut().retain(|i| i.id != id);
+        Ok(())
+    }
+}
+
+/// JSON file identity registry: `{"version":1,"identities":[...]}`,
+/// written atomically with owner-only permissions. Public metadata
+/// only — never key material or passwords.
+#[derive(Debug, Clone)]
+pub struct JsonFileIdentityRegistry {
+    path: PathBuf,
+}
+
+impl JsonFileIdentityRegistry {
+    #[must_use]
+    pub fn new(path: impl Into<PathBuf>) -> Self {
+        Self { path: path.into() }
+    }
+
+    #[must_use]
+    pub fn path(&self) -> &Path {
+        &self.path
+    }
+
+    fn read_all(&self) -> Result<Vec<RegisteredIdentity>, String> {
+        if !self.path.exists() {
+            return Ok(Vec::new());
+        }
+        let text = std::fs::read_to_string(&self.path)
+            .map_err(|err| format!("cannot read identity registry: {err}"))?;
+        if text.trim().is_empty() {
+            return Ok(Vec::new());
+        }
+        let parsed = json::parse(&text).ok_or("identity registry is not valid JSON")?;
+        let identities = parsed
+            .get("identities")
+            .and_then(JsonValue::as_array)
+            .ok_or("identity registry has no identities array")?;
+        identities
+            .iter()
+            .map(|item| {
+                identity_from_json(item)
+                    .ok_or_else(|| "identity registry has a malformed identity".to_owned())
+            })
+            .collect()
+    }
+
+    fn write_all(&self, identities: &[RegisteredIdentity]) -> Result<(), String> {
+        let root = gently_object(vec![
+            (
+                "identities",
+                JsonValue::Array(identities.iter().map(identity_to_json).collect()),
+            ),
+            ("version", JsonValue::Number(STORE_VERSION)),
+        ]);
+        let text = root.to_json_string();
+        let parent = self
+            .path
+            .parent()
+            .filter(|parent| !parent.as_os_str().is_empty())
+            .unwrap_or_else(|| Path::new("."));
+        std::fs::create_dir_all(parent)
+            .map_err(|err| format!("cannot create identity registry directory: {err}"))?;
+        let tmp_path = parent.join(".payvand-identities.tmp");
+        write_with_owner_only_permissions(&tmp_path, &text)?;
+        std::fs::rename(&tmp_path, &self.path)
+            .map_err(|err| format!("cannot replace identity registry: {err}"))?;
+        Ok(())
+    }
+}
+
+impl IdentityRegistryStore for JsonFileIdentityRegistry {
+    fn save_identity(&self, identity: &RegisteredIdentity) -> Result<(), String> {
+        let mut identities = self.read_all()?;
+        if let Some(existing) = identities.iter_mut().find(|i| i.id == identity.id) {
+            *existing = identity.clone();
+        } else {
+            identities.push(identity.clone());
+        }
+        self.write_all(&identities)
+    }
+
+    fn load_identity(&self, id: &str) -> Result<Option<RegisteredIdentity>, String> {
+        Ok(self.read_all()?.into_iter().find(|i| i.id == id))
+    }
+
+    fn list_identities(&self) -> Result<Vec<RegisteredIdentity>, String> {
+        self.read_all()
+    }
+
+    fn delete_identity(&self, id: &str) -> Result<(), String> {
+        let mut identities = self.read_all()?;
+        identities.retain(|i| i.id != id);
+        self.write_all(&identities)
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -608,6 +787,54 @@ mod tests {
         let json = document_to_json(&document).to_json_string();
         let parsed = json::parse(&json).unwrap();
         assert_eq!(document_from_json(&parsed), Some(document));
+    }
+
+    #[test]
+    fn document_json_roundtrips_financial_terms() {
+        let mut document = sample_document();
+        document.financial = Some(
+            FinancialTerms::new("۵۰٬۰۰۰ تومان", "IRR", "تسویه نقدی").unwrap(),
+        );
+        let json = document_to_json(&document).to_json_string();
+        let parsed = json::parse(&json).unwrap();
+        assert_eq!(document_from_json(&parsed), Some(document));
+    }
+
+    fn sample_identity() -> RegisteredIdentity {
+        RegisteredIdentity::new(
+            "signer-1",
+            "علی رضایی",
+            &"AB".repeat(32),
+            "/home/user/keys/signer-1.p12",
+            1_700_000_000,
+        )
+        .unwrap()
+    }
+
+    #[test]
+    fn identity_registry_crud_in_memory_and_json_file() {
+        let identity = sample_identity();
+        let memory = InMemoryIdentityRegistry::new();
+        memory.save_identity(&identity).unwrap();
+        assert_eq!(memory.load_identity("signer-1").unwrap(), Some(identity.clone()));
+        assert_eq!(memory.list_identities().unwrap().len(), 1);
+        memory.delete_identity("signer-1").unwrap();
+        assert_eq!(memory.load_identity("signer-1").unwrap(), None);
+
+        let dir =
+            std::env::temp_dir().join(format!("payvand-identity-test-{}", std::process::id()));
+        let path = dir.join("identities.json");
+        let _ = std::fs::remove_dir_all(&dir);
+        let store = JsonFileIdentityRegistry::new(&path);
+        store.save_identity(&identity).unwrap();
+        assert_eq!(
+            JsonFileIdentityRegistry::new(&path)
+                .load_identity("signer-1")
+                .unwrap(),
+            Some(identity)
+        );
+        assert!(!dir.join(".payvand-identities.tmp").exists());
+        let _ = std::fs::remove_dir_all(&dir);
     }
 
     #[test]

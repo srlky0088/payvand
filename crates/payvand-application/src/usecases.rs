@@ -1,12 +1,12 @@
 //! Synchronous use-cases called by the UI/composition root.
 
 use crate::ports::{
-    DocumentSigner, DocumentStore, PdfSignatureEngine, SignPdfRequest, SignedPdf, SigningError,
-    TrustStore, VerifyError,
+    DocumentSigner, DocumentStore, IdentityRegistryStore, PdfSignatureEngine, SignPdfRequest,
+    SignedPdf, SigningError, TrustStore, VerifyError,
 };
 use payvand_domain::{
-    Document, DocumentKind, DocumentStatus, DomainError, OverallStatus, TrustLevel, TrustedContact,
-    VerificationReport, is_sha256_hex,
+    Document, DocumentKind, DocumentStatus, DomainError, FinancialTerms, OverallStatus,
+    RegisteredIdentity, TrustLevel, TrustedContact, VerificationReport, is_sha256_hex,
 };
 use std::fmt;
 use std::path::Path;
@@ -92,6 +92,82 @@ impl From<SigningError> for SignDocumentError {
 }
 
 /// Sign a PDF through the engine port after enforcing confirmation.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum ReviseDocumentError {
+    NotFound(String),
+    Domain(DomainError),
+    Store(String),
+}
+
+impl fmt::Display for ReviseDocumentError {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        match self {
+            Self::NotFound(id) => write!(f, "document not found: {id}"),
+            Self::Domain(err) => write!(f, "{err}"),
+            Self::Store(msg) => write!(f, "storage error: {msg}"),
+        }
+    }
+}
+
+impl std::error::Error for ReviseDocumentError {}
+
+/// Edit a document's content (SPEC section 4). Every edit creates a
+/// new revision: an unsigned document is edited in place with its
+/// revision bumped (and returned to draft), while editing a signed
+/// revision keeps that revision's record untouched apart from the
+/// `Superseded` status and stores the edit as a new draft revision.
+/// Signed PDF bytes are never rewritten.
+pub struct ReviseDocument<'a> {
+    pub store: &'a dyn DocumentStore,
+}
+
+impl ReviseDocument<'_> {
+    /// # Errors
+    /// [`ReviseDocumentError`] when the document does not exist, the
+    /// new title is blank, or persistence fails.
+    pub fn execute(
+        &self,
+        id: &str,
+        title: &str,
+        subject: &str,
+        body: &str,
+        financial: Option<FinancialTerms>,
+        now_unix: i64,
+    ) -> Result<Document, ReviseDocumentError> {
+        let mut document = self
+            .store
+            .load_document(id)
+            .map_err(ReviseDocumentError::Store)?
+            .ok_or_else(|| ReviseDocumentError::NotFound(id.to_owned()))?;
+        if title.trim().is_empty() {
+            return Err(ReviseDocumentError::Domain(DomainError::EmptyTitle));
+        }
+        let was_signed = document.status.is_signed();
+        let previous_revision = document.revision;
+        let new_revision = previous_revision.saturating_add(1);
+        let mut previous = document.clone();
+        document.title = title.to_owned();
+        document.subject = subject.to_owned();
+        document.body = body.to_owned();
+        document.financial = financial;
+        document.revision = new_revision;
+        document.status = DocumentStatus::Draft;
+        if was_signed {
+            previous.status = DocumentStatus::Superseded;
+            self.store
+                .save_document(&previous)
+                .map_err(ReviseDocumentError::Store)?;
+            document.id = format!("{}-r{new_revision}", previous.id);
+            document.created_unix = now_unix;
+            document.source_path = None;
+        }
+        self.store
+            .save_document(&document)
+            .map_err(ReviseDocumentError::Store)?;
+        Ok(document)
+    }
+}
+
 pub struct SignDocument<'a> {
     pub engine: &'a dyn PdfSignatureEngine,
 }
@@ -270,6 +346,91 @@ impl ListTrustedContacts<'_> {
         let mut contacts = self.store.list_contacts().map_err(TrustStoreError::Store)?;
         contacts.sort_by(|a, b| a.fingerprint_sha256_hex.cmp(&b.fingerprint_sha256_hex));
         Ok(contacts)
+    }
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum IdentityRegistryError {
+    Domain(DomainError),
+    Store(String),
+}
+
+impl fmt::Display for IdentityRegistryError {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        match self {
+            Self::Domain(err) => write!(f, "{err}"),
+            Self::Store(msg) => write!(f, "storage error: {msg}"),
+        }
+    }
+}
+
+impl std::error::Error for IdentityRegistryError {}
+
+/// Register a locally held identity by its public metadata
+/// (SPEC section 6.1). The `.p12` file itself stays user-controlled;
+/// only its path and public fingerprint are recorded.
+pub struct RegisterIdentity<'a> {
+    pub store: &'a dyn IdentityRegistryStore,
+}
+
+impl RegisterIdentity<'_> {
+    /// # Errors
+    /// [`IdentityRegistryError`] on malformed registration data or
+    /// a storage failure.
+    pub fn execute(
+        &self,
+        id: &str,
+        subject_name: &str,
+        fingerprint_sha256_hex: &str,
+        p12_path: &str,
+        created_unix: i64,
+    ) -> Result<RegisteredIdentity, IdentityRegistryError> {
+        let identity = RegisteredIdentity::new(
+            id,
+            subject_name,
+            fingerprint_sha256_hex,
+            p12_path,
+            created_unix,
+        )
+        .map_err(IdentityRegistryError::Domain)?;
+        self.store
+            .save_identity(&identity)
+            .map_err(IdentityRegistryError::Store)?;
+        Ok(identity)
+    }
+}
+
+/// List registered identities, ordered by id.
+pub struct ListIdentities<'a> {
+    pub store: &'a dyn IdentityRegistryStore,
+}
+
+impl ListIdentities<'_> {
+    /// # Errors
+    /// [`IdentityRegistryError`] when the registry cannot be read.
+    pub fn execute(&self) -> Result<Vec<RegisteredIdentity>, IdentityRegistryError> {
+        let mut identities = self
+            .store
+            .list_identities()
+            .map_err(IdentityRegistryError::Store)?;
+        identities.sort_by(|a, b| a.id.cmp(&b.id));
+        Ok(identities)
+    }
+}
+
+/// Remove a registry entry. The referenced `.p12` file is never
+/// touched; this only forgets the local registration.
+pub struct RemoveIdentity<'a> {
+    pub store: &'a dyn IdentityRegistryStore,
+}
+
+impl RemoveIdentity<'_> {
+    /// # Errors
+    /// [`IdentityRegistryError`] when the registry cannot be written.
+    pub fn execute(&self, id: &str) -> Result<(), IdentityRegistryError> {
+        self.store
+            .delete_identity(id)
+            .map_err(IdentityRegistryError::Store)
     }
 }
 
@@ -512,6 +673,9 @@ mod tests {
             expected_pdf_sha256_hex: "ab".repeat(32),
             signer_identity_id: "identity-1".to_owned(),
             visible_appearance_text: None,
+            signer_name: None,
+            sign_location: None,
+            visible_appearance: false,
         }
     }
 
@@ -754,5 +918,163 @@ mod tests {
         let again = export.execute(&path, None, 1_700_000_003).unwrap();
         assert_eq!(zip, again);
         let _ = std::fs::remove_file(&path);
+    }
+
+    fn sample_stored_document(status: DocumentStatus, revision: u32) -> Document {
+        let mut document = Document::new(
+            "doc-1",
+            "عنوان اصلی",
+            "موضوع اصلی",
+            DocumentKind::Agreement,
+            "متن اصلی",
+            Vec::new(),
+            1_700_000_000,
+        )
+        .unwrap();
+        document.status = status;
+        document.revision = revision;
+        document
+    }
+
+    #[test]
+    fn revise_unsigned_document_bumps_revision_in_place() {
+        let store = FakeDocumentStore {
+            documents: std::cell::RefCell::new(Vec::new()),
+        };
+        store
+            .save_document(&sample_stored_document(
+                DocumentStatus::ReadyForSignature,
+                1,
+            ))
+            .unwrap();
+        let financial =
+            FinancialTerms::new("۱۰۰ تومان", "IRR", "پرداخت کامل").unwrap();
+        let revised = ReviseDocument { store: &store }
+            .execute(
+                "doc-1",
+                "عنوان جدید",
+                "موضوع جدید",
+                "متن جدید",
+                Some(financial.clone()),
+                1_700_000_100,
+            )
+            .unwrap();
+        assert_eq!(revised.id, "doc-1");
+        assert_eq!(revised.revision, 2);
+        assert_eq!(revised.status, DocumentStatus::Draft);
+        assert_eq!(revised.title, "عنوان جدید");
+        assert_eq!(revised.financial, Some(financial));
+        assert_eq!(
+            store.list_documents().unwrap().len(),
+            1,
+            "unsigned revision stays a single record"
+        );
+    }
+
+    #[test]
+    fn revise_signed_document_supersedes_previous_revision() {
+        let store = FakeDocumentStore {
+            documents: std::cell::RefCell::new(Vec::new()),
+        };
+        store
+            .save_document(&sample_stored_document(
+                DocumentStatus::PartiallySigned,
+                2,
+            ))
+            .unwrap();
+        let revised = ReviseDocument { store: &store }
+            .execute("doc-1", "نسخه تازه", "", "متن تازه", None, 1_700_000_200)
+            .unwrap();
+        assert_eq!(revised.id, "doc-1-r3");
+        assert_eq!(revised.revision, 3);
+        assert_eq!(revised.status, DocumentStatus::Draft);
+        assert_eq!(revised.created_unix, 1_700_000_200);
+        let previous = store.load_document("doc-1").unwrap().unwrap();
+        assert_eq!(previous.status, DocumentStatus::Superseded);
+        assert_eq!(previous.revision, 2);
+        assert_eq!(previous.title, "عنوان اصلی");
+        assert_eq!(store.list_documents().unwrap().len(), 2);
+    }
+
+    #[test]
+    fn revise_missing_or_blank_title_is_rejected() {
+        let store = FakeDocumentStore {
+            documents: std::cell::RefCell::new(Vec::new()),
+        };
+        let revise = ReviseDocument { store: &store };
+        assert_eq!(
+            revise.execute("nope", "t", "", "", None, 0),
+            Err(ReviseDocumentError::NotFound("nope".to_owned()))
+        );
+        store
+            .save_document(&sample_stored_document(DocumentStatus::Draft, 1))
+            .unwrap();
+        assert_eq!(
+            revise.execute("doc-1", "  ", "", "", None, 0),
+            Err(ReviseDocumentError::Domain(DomainError::EmptyTitle))
+        );
+    }
+
+    struct FakeIdentityRegistry {
+        identities: std::cell::RefCell<Vec<RegisteredIdentity>>,
+    }
+
+    impl crate::ports::IdentityRegistryStore for FakeIdentityRegistry {
+        fn save_identity(
+            &self,
+            identity: &RegisteredIdentity,
+        ) -> Result<(), String> {
+            self.identities.borrow_mut().push(identity.clone());
+            Ok(())
+        }
+
+        fn load_identity(&self, id: &str) -> Result<Option<RegisteredIdentity>, String> {
+            Ok(self
+                .identities
+                .borrow()
+                .iter()
+                .find(|i| i.id == id)
+                .cloned())
+        }
+
+        fn list_identities(&self) -> Result<Vec<RegisteredIdentity>, String> {
+            Ok(self.identities.borrow().clone())
+        }
+
+        fn delete_identity(&self, id: &str) -> Result<(), String> {
+            self.identities.borrow_mut().retain(|i| i.id != id);
+            Ok(())
+        }
+    }
+
+    #[test]
+    fn identity_registry_lifecycle_and_validation() {
+        let store = FakeIdentityRegistry {
+            identities: std::cell::RefCell::new(Vec::new()),
+        };
+        let register = RegisterIdentity { store: &store };
+        assert!(matches!(
+            register.execute("bad", "x", "zz", "/tmp/x.p12", 0),
+            Err(IdentityRegistryError::Domain(
+                DomainError::InvalidFingerprint
+            ))
+        ));
+        register
+            .execute("signer-b", "دوم", &"CD".repeat(32), "/tmp/b.p12", 2)
+            .unwrap();
+        let registered = register
+            .execute("signer-a", "اول", &"ab".repeat(32), "/tmp/a.p12", 1)
+            .unwrap();
+        assert_eq!(registered.fingerprint_sha256_hex, "ab".repeat(32));
+        let list = ListIdentities { store: &store }.execute().unwrap();
+        assert_eq!(list.len(), 2);
+        assert_eq!(list[0].id, "signer-a");
+        RemoveIdentity { store: &store }
+            .execute("signer-a")
+            .unwrap();
+        let remaining = ListIdentities { store: &store }.execute().unwrap();
+        assert_eq!(remaining.len(), 1);
+        assert_eq!(remaining[0].id, "signer-b");
+        assert_eq!(remaining[0].fingerprint_sha256_hex, "cd".repeat(32));
     }
 }

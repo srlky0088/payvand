@@ -347,6 +347,9 @@ fn cmd_sign(args: &[String]) -> Result<String, String> {
                 expected_pdf_sha256_hex: expected,
                 signer_identity_id: identity_id,
                 visible_appearance_text: flag_value(args, "--reason"),
+                signer_name: flag_value(args, "--signer-name"),
+                sign_location: flag_value(args, "--location"),
+                visible_appearance: has_flag(args, "--visible"),
             },
             &imported.signer,
         )

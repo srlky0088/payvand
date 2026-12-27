@@ -414,6 +414,9 @@ fn gui_execute_sign(
         expected_pdf_sha256_hex: digest_hex.clone(),
         signer_identity_id: signer.summary.id.clone(),
         visible_appearance_text: None,
+        signer_name: None,
+        sign_location: None,
+        visible_appearance: false,
     };
     let confirmation = payvand_application::ConfirmSigning {
         confirmed_pdf_sha256_hex: digest_hex,
