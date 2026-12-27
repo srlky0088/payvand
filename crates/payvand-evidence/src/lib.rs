@@ -371,8 +371,7 @@ mod tests {
     #[test]
     fn empty_signer_fingerprint_means_unknown_and_is_dropped() {
         let manifest =
-            EvidenceManifest::new("d", "t", "ab".repeat(32), &[String::new()], false, 0)
-                .unwrap();
+            EvidenceManifest::new("d", "t", "ab".repeat(32), &[String::new()], false, 0).unwrap();
         assert_eq!(
             manifest.signer_fingerprints_sha256_hex,
             Vec::<String>::new()
