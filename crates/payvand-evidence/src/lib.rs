@@ -69,16 +69,25 @@ impl EvidenceManifest {
         if !is_sha256_hex(&pdf_sha256_hex) {
             return Err(EvidenceError::InvalidPdfHash);
         }
+        let mut normalized_fingerprints = Vec::with_capacity(signer_fingerprints_sha256_hex.len());
         for fingerprint in &signer_fingerprints_sha256_hex {
+            if fingerprint.is_empty() {
+                // The pdf_signer adapter cannot expose signer
+                // certificates; an empty fingerprint means the
+                // signer is unknown, not malformed data. Unknown
+                // signers are omitted from the canonical manifest.
+                continue;
+            }
             if !is_sha256_hex(fingerprint) {
                 return Err(EvidenceError::InvalidFingerprint);
             }
+            normalized_fingerprints.push(fingerprint.to_ascii_lowercase());
         }
         Ok(Self {
             document_id,
             document_title: document_title.into(),
             pdf_sha256_hex,
-            signer_fingerprints_sha256_hex,
+            signer_fingerprints_sha256_hex: normalized_fingerprints,
             has_timestamp_token,
             created_unix,
         })
@@ -357,6 +366,24 @@ mod tests {
             EvidenceManifest::new("d", "t", "ab".repeat(32), vec!["zz".to_owned()], false, 0),
             Err(EvidenceError::InvalidFingerprint)
         );
+    }
+
+    #[test]
+    fn empty_signer_fingerprint_means_unknown_and_is_dropped() {
+        let manifest =
+            EvidenceManifest::new("d", "t", "ab".repeat(32), vec![String::new()], false, 0)
+                .unwrap();
+        assert_eq!(manifest.signer_fingerprints_sha256_hex, Vec::<String>::new());
+        let mixed = EvidenceManifest::new(
+            "d",
+            "t",
+            "ab".repeat(32),
+            vec![String::new(), "CD".repeat(32)],
+            false,
+            0,
+        )
+        .unwrap();
+        assert_eq!(mixed.signer_fingerprints_sha256_hex, vec!["cd".repeat(32)]);
     }
 
     #[test]
