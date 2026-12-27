@@ -655,6 +655,7 @@ fn gui_execute_sign(
         signer_name: Some(signer.summary.subject_name.clone()),
         sign_location: (!location.trim().is_empty()).then_some(location),
         visible_appearance: ui.get_sign_visible(),
+        timestamp_url: None,
     };
     let confirmation = payvand_application::ConfirmSigning {
         confirmed_pdf_sha256_hex: digest_hex,

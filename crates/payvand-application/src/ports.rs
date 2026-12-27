@@ -134,6 +134,10 @@ pub struct SignPdfRequest {
     pub sign_location: Option<String>,
     /// Draw a visible signature appearance box on page 1.
     pub visible_appearance: bool,
+    /// Optional RFC 3161 Time-Stamping Authority URL. When set, the
+    /// signature carries a timestamp token (PAdES B-T); when empty,
+    /// the signature is PAdES B-B.
+    pub timestamp_url: Option<String>,
 }
 
 /// Result of a successful signature append.

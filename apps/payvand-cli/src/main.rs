@@ -51,6 +51,7 @@ Usage:
   payvand-cli sign --pdf <path> --out <path> --p12 <path> --confirm
       [--identity <id>] [--password-env <VAR>] [--reason <text>]
       [--signer-name <text>] [--location <text>] [--visible]
+      [--timestamp-url <url>]   (RFC 3161 signature timestamp, PAdES B-T)
       [--db <path> --document <id>]   (sequential signing: refuses a
       duplicate signer, tracks the signing plan in the document store)
   payvand-cli verify --pdf <path> [--db <path>]   (--db enables local trust promotion)
@@ -445,6 +446,7 @@ fn cmd_sign(args: &[String]) -> Result<String, String> {
         signer_name: flag_value(args, "--signer-name"),
         sign_location: flag_value(args, "--location"),
         visible_appearance: has_flag(args, "--visible"),
+        timestamp_url: flag_value(args, "--timestamp-url"),
     };
     let confirmation = payvand_application::ConfirmSigning {
         confirmed_pdf_sha256_hex: expected,
