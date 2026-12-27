@@ -145,12 +145,13 @@ jobs:
                       for sec in re.findall(rb'beginbfchar(.*?)endbfchar', d, re.S):
                           for code, uni in re.findall(rb'<([0-9A-Fa-f]+)>\s*<([0-9A-Fa-f]+)>', sec):
                               cmap[int(code, 16)] = bytes.fromhex(uni.decode()).decode('utf-16-be')
-                      for lo, hi, st in re.findall(rb'<([0-9A-Fa-f]+)>\s*<([0-9A-Fa-f]+)>\s*<([0-9A-Fa-f]+)>', d):
-                          lo, hi = int(lo, 16), int(hi, 16)
-                          base = bytes.fromhex(st.decode()).decode('utf-16-be')
-                          if len(base) == 1 and hi - lo < 512:
-                              for k in range(hi - lo + 1):
-                                  cmap[lo + k] = chr(ord(base) + k)
+                      for sec in re.findall(rb'beginbfrange(.*?)endbfrange', d, re.S):
+                          for lo, hi, st in re.findall(rb'<([0-9A-Fa-f]+)>\s*<([0-9A-Fa-f]+)>\s*<([0-9A-Fa-f]+)>', sec):
+                              lo, hi = int(lo, 16), int(hi, 16)
+                              base = bytes.fromhex(st.decode()).decode('utf-16-be')
+                              if len(base) == 1 and hi - lo < 512:
+                                  for k in range(hi - lo + 1):
+                                      cmap.setdefault(lo + k, chr(ord(base) + k))
                   seg = 'noseg'
                   for d in streams:
                       seq = []
