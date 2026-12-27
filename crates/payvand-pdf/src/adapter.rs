@@ -366,9 +366,7 @@ impl PdfSignatureEngine for PdfSignerEngine {
             None
         };
         let (pades_level, tsa_url) = match &request.timestamp_url {
-            Some(url) if !url.trim().is_empty() => {
-                (pdf_signer::PadesLevel::Bt, Some(url.clone()))
-            }
+            Some(url) if !url.trim().is_empty() => (pdf_signer::PadesLevel::Bt, Some(url.clone())),
             _ => (pdf_signer::PadesLevel::Bb, None),
         };
         let options = pdf_signer::SignOptions {
