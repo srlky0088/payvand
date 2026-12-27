@@ -5,7 +5,7 @@
 //! `pdf_signer` adapter gate passes in CI (see `docs/PHASE0_REPORT.md`).
 
 use payvand_application::DocumentStore as _;
-use payvand_domain::{Document, DocumentKind, Participant, ParticipantRole, TrustLevel};
+use payvand_domain::{Document, DocumentKind, FinancialTerms, Participant, ParticipantRole, TrustLevel};
 use payvand_platform::{Clock as _, SystemClock};
 use std::path::PathBuf;
 use std::process::ExitCode;
@@ -19,8 +19,12 @@ Usage:
       [--subject <text>] [--kind agreement|commitment|request|consent|declaration|notice|minutes|custom:<name>]
       [--body <text>] [--participant <name>:<author|signer|witness|recipient> ...]
       [--template <id>]   (fills title/subject/body/kind defaults; see templates list)
+      [--amount <text>] [--currency <text>] [--terms <text>]   (optional financial section)
   payvand-cli documents list --db <path>
   payvand-cli documents show --db <path> --id <id>
+  payvand-cli documents revise --db <path> --id <id> [--title <text>] [--subject <text>]
+      [--body <text>] [--amount <text>] [--currency <text>] [--terms <text>] [--clear-financial]
+      (every edit creates a new revision; signed revisions are superseded, never rewritten)
   payvand-cli documents import --db <path> --id <id> --pdf <path>   (signing build)
   payvand-cli templates list
   payvand-cli trust add --db <path> --fingerprint <64-hex> --name <text>
@@ -38,8 +42,13 @@ Usage:
       [--password-env <VAR>] [--consent-legacy]
   payvand-cli identity share --p12 <path>
       [--identity <id>] [--password-env <VAR>]   (signing build; prints the public share payload)
+  payvand-cli identity register --db <path> --id <id> --p12 <path>
+      [--password-env <VAR>]   (signing build; records public metadata only)
+  payvand-cli identity list --db <path>
+  payvand-cli identity unregister --db <path> --id <id>
   payvand-cli sign --pdf <path> --out <path> --p12 <path> --confirm
       [--identity <id>] [--password-env <VAR>] [--reason <text>]
+      [--signer-name <text>] [--location <text>] [--visible]
   payvand-cli verify --pdf <path> [--db <path>]   (--db enables local trust promotion)
 
 Notes:
@@ -157,7 +166,7 @@ fn documents_create(args: &[String]) -> Result<String, String> {
         );
     }
 
-    let document = Document::new(
+    let mut document = Document::new(
         id.clone(),
         title,
         subject,
@@ -167,6 +176,15 @@ fn documents_create(args: &[String]) -> Result<String, String> {
         SystemClock.now_unix(),
     )
     .map_err(|err| err.to_string())?;
+
+    let amount = flag_value(args, "--amount").unwrap_or_default();
+    let currency = flag_value(args, "--currency").unwrap_or_default();
+    let terms = flag_value(args, "--terms").unwrap_or_default();
+    if !amount.trim().is_empty() || !currency.trim().is_empty() || !terms.trim().is_empty() {
+        document.financial = Some(
+            FinancialTerms::new(amount, currency, terms).map_err(|err| err.to_string())?,
+        );
+    }
 
     let store = payvand_storage::JsonFileDocumentStore::new(&db_path);
     payvand_application::CreateDocument { store: &store }
@@ -211,6 +229,51 @@ fn documents_show(args: &[String]) -> Result<String, String> {
         .ok_or_else(|| format!("document not found: {id}"))?;
     let laid_out = payvand_pdf_create::layout_document(&document, 72);
     Ok(laid_out.lines.join("\n"))
+}
+
+fn documents_revise(args: &[String]) -> Result<String, String> {
+    let db_path = PathBuf::from(require(args, "--db")?);
+    let id = require(args, "--id")?;
+    let store = payvand_storage::JsonFileDocumentStore::new(&db_path);
+    let existing = store
+        .load_document(&id)?
+        .ok_or_else(|| format!("document not found: {id}"))?;
+    let title = flag_value(args, "--title").unwrap_or_else(|| existing.title.clone());
+    let subject = flag_value(args, "--subject").unwrap_or_else(|| existing.subject.clone());
+    let body = flag_value(args, "--body").unwrap_or_else(|| existing.body.clone());
+    let financial = if has_flag(args, "--clear-financial") {
+        None
+    } else if flag_value(args, "--amount").is_some()
+        || flag_value(args, "--currency").is_some()
+        || flag_value(args, "--terms").is_some()
+    {
+        Some(
+            FinancialTerms::new(
+                flag_value(args, "--amount").unwrap_or_default(),
+                flag_value(args, "--currency").unwrap_or_default(),
+                flag_value(args, "--terms").unwrap_or_default(),
+            )
+            .map_err(|err| err.to_string())?,
+        )
+    } else {
+        existing.financial.clone()
+    };
+    let revised = payvand_application::ReviseDocument { store: &store }
+        .execute(
+            &id,
+            &title,
+            &subject,
+            &body,
+            financial,
+            SystemClock.now_unix(),
+        )
+        .map_err(|err| err.to_string())?;
+    Ok(format!(
+        "نسخه جدید: {} — بازبینی: {} — وضعیت: {}",
+        revised.id,
+        revised.revision,
+        revised.status.key()
+    ))
 }
 
 fn manifest(args: &[String]) -> Result<String, String> {
@@ -552,6 +615,68 @@ fn evidence_export(args: &[String]) -> Result<String, String> {
 }
 
 #[cfg(feature = "signing")]
+fn identity_register(args: &[String]) -> Result<String, String> {
+    let db_path = PathBuf::from(require(args, "--db")?);
+    let id = require(args, "--id")?;
+    let p12_path = PathBuf::from(require(args, "--p12")?);
+    let password = password_from_env(args)?;
+    let der = std::fs::read(&p12_path)
+        .map_err(|_| format!("cannot read PKCS#12 file: {}", p12_path.display()))?;
+    let imported = payvand_identity::adapter::import_pkcs12(
+        &id,
+        &der,
+        &password,
+        SystemClock.now_unix(),
+    )
+    .map_err(|err| err.to_string())?;
+    let registry = payvand_storage::JsonFileIdentityRegistry::new(&db_path);
+    let identity = payvand_application::RegisterIdentity { store: &registry }
+        .execute(
+            &id,
+            &imported.summary.subject_name,
+            &payvand_crypto::hex_lower(imported.signer.fingerprint()),
+            &p12_path.to_string_lossy(),
+            SystemClock.now_unix(),
+        )
+        .map_err(|err| err.to_string())?;
+    Ok(format!(
+        "هویت ثبت شد: {} — {} — {}",
+        identity.id, identity.subject_name, identity.fingerprint_sha256_hex
+    ))
+}
+
+fn identity_list(args: &[String]) -> Result<String, String> {
+    let db_path = PathBuf::from(require(args, "--db")?);
+    let registry = payvand_storage::JsonFileIdentityRegistry::new(&db_path);
+    let identities = payvand_application::ListIdentities { store: &registry }
+        .execute()
+        .map_err(|err| err.to_string())?;
+    if identities.is_empty() {
+        return Ok("هویتی ثبت نشده است.".to_owned());
+    }
+    let mut out = String::new();
+    for identity in &identities {
+        use std::fmt::Write as _;
+        let _ = writeln!(
+            out,
+            "{} | {} | {} | {}",
+            identity.id, identity.subject_name, identity.fingerprint_sha256_hex, identity.p12_path
+        );
+    }
+    Ok(out.trim_end().to_owned())
+}
+
+fn identity_unregister(args: &[String]) -> Result<String, String> {
+    let db_path = PathBuf::from(require(args, "--db")?);
+    let id = require(args, "--id")?;
+    let registry = payvand_storage::JsonFileIdentityRegistry::new(&db_path);
+    payvand_application::RemoveIdentity { store: &registry }
+        .execute(&id)
+        .map_err(|err| err.to_string())?;
+    Ok("ثبت هویت حذف شد (فایل p12 دست‌نخورده ماند).".to_owned())
+}
+
+#[cfg(feature = "signing")]
 fn identity_share(args: &[String]) -> Result<String, String> {
     let id = flag_value(args, "--identity").unwrap_or_else(|| "cli-signer".into());
     let p12_path = PathBuf::from(require(args, "--p12")?);
@@ -581,6 +706,14 @@ fn documents_import(_args: &[String]) -> Result<String, String> {
 
 #[cfg(not(feature = "signing"))]
 fn evidence_export(_args: &[String]) -> Result<String, String> {
+    Err(
+        "this build was compiled without the `signing` feature (see `docs/PHASE0_REPORT.md`)"
+            .into(),
+    )
+}
+
+#[cfg(not(feature = "signing"))]
+fn identity_register(_args: &[String]) -> Result<String, String> {
     Err(
         "this build was compiled without the `signing` feature (see `docs/PHASE0_REPORT.md`)"
             .into(),
@@ -638,8 +771,9 @@ fn run(args: &[String]) -> Result<String, String> {
             Some("create") => documents_create(&args[2..]),
             Some("list") => documents_list(&args[2..]),
             Some("show") => documents_show(&args[2..]),
+            Some("revise") => documents_revise(&args[2..]),
             Some("import") => documents_import(&args[2..]),
-            _ => Err("usage: payvand-cli documents <create|list|show|import> ...".into()),
+            _ => Err("usage: payvand-cli documents <create|list|show|revise|import> ...".into()),
         },
         Some("manifest") => manifest(&args[1..]),
         Some("fingerprint") => fingerprint(&args[1..]),
@@ -649,7 +783,13 @@ fn run(args: &[String]) -> Result<String, String> {
             Some("create") => identity_create(&args[2..]),
             Some("import") => identity_import(&args[2..]),
             Some("share") => identity_share(&args[2..]),
-            _ => Err("usage: payvand-cli identity <create|import|share> ...".into()),
+            Some("register") => identity_register(&args[2..]),
+            Some("list") => identity_list(&args[2..]),
+            Some("unregister") => identity_unregister(&args[2..]),
+            _ => Err(
+                "usage: payvand-cli identity <create|import|share|register|list|unregister> ..."
+                    .into(),
+            ),
         },
         Some("templates") => match args.get(1).map(String::as_str) {
             Some("list") | None => Ok(templates_list()),
