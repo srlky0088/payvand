@@ -7,8 +7,8 @@
 //! password — there are no fields for them.
 
 use payvand_domain::{
-    ChainStatus, CmsStatus, Document, IntegrityStatus, OverallStatus, RevisionStatus,
-    RevocationStatus, SignerVerification, TimestampStatus, VerificationReport,
+    ChainStatus, CmsStatus, Document, DocumentStatus, IntegrityStatus, OverallStatus,
+    RevisionStatus, RevocationStatus, SignerVerification, TimestampStatus, VerificationReport,
 };
 use std::fmt;
 
@@ -48,6 +48,15 @@ pub struct EvidenceManifest {
     pub signer_fingerprints_sha256_hex: Vec<String>,
     pub has_timestamp_token: bool,
     pub created_unix: i64,
+    /// Overall verification conclusion at export time. `Incomplete`
+    /// when the manifest was built without a verification report
+    /// (for example the standalone `manifest` CLI command).
+    pub overall_status: OverallStatus,
+    /// Managed-document revision at export time, when the bundle is
+    /// linked to a stored document.
+    pub document_revision: Option<u32>,
+    /// Managed-document workflow status at export time, when linked.
+    pub document_status: Option<DocumentStatus>,
 }
 
 impl EvidenceManifest {
@@ -94,6 +103,9 @@ impl EvidenceManifest {
             signer_fingerprints_sha256_hex: normalized_fingerprints,
             has_timestamp_token,
             created_unix,
+            overall_status: OverallStatus::Incomplete,
+            document_revision: None,
+            document_status: None,
         })
     }
 
@@ -117,14 +129,27 @@ impl EvidenceManifest {
             .signers
             .iter()
             .any(|signer| signer.timestamp == payvand_domain::TimestampStatus::Valid);
-        Self::new(
+        let mut manifest = Self::new(
             document.id.clone(),
             document.title.clone(),
             report.document_sha256_hex.clone(),
             &fingerprints,
             has_timestamp,
             created_unix,
-        )
+        )?;
+        manifest.overall_status = report.overall_status();
+        manifest.document_revision = Some(document.revision);
+        manifest.document_status = Some(document.status);
+        Ok(manifest)
+    }
+
+    /// Record the verification conclusion this manifest was exported
+    /// under (builder used by exporters that build the manifest
+    /// without a linked document).
+    #[must_use]
+    pub fn with_overall_status(mut self, overall_status: OverallStatus) -> Self {
+        self.overall_status = overall_status;
+        self
     }
 
     /// Serialize as canonical JSON: fixed key order, no whitespace
@@ -138,10 +163,25 @@ impl EvidenceManifest {
             .map(|fp| format!("\"{}\"", escape_json(fp)))
             .collect::<Vec<_>>()
             .join(",");
+        let overall = match self.overall_status {
+            OverallStatus::Verified => "verified",
+            OverallStatus::Failed => "failed",
+            OverallStatus::Incomplete => "incomplete",
+        };
+        let revision = self.document_revision.map_or_else(
+            || "null".to_owned(),
+            |revision| revision.to_string(),
+        );
+        let status_value = match self.document_status {
+            Some(status) => format!("\"{}\"", status.key()),
+            None => "null".to_owned(),
+        };
         format!(
-            "{{\"created_unix\":{},\"document_id\":\"{}\",\"document_title\":\"{}\",\"has_timestamp_token\":{},\"pdf_sha256_hex\":\"{}\",\"signer_fingerprints_sha256_hex\":[{}],\"version\":1}}",
+            "{{\"created_unix\":{},\"document_id\":\"{}\",\"document_revision\":{},\"document_status\":{},\"document_title\":\"{}\",\"has_timestamp_token\":{},\"overall_status\":\"{overall}\",\"pdf_sha256_hex\":\"{}\",\"signer_fingerprints_sha256_hex\":[{}],\"version\":2}}",
             self.created_unix,
             escape_json(&self.document_id),
+            revision,
+            status_value,
             escape_json(&self.document_title),
             self.has_timestamp_token,
             escape_json(&self.pdf_sha256_hex),
@@ -211,7 +251,8 @@ fn signer_json(signer: &SignerVerification) -> String {
         RevisionStatus::Unknown => "unknown",
     };
     format!(
-        "{{\"chain\":\"{chain}\",\"cms\":\"{cms}\",\"fingerprint_sha256_hex\":\"{}\",\"integrity\":\"{integrity}\",\"revocation\":\"{revocation}\",\"revisions\":\"{revisions}\",\"signer_index\":{},\"subject_name\":\"{}\",\"timestamp\":\"{timestamp}\",\"trust\":\"{}\"}}",
+        "{{\"certificate_der_hex\":\"{}\",\"chain\":\"{chain}\",\"cms\":\"{cms}\",\"fingerprint_sha256_hex\":\"{}\",\"integrity\":\"{integrity}\",\"revocation\":\"{revocation}\",\"revisions\":\"{revisions}\",\"signer_index\":{},\"subject_name\":\"{}\",\"timestamp\":\"{timestamp}\",\"trust\":\"{}\"}}",
+        escape_json(&signer.certificate_der_hex),
         escape_json(&signer.fingerprint_sha256_hex),
         signer.signer_index,
         escape_json(&signer.subject_name),
@@ -352,6 +393,12 @@ mod tests {
         .unwrap();
         let json = manifest.to_canonical_json();
         assert!(json.contains("\"document_id\":\"doc-1\""));
+        // Unlinked manifests carry an honest incomplete conclusion
+        // and null document context (schema version 2).
+        assert!(json.contains("\"overall_status\":\"incomplete\""));
+        assert!(json.contains("\"document_revision\":null"));
+        assert!(json.contains("\"document_status\":null"));
+        assert!(json.contains("\"version\":2"));
         assert!(json.contains("قرارداد"));
         assert!(json.starts_with("{\"created_unix\":"));
         // No secret-bearing field names can ever appear.
@@ -393,6 +440,54 @@ mod tests {
             mixed.signer_fingerprints_sha256_hex,
             vec![String::new(), "cd".repeat(32)]
         );
+    }
+
+    #[test]
+    fn manifest_from_document_carries_context_and_overall() {
+        let document = Document::new(
+            "doc-9",
+            "عنوان سند",
+            "",
+            payvand_domain::DocumentKind::Agreement,
+            "متن",
+            Vec::new(),
+            1_700_000_000,
+        )
+        .unwrap();
+        let report = VerificationReport {
+            document_sha256_hex: "ab".repeat(32),
+            signers: Vec::new(),
+            verified_unix: 0,
+        };
+        let manifest =
+            EvidenceManifest::from_document_and_report(&document, &report, 5).unwrap();
+        assert_eq!(manifest.document_revision, Some(document.revision));
+        assert_eq!(manifest.document_status, Some(document.status));
+        assert_eq!(manifest.overall_status, OverallStatus::Incomplete);
+        let json = manifest.to_canonical_json();
+        assert!(json.contains(&format!("\"document_revision\":{}", document.revision)));
+        assert!(json.contains(&format!("\"document_status\":\"{}\"", document.status.key())));
+    }
+
+    #[test]
+    fn signer_json_includes_certificate_der_hex() {
+        let signer = SignerVerification {
+            signer_index: 0,
+            subject_name: "تست".to_owned(),
+            fingerprint_sha256_hex: "ab".repeat(32),
+            certificate_der_hex: "3000".to_owned(),
+            trust: payvand_domain::TrustLevel::SelfAsserted,
+            integrity: IntegrityStatus::Valid,
+            cms: CmsStatus::Valid,
+            chain: ChainStatus::Unavailable,
+            revocation: RevocationStatus::NotChecked,
+            timestamp: TimestampStatus::NotPresent,
+            revisions: RevisionStatus::NoLaterRevisions,
+        };
+        let json = signer_json(&signer);
+        assert!(json.contains("\"certificate_der_hex\":\"3000\""));
+        // Keys stay alphabetically ordered (certificate before chain).
+        assert!(json.find("certificate_der_hex").unwrap() < json.find("\"chain\"").unwrap());
     }
 
     #[test]
