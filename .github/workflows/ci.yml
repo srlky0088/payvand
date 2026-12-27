@@ -30,15 +30,8 @@ jobs:
         run: |
           sudo apt-get update -qq
           sudo apt-get install -y -qq poppler-utils libnss3-tools xvfb libxkbcommon-dev libxkbcommon-x11-0 libwayland-dev libx11-dev libgl1-mesa-dev libfontconfig1-dev fontconfig pkg-config imagemagick xdotool openssl tesseract-ocr tesseract-ocr-fas
-      # The committed Cargo.lock predates the Phase 0 dependency graph;
-      # regenerate it deterministically from the manifests each run
-      # until a refreshed lockfile is committed from a networked host.
-      - name: Resolve dependencies (diagnose)
-        run: |
-          if ! cargo generate-lockfile 2> /tmp/resolve.err; then
-            echo "::error::DEPENDENCY RESOLUTION FAILED: $(head -c 1500 /tmp/resolve.err | tr '\n' ' ')"
-            exit 1
-          fi
+      # Cargo.lock is committed and refreshed via the dispatch-only
+      # lockfile.yml workflow; all builds below use --locked directly.
       - name: Rustfmt (diagnose)
         run: |
           if ! cargo fmt --all -- --check > /tmp/fmt.out 2>&1; then
@@ -252,12 +245,6 @@ jobs:
           rustup target add aarch64-apple-darwin
           rustup target add aarch64-linux-android
           rustup target add aarch64-apple-ios
-      - name: Resolve dependencies (diagnose)
-        run: |
-          if ! cargo generate-lockfile 2> /tmp/resolve.err; then
-            echo "::error::DEPENDENCY RESOLUTION FAILED: $(head -c 1500 /tmp/resolve.err | tr '\n' ' ')"
-            exit 1
-          fi
       - name: cargo check for all Phase 0 targets (core crates)
         run: |
           set +e
@@ -295,12 +282,6 @@ jobs:
       - name: Install Apple targets
         run: |
           rustup target add aarch64-apple-darwin aarch64-apple-ios
-      - name: Resolve dependencies (diagnose)
-        run: |
-          if ! cargo generate-lockfile 2> /tmp/resolve.err; then
-            echo "::error::DEPENDENCY RESOLUTION FAILED: $(head -c 1500 /tmp/resolve.err | tr '\n' ' ')"
-            exit 1
-          fi
       - name: Slint GUI checks (macOS + iOS targets)
         run: |
           cargo check --locked --target aarch64-apple-darwin -p payvand-app --features gui
@@ -312,13 +293,6 @@ jobs:
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
       - uses: actions-rust-lang/setup-rust-toolchain@3f76200202540b8520e0c156f4476e06c333d410
-      - name: Resolve dependencies (diagnose)
-        shell: bash
-        run: |
-          if ! cargo generate-lockfile 2> /tmp/resolve.err; then
-            echo "::error::DEPENDENCY RESOLUTION FAILED: $(head -c 1500 /tmp/resolve.err | tr '\n' ' ')"
-            exit 1
-          fi
       - name: Windows GUI check (diagnose)
         run: |
           $env:CARGO_TERM_COLOR = "never"
