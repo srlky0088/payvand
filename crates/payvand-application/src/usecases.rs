@@ -478,9 +478,8 @@ impl ImportExternalPdf<'_> {
         // the engine's size limits) by `verify_pdf` below. Reading
         // the whole file here just to discard it would load an
         // unbounded file into memory before any limit applies.
-        let metadata = std::fs::metadata(path).map_err(|err| {
-            ImportExternalPdfError::Read(format!("cannot read PDF: {err}"))
-        })?;
+        let metadata = std::fs::metadata(path)
+            .map_err(|err| ImportExternalPdfError::Read(format!("cannot read PDF: {err}")))?;
         if !metadata.is_file() {
             return Err(ImportExternalPdfError::Read(format!(
                 "not a regular file: {}",
@@ -547,7 +546,7 @@ const MAX_EVIDENCE_PDF_BYTES: u64 = 25 * 1024 * 1024;
 /// Read a regular file under [`MAX_EVIDENCE_PDF_BYTES`].
 fn read_pdf_capped(path: &Path) -> Result<Vec<u8>, String> {
     use std::io::Read as _;
-    let mut file = std::fs::File::open(path).map_err(|err| err.to_string())?;
+    let file = std::fs::File::open(path).map_err(|err| err.to_string())?;
     let mut bytes = Vec::new();
     file.take(MAX_EVIDENCE_PDF_BYTES + 1)
         .read_to_end(&mut bytes)
@@ -589,8 +588,7 @@ impl ExportEvidenceBundle<'_> {
         // The bundle embeds the bytes read above; refuse to ship a
         // bundle whose document.pdf does not match the verified
         // report (the file changed between the two reads).
-        let bundled_hash =
-            payvand_crypto::hex_lower(&payvand_crypto::sha256_digest(&pdf_bytes));
+        let bundled_hash = payvand_crypto::hex_lower(&payvand_crypto::sha256_digest(&pdf_bytes));
         if bundled_hash != report.document_sha256_hex {
             return Err(ExportEvidenceError::Read(
                 "PDF changed while the evidence bundle was being built".to_owned(),

@@ -236,8 +236,7 @@ mod tests {
 
         // Currency-only terms are valid domain data and must not be
         // silently dropped from the rendered document.
-        doc.financial =
-            Some(payvand_domain::FinancialTerms::new("", "تومان", "").unwrap());
+        doc.financial = Some(payvand_domain::FinancialTerms::new("", "تومان", "").unwrap());
         let currency_only = layout_document(&doc, 72);
         assert!(currency_only.lines.iter().any(|l| l == "بخش مالی:"));
         assert!(currency_only.lines.iter().any(|l| l.contains("تومان")));

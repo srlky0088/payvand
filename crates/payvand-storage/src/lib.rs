@@ -845,10 +845,7 @@ mod tests {
         pairs.retain(|(key, _)| key != "financial");
         pairs.push((
             "financial".to_owned(),
-            JsonValue::Object(vec![(
-                "amount".to_owned(),
-                JsonValue::Number(42),
-            )]),
+            JsonValue::Object(vec![("amount".to_owned(), JsonValue::Number(42))]),
         ));
         let parsed = document_from_json(&value).expect("document survives");
         assert_eq!(parsed.financial, None);

@@ -225,8 +225,7 @@ impl Parser {
                             if !(0xDC00..0xE000).contains(&low) {
                                 return None;
                             }
-                            let combined =
-                                0x1_0000 + ((code - 0xD800) << 10) + (low - 0xDC00);
+                            let combined = 0x1_0000 + ((code - 0xD800) << 10) + (low - 0xDC00);
                             out.push(char::from_u32(combined)?);
                         } else if (0xDC00..0xE000).contains(&code) {
                             // Lone low surrogate.
@@ -354,7 +353,10 @@ mod tests {
         assert_eq!(parse("\"a\u{1}b\""), None);
         // Leading-zero number.
         assert_eq!(parse("[01]"), None);
-        assert_eq!(parse("[-0]"), Some(JsonValue::Array(vec![JsonValue::Number(0)])));
+        assert_eq!(
+            parse("[-0]"),
+            Some(JsonValue::Array(vec![JsonValue::Number(0)]))
+        );
         // Deep nesting is rejected instead of recursing unboundedly.
         let deep = format!("{}0{}", "[".repeat(300), "]".repeat(300));
         assert_eq!(parse(&deep), None);

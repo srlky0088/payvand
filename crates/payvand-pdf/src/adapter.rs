@@ -135,8 +135,7 @@ fn certificate_issuer_serial<'a>(cert: &DerTlv<'a>) -> Option<(&'a [u8], &'a [u8
     let offset = usize::from(
         tbs_parts
             .first()
-            .map(|first| first.tag == 0xa0)
-            .unwrap_or(false),
+            .is_some_and(|first| first.tag == 0xa0),
     );
     let serial = tbs_parts.get(offset)?;
     if serial.tag != 0x02 {
@@ -572,13 +571,7 @@ mod tests {
     #[test]
     fn fingerprint_extraction_fails_closed_to_empty() {
         assert_eq!(signer_fingerprint_from_pdf(b"not a pdf", [0, 0, 3, 0]), "");
-        assert_eq!(
-            signer_fingerprint_from_pdf(b"%PDF-<>", [0, 5, 6, 0]),
-            ""
-        );
-        assert_eq!(
-            signer_fingerprint_from_pdf(b"%PDF-<zz>", [-1, 5, 6, 0]),
-            ""
-        );
+        assert_eq!(signer_fingerprint_from_pdf(b"%PDF-<>", [0, 5, 6, 0]), "");
+        assert_eq!(signer_fingerprint_from_pdf(b"%PDF-<zz>", [-1, 5, 6, 0]), "");
     }
 }

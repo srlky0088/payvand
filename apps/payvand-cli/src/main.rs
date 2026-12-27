@@ -797,10 +797,9 @@ fn cmd_verify(_args: &[String]) -> Result<String, String> {
 fn run(args: &[String]) -> Result<String, String> {
     match args.first().map(String::as_str) {
         None | Some("--help" | "-h" | "help") => Ok(USAGE.trim_end().to_owned()),
-        Some("version" | "--version" | "-V") => Ok(format!(
-            "payvand-cli {}",
-            env!("CARGO_PKG_VERSION")
-        )),
+        Some("version" | "--version" | "-V") => {
+            Ok(format!("payvand-cli {}", env!("CARGO_PKG_VERSION")))
+        }
         Some("documents") => match args.get(1).map(String::as_str) {
             Some("create") => documents_create(&args[2..]),
             Some("list") => documents_list(&args[2..]),

@@ -65,8 +65,7 @@ pub fn run_gui() -> Result<(), slint::PlatformError> {
         use payvand_application::DocumentStore as _;
         if let Ok(store) = payvand_storage::SqliteDocumentStore::open(gui_db_path()) {
             if let Ok(documents) = store.list_documents() {
-                *titles.borrow_mut() =
-                    documents.iter().map(|d| d.title.clone()).collect();
+                *titles.borrow_mut() = documents.iter().map(|d| d.title.clone()).collect();
                 gui_publish_titles(&ui, &titles);
                 gui_set_dashboard(&ui, &documents);
             }
@@ -214,8 +213,7 @@ fn gui_persist_document(
             ui.set_editing_doc_id("".into());
             let mut titles_refreshed = false;
             if let Ok(documents) = store.list_documents() {
-                *titles.borrow_mut() =
-                    documents.iter().map(|d| d.title.clone()).collect();
+                *titles.borrow_mut() = documents.iter().map(|d| d.title.clone()).collect();
                 gui_publish_titles(ui, titles);
                 gui_set_dashboard(ui, &documents);
                 titles_refreshed = true;
@@ -299,9 +297,7 @@ fn wire_open_document(ui: &AppWindow) {
             let found = payvand_storage::SqliteDocumentStore::open(gui_db_path())
                 .and_then(|store| store.list_documents())
                 .ok()
-                .and_then(|documents| {
-                    documents.into_iter().find(|d| d.title == title.as_str())
-                });
+                .and_then(|documents| documents.into_iter().find(|d| d.title == title.as_str()));
             match found {
                 Some(document) => {
                     ui.set_action_status(

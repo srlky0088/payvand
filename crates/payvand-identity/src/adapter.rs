@@ -167,12 +167,14 @@ pub struct ImportedIdentity {
 // OID value bytes (content octets only) used by the structural
 // classifier below.
 const OID_CONTENT_DATA: &[u8] = &[0x2a, 0x86, 0x48, 0x86, 0xf7, 0x0d, 0x01, 0x07, 0x01];
-const OID_CONTENT_ENCRYPTED_DATA: &[u8] =
-    &[0x2a, 0x86, 0x48, 0x86, 0xf7, 0x0d, 0x01, 0x07, 0x06];
+const OID_CONTENT_ENCRYPTED_DATA: &[u8] = &[0x2a, 0x86, 0x48, 0x86, 0xf7, 0x0d, 0x01, 0x07, 0x06];
 const OID_CONTENT_PBES2: &[u8] = &[0x2a, 0x86, 0x48, 0x86, 0xf7, 0x0d, 0x01, 0x05, 0x0d];
-const OID_BAG_KEY: &[u8] = &[0x2a, 0x86, 0x48, 0x86, 0xf7, 0x0d, 0x01, 0x0c, 0x0a, 0x01, 0x01];
-const OID_BAG_SHROUDED_KEY: &[u8] =
-    &[0x2a, 0x86, 0x48, 0x86, 0xf7, 0x0d, 0x01, 0x0c, 0x0a, 0x01, 0x02];
+const OID_BAG_KEY: &[u8] = &[
+    0x2a, 0x86, 0x48, 0x86, 0xf7, 0x0d, 0x01, 0x0c, 0x0a, 0x01, 0x01,
+];
+const OID_BAG_SHROUDED_KEY: &[u8] = &[
+    0x2a, 0x86, 0x48, 0x86, 0xf7, 0x0d, 0x01, 0x0c, 0x0a, 0x01, 0x02,
+];
 
 /// One parsed DER `TLV` element.
 struct DerTlv<'a> {
@@ -241,7 +243,7 @@ fn note_algorithm(oid_content: &[u8], flags: &mut EncryptionFlags) {
 }
 
 /// Extract the algorithm OID from an `AlgorithmIdentifier` sequence.
-fn algorithm_oid(alg_id: &DerTlv<'_>) -> Option<&[u8]> {
+fn algorithm_oid<'a>(alg_id: &DerTlv<'a>) -> Option<&'a [u8]> {
     if alg_id.tag != 0x30 {
         return None;
     }
@@ -305,7 +307,7 @@ fn content_info_parts<'a>(ci: &DerTlv<'a>) -> Option<(&'a [u8], DerTlv<'a>)> {
 
 /// Inner sequence content of a `data` ContentInfo value: `[0]`
 /// EXPLICIT `OCTET STRING` wrapping exactly one DER sequence.
-fn data_sequence_content(explicit: &DerTlv<'_>) -> Option<&[u8]> {
+fn data_sequence_content<'a>(explicit: &DerTlv<'a>) -> Option<&'a [u8]> {
     let inner = der_children(explicit.content)?;
     let octet_string = inner.into_iter().next()?;
     if octet_string.tag != 0x04 {
@@ -319,10 +321,7 @@ fn data_sequence_content(explicit: &DerTlv<'_>) -> Option<&[u8]> {
 }
 
 /// Contribute the algorithm OID of an `encryptedData` ContentInfo.
-fn classify_encrypted_data(
-    explicit: &DerTlv<'_>,
-    flags: &mut EncryptionFlags,
-) -> Option<()> {
+fn classify_encrypted_data(explicit: &DerTlv<'_>, flags: &mut EncryptionFlags) -> Option<()> {
     let inner = der_children(explicit.content)?;
     let encrypted_data = inner.into_iter().next()?;
     if encrypted_data.tag != 0x30 {
@@ -565,8 +564,13 @@ mod adapter_tests {
 
     fn cert_bag_with_payload(payload: &[u8]) -> Vec<u8> {
         seq(&[
-            oid(&[0x2a, 0x86, 0x48, 0x86, 0xf7, 0x0d, 0x01, 0x0c, 0x0a, 0x01, 0x03]),
-            explicit0(&seq(&[oid(&[0x2a, 0x86, 0x48, 0x86, 0xf7, 0x0d, 0x01, 0x09, 0x16, 0x01]), explicit0(&octet(payload))])),
+            oid(&[
+                0x2a, 0x86, 0x48, 0x86, 0xf7, 0x0d, 0x01, 0x0c, 0x0a, 0x01, 0x03,
+            ]),
+            explicit0(&seq(&[
+                oid(&[0x2a, 0x86, 0x48, 0x86, 0xf7, 0x0d, 0x01, 0x09, 0x16, 0x01]),
+                explicit0(&octet(payload)),
+            ])),
         ])
     }
 
