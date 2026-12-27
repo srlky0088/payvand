@@ -718,7 +718,10 @@ mod tests {
         .execute(&path, "imported-1", 1_700_000_002)
         .unwrap();
         assert_eq!(document.status, DocumentStatus::PartiallySigned);
-        assert_eq!(document.title, "signed");
+        assert_eq!(
+            document.title,
+            format!("payvand-usecase-test-{}-signed", std::process::id())
+        );
         assert_eq!(
             document.source_path.as_deref(),
             Some(path.to_string_lossy().as_ref())
