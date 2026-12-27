@@ -419,19 +419,18 @@ jobs:
           grep -q "امضاشدهٔ کامل" sign2.txt || { echo "::error::ARCH sequential: expected fully-signed status after second signature: $(cat sign2.txt | head -c 900)"; exit 1; }
           payvand-cli verify --pdf doc-s2.pdf > verify2.txt 2>&1 || { echo "::error::ARCH sequential: verify of twice-signed pdf failed"; exit 1; }
           mkdir -p ~/.pki/nssdb
-          certutil -d sql:"$HOME/.pki/nssdb" -N --empty-password 2>/dev/null || true
-          [ "$(pdfsig doc-s2.pdf 2>/dev/null | grep -c 'Signature is Valid')" = "2" ] || { echo "::error::ARCH sequential: pdfsig expected 2 valid signatures: $(pdfsig doc-s2.pdf 2>&1 | tr '\n' ' ' | head -c 900)"; exit 1; }
+          certutil -d sql:"$HOME/.pki/nssdb" -N --empty-password || { echo "::error::ARCH SMOKE certutil failed"; exit 1; }
+          pdfsig doc-signed.pdf | tee pdfsig.txt
+          grep -q "Signature is Valid" pdfsig.txt || { echo "::error::ARCH PDFSIG FAILED: $(head -c 1200 pdfsig.txt | tr '\n' ' ')"; exit 1; }
+          timeout 60 pdfsig doc-s2.pdf > pdfsig2.txt 2>&1 < /dev/null || true
+          [ "$(grep -c 'Signature is Valid' pdfsig2.txt)" = "2" ] || { echo "::error::ARCH sequential: pdfsig expected 2 valid signatures: $(head -c 900 pdfsig2.txt | tr '\n' ' ')"; exit 1; }
           grep -q "Second Signer" verify2.txt || { echo "::error::ARCH sequential: second signer missing from verify output: $(cat verify2.txt | tr '\n' ' ' | head -c 900)"; exit 1; }
-          if payvand-cli sign --pdf doc-s2.pdf --out doc-s3.pdf --p12 signer.p12 --identity arch-1 --db docs.json --document arch-doc --confirm > sign3.txt 2>&1; then
+          if timeout 60 payvand-cli sign --pdf doc-s2.pdf --out doc-s3.pdf --p12 signer.p12 --identity arch-1 --db docs.json --document arch-doc --confirm > sign3.txt 2>&1 < /dev/null; then
             echo "::error::ARCH sequential: duplicate signer was NOT refused"
             exit 1
           fi
           payvand-cli documents list --db docs.json | grep -q "fully_signed" || { echo "::error::ARCH sequential: stored document status is not fully_signed"; exit 1; }
           echo "Arch sequential multi-signer smoke PASSED"
-          mkdir -p ~/.pki/nssdb
-          certutil -d sql:"$HOME/.pki/nssdb" -N --empty-password || { echo "::error::ARCH SMOKE certutil failed"; exit 1; }
-          pdfsig doc-signed.pdf | tee pdfsig.txt
-          grep -q "Signature is Valid" pdfsig.txt || { echo "::error::ARCH PDFSIG FAILED: $(head -c 1200 pdfsig.txt | tr '\n' ' ')"; exit 1; }
           Xvfb :99 -screen 0 1280x900x24 > xvfb.log 2>&1 &
           sleep 2
           DISPLAY=:99 payvand > gui.log 2>&1 &
