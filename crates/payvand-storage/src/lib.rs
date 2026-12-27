@@ -132,10 +132,13 @@ pub fn document_to_json(document: &Document) -> JsonValue {
             ),
         ),
         ("revision", JsonValue::Number(i64::from(document.revision))),
-        ("source_path", match &document.source_path {
-            Some(path) => JsonValue::Str(path.clone()),
-            None => JsonValue::Null,
-        }),
+        (
+            "source_path",
+            match &document.source_path {
+                Some(path) => JsonValue::Str(path.clone()),
+                None => JsonValue::Null,
+            },
+        ),
         ("status", JsonValue::Str(document.status.key().to_owned())),
         ("subject", JsonValue::Str(document.subject.clone())),
         ("title", JsonValue::Str(document.title.clone())),
@@ -345,10 +348,7 @@ pub(crate) fn contact_to_json(contact: &TrustedContact) -> JsonValue {
             JsonValue::Str(contact.fingerprint_sha256_hex.clone()),
         ),
         ("note", JsonValue::Str(contact.note.clone())),
-        (
-            "subject_name",
-            JsonValue::Str(contact.subject_name.clone()),
-        ),
+        ("subject_name", JsonValue::Str(contact.subject_name.clone())),
         ("trust", JsonValue::Str(contact.trust.key().to_owned())),
     ])
 }
@@ -391,10 +391,7 @@ impl TrustStore for InMemoryTrustStore {
         Ok(())
     }
 
-    fn load_contact(
-        &self,
-        fingerprint_sha256_hex: &str,
-    ) -> Result<Option<TrustedContact>, String> {
+    fn load_contact(&self, fingerprint_sha256_hex: &str) -> Result<Option<TrustedContact>, String> {
         Ok(self
             .contacts
             .borrow()
@@ -500,18 +497,12 @@ impl TrustStore for JsonFileTrustStore {
         self.write_all(&contacts)
     }
 
-    fn load_contact(
-        &self,
-        fingerprint_sha256_hex: &str,
-    ) -> Result<Option<TrustedContact>, String> {
-        Ok(self
-            .read_all()?
-            .into_iter()
-            .find(|contact| {
-                contact
-                    .fingerprint_sha256_hex
-                    .eq_ignore_ascii_case(fingerprint_sha256_hex)
-            }))
+    fn load_contact(&self, fingerprint_sha256_hex: &str) -> Result<Option<TrustedContact>, String> {
+        Ok(self.read_all()?.into_iter().find(|contact| {
+            contact
+                .fingerprint_sha256_hex
+                .eq_ignore_ascii_case(fingerprint_sha256_hex)
+        }))
     }
 
     fn list_contacts(&self) -> Result<Vec<TrustedContact>, String> {
@@ -569,10 +560,7 @@ mod tests {
 
     #[test]
     fn json_trust_store_persists_atomically() {
-        let dir = std::env::temp_dir().join(format!(
-            "payvand-trust-test-{}",
-            std::process::id()
-        ));
+        let dir = std::env::temp_dir().join(format!("payvand-trust-test-{}", std::process::id()));
         let path = dir.join("trust.json");
         let store = JsonFileTrustStore::new(&path);
         let contact = sample_contact();

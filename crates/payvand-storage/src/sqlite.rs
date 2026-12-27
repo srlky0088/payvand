@@ -207,10 +207,7 @@ impl TrustStore for SqliteTrustStore {
         Ok(())
     }
 
-    fn load_contact(
-        &self,
-        fingerprint_sha256_hex: &str,
-    ) -> Result<Option<TrustedContact>, String> {
+    fn load_contact(&self, fingerprint_sha256_hex: &str) -> Result<Option<TrustedContact>, String> {
         let connection = self.lock()?;
         let payload: Option<String> = connection
             .query_row(
@@ -233,8 +230,7 @@ impl TrustStore for SqliteTrustStore {
             .map_err(|err| format!("cannot list trusted contacts: {err}"))?;
         let mut contacts = Vec::new();
         for row in rows {
-            let payload =
-                row.map_err(|err| format!("cannot read trusted contact row: {err}"))?;
+            let payload = row.map_err(|err| format!("cannot read trusted contact row: {err}"))?;
             contacts.push(parse_contact_payload(&payload)?);
         }
         Ok(contacts)
