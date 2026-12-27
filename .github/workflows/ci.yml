@@ -418,7 +418,10 @@ jobs:
           payvand-cli sign --pdf doc-s1.pdf --out doc-s2.pdf --p12 signer2.p12 --identity arch-2 --db docs.json --document arch-doc --confirm > sign2.txt 2>&1 || { echo "::error::ARCH sequential: second sign failed: $(cat sign2.txt | head -c 900)"; exit 1; }
           grep -q "امضاشدهٔ کامل" sign2.txt || { echo "::error::ARCH sequential: expected fully-signed status after second signature: $(cat sign2.txt | head -c 900)"; exit 1; }
           payvand-cli verify --pdf doc-s2.pdf > verify2.txt 2>&1 || { echo "::error::ARCH sequential: verify of twice-signed pdf failed"; exit 1; }
-          [ "$(grep -c '^امضاکننده' verify2.txt)" = "2" ] || { echo "::error::ARCH sequential: expected 2 signers in verify output: $(cat verify2.txt | head -c 1200)"; exit 1; }
+          mkdir -p ~/.pki/nssdb
+          certutil -d sql:"$HOME/.pki/nssdb" -N --empty-password 2>/dev/null || true
+          [ "$(pdfsig doc-s2.pdf 2>/dev/null | grep -c 'Signature is Valid')" = "2" ] || { echo "::error::ARCH sequential: pdfsig expected 2 valid signatures: $(pdfsig doc-s2.pdf 2>&1 | tr '\n' ' ' | head -c 900)"; exit 1; }
+          grep -q "Second Signer" verify2.txt || { echo "::error::ARCH sequential: second signer missing from verify output: $(cat verify2.txt | tr '\n' ' ' | head -c 900)"; exit 1; }
           if payvand-cli sign --pdf doc-s2.pdf --out doc-s3.pdf --p12 signer.p12 --identity arch-1 --db docs.json --document arch-doc --confirm > sign3.txt 2>&1; then
             echo "::error::ARCH sequential: duplicate signer was NOT refused"
             exit 1
