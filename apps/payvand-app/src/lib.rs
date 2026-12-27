@@ -21,12 +21,12 @@ type SharedPickedPath = Rc<RefCell<Option<std::path::PathBuf>>>;
 #[cfg(feature = "gui")]
 type SharedIdentityCache = Rc<RefCell<Vec<payvand_domain::RegisteredIdentity>>>;
 
-/// Honest Phase 0 capability report (headless mode and `--help`).
+/// Honest capability report (headless mode and `--help`).
 #[must_use]
 pub fn headless_report() -> String {
     let now = SystemClock.now_unix();
     format!(
-        "پیوند — Payvand {}\nوضعیت: هسته دامنه/کاربرد آماده؛ رابط Slint و موتور PAdES در انتظار گیت CI فاز صفر.\nزمان سیستم (Unix): {}\nاسناد نمونه: {}",
+        "پیوند — Payvand {}\nوضعیت: هسته دامنه/کاربرد و رابط گرافیکی آماده؛ امضای PAdES و بررسی اصالت در buildهای دارای قابلیت signing فعال‌اند.\nزمان سیستم (Unix): {}\nنوع سند نمونه: {}",
         env!("CARGO_PKG_VERSION"),
         payvand_localization::format_int_fa(now),
         payvand_domain::DocumentKind::Agreement.key()
@@ -58,6 +58,20 @@ pub fn run_gui() -> Result<(), slint::PlatformError> {
     ui.set_signature_lines(slint::ModelRc::new(slint::VecModel::from(vec![
         slint::SharedString::from("هنوز سندی بررسی نشده است. از صفحه «بررسی اصالت» شروع کنید."),
     ])));
+    // Load persisted documents at startup so the library and the
+    // overview counters reflect the store, not an empty session.
+    #[cfg(feature = "signing")]
+    {
+        use payvand_application::DocumentStore as _;
+        if let Ok(store) = payvand_storage::SqliteDocumentStore::open(gui_db_path()) {
+            if let Ok(documents) = store.list_documents() {
+                *titles.borrow_mut() =
+                    documents.iter().map(|d| d.title.clone()).collect();
+                gui_publish_titles(&ui, &titles);
+                gui_set_dashboard(&ui, &documents);
+            }
+        }
+    }
     let identity_cache: SharedIdentityCache = Rc::new(RefCell::new(Vec::new()));
     wire_navigate(&ui, &identity_cache);
     wire_create_document(&ui, &titles);
@@ -106,6 +120,38 @@ fn wire_navigate(ui: &AppWindow, identity_cache: &SharedIdentityCache) {
             }
         }
     });
+}
+
+/// Overview counters derived from stored document statuses:
+/// pending = still awaiting signature, completed = fully signed,
+/// warnings = partially signed or rejected (needs attention).
+#[cfg(all(feature = "gui", feature = "signing"))]
+fn gui_set_dashboard(ui: &AppWindow, documents: &[payvand_domain::Document]) {
+    use payvand_domain::DocumentStatus;
+    let count = |predicate: &dyn Fn(&DocumentStatus) -> bool| {
+        i32::try_from(
+            documents
+                .iter()
+                .filter(|document| predicate(&document.status))
+                .count(),
+        )
+        .unwrap_or(i32::MAX)
+    };
+    ui.set_pending_signatures(count(&|status| {
+        matches!(
+            status,
+            DocumentStatus::Draft | DocumentStatus::ReadyForSignature
+        )
+    }));
+    ui.set_completed_signatures(count(&|status| {
+        matches!(status, DocumentStatus::FullySigned)
+    }));
+    ui.set_verification_warnings(count(&|status| {
+        matches!(
+            status,
+            DocumentStatus::PartiallySigned | DocumentStatus::Rejected
+        )
+    }));
 }
 
 #[cfg(feature = "gui")]
@@ -168,8 +214,10 @@ fn gui_persist_document(
             ui.set_editing_doc_id("".into());
             let mut titles_refreshed = false;
             if let Ok(documents) = store.list_documents() {
-                *titles.borrow_mut() = documents.into_iter().map(|d| d.title).collect();
+                *titles.borrow_mut() =
+                    documents.iter().map(|d| d.title.clone()).collect();
                 gui_publish_titles(ui, titles);
+                gui_set_dashboard(ui, &documents);
                 titles_refreshed = true;
             }
             ui.set_verification_summary(
@@ -197,8 +245,14 @@ fn wire_create_document(ui: &AppWindow, titles: &Rc<RefCell<Vec<String>>>) {
         let Some(ui) = ui_handle.upgrade() else {
             return;
         };
+        // Unique id from a nanosecond stamp: deriving it from the
+        // title count collided after restarts with persisted titles
+        // and silently upserted over an existing document.
+        let stamp = std::time::SystemTime::now()
+            .duration_since(std::time::UNIX_EPOCH)
+            .map_or((0, 0), |d| (d.as_secs(), d.subsec_nanos()));
         let document = payvand_domain::Document::new(
-            format!("gui-{}", titles.borrow().len() + 1),
+            format!("gui-{}-{}", stamp.0, stamp.1),
             title.to_string(),
             subject.to_string(),
             payvand_domain::DocumentKind::Agreement,
@@ -236,9 +290,35 @@ fn wire_create_document(ui: &AppWindow, titles: &Rc<RefCell<Vec<String>>>) {
 fn wire_open_document(ui: &AppWindow) {
     let ui_handle = ui.as_weak();
     ui.on_open_document(move |title| {
-        if let Some(ui) = ui_handle.upgrade() {
-            ui.set_verification_summary(format!("باز شد: {title}").into());
+        let Some(ui) = ui_handle.upgrade() else {
+            return;
+        };
+        #[cfg(feature = "signing")]
+        {
+            use payvand_application::DocumentStore as _;
+            let found = payvand_storage::SqliteDocumentStore::open(gui_db_path())
+                .and_then(|store| store.list_documents())
+                .ok()
+                .and_then(|documents| {
+                    documents.into_iter().find(|d| d.title == title.as_str())
+                });
+            match found {
+                Some(document) => {
+                    ui.set_action_status(
+                        format!(
+                            "باز شد: {} — وضعیت: {} — ویرایش {}",
+                            document.id,
+                            document.status.key(),
+                            payvand_localization::format_int_fa(i64::from(document.revision))
+                        )
+                        .into(),
+                    );
+                }
+                None => ui.set_action_status("سند یافت نشد".into()),
+            }
         }
+        #[cfg(not(feature = "signing"))]
+        ui.set_verification_summary(format!("باز شد: {title}").into());
     });
 }
 
@@ -305,6 +385,31 @@ fn gui_db_path() -> std::path::PathBuf {
     data_dir.join("documents.sqlite3")
 }
 
+/// Unique temp file path (pid + sub-second stamp) so GUI staging
+/// files cannot collide with leftovers from earlier runs.
+#[cfg(all(feature = "gui", feature = "signing"))]
+fn gui_temp_path(prefix: &str, extension: &str) -> std::path::PathBuf {
+    let nanos = std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .map_or(0, |duration| duration.subsec_nanos());
+    std::env::temp_dir().join(format!(
+        "{prefix}-{}-{nanos}.{extension}",
+        std::process::id()
+    ))
+}
+
+/// Write bytes to a fresh file, refusing to follow/truncate an
+/// existing one.
+#[cfg(all(feature = "gui", feature = "signing"))]
+fn gui_write_new(path: &std::path::Path, bytes: &[u8]) -> std::io::Result<()> {
+    use std::io::Write as _;
+    let mut file = std::fs::OpenOptions::new()
+        .write(true)
+        .create_new(true)
+        .open(path)?;
+    file.write_all(bytes)
+}
+
 #[cfg(feature = "gui")]
 fn wire_verify_document(ui: &AppWindow) {
     let ui_handle = ui.as_weak();
@@ -366,9 +471,9 @@ fn wire_verify_document(ui: &AppWindow) {
                             .into()
                         })
                         .collect();
-                    if !lines.is_empty() {
-                        ui.set_signature_lines(slint::ModelRc::new(slint::VecModel::from(lines)));
-                    }
+                    // Always replace: a report with zero signers
+                    // must clear lines from a previous verification.
+                    ui.set_signature_lines(slint::ModelRc::new(slint::VecModel::from(lines)));
                 }
                 Err(err) => {
                     ui.set_action_status(format!("خطا در بررسی: {err}").into());
@@ -529,8 +634,7 @@ fn gui_execute_sign(
     // signed output is offered to the save dialog, so a
     // failed signing can never leave an unsigned copy at
     // the user's chosen destination.
-    let output_path =
-        std::env::temp_dir().join(format!("payvand-gui-signing-{}.pdf", std::process::id()));
+    let output_path = gui_temp_path("payvand-gui-signing", "pdf");
     let pdf_bytes = match std::fs::read(&pdf_path) {
         Ok(bytes) => bytes,
         Err(err) => {
@@ -799,9 +903,8 @@ fn wire_export_evidence(ui: &AppWindow) {
             SystemClock.now_unix(),
         ) {
             Ok(zip) => {
-                let temp_path = std::env::temp_dir()
-                    .join(format!("payvand-gui-evidence-{}.zip", std::process::id()));
-                match std::fs::write(&temp_path, &zip) {
+                let temp_path = gui_temp_path("payvand-gui-evidence", "zip");
+                match gui_write_new(&temp_path, &zip) {
                     Ok(()) => {
                         use payvand_platform::NativeFilePicker as _;
                         let picker = payvand_platform::RfdFilePicker;
@@ -1026,7 +1129,7 @@ mod tests {
     use super::*;
 
     #[test]
-    fn headless_report_mentions_phase_zero() {
+    fn headless_report_mentions_payvand() {
         assert!(headless_report().contains("Payvand"));
     }
 }
