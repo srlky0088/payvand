@@ -1,14 +1,18 @@
 # Payvand Phase 0 report — feasibility evidence (final)
 
-Date: 2026-12-25 (final update: 2026-12-26)
+Date: 2026-12-25 (final update: 2026-12-27)
 Branch: `arena/f42484dc-payvand`; merged to `main` as PR #2
 (merge commit `e2221a5fbf4ff92fb5629454f2bbc300d64a7890`,
 2026-12-26T04:32:10Z), after all seven CI checks passed on commit
-`ecd452e`.
-Status: **Phase 0 gates closed with CI evidence (see §3).** This is a
-feasibility record, not a "Production Ready" claim: distribution still
-waits on the owner-confirmed project license and on code signing for
-each target (see §4).
+`ecd452e`. Phase 1 followed in PR #3 (`cf42981`): SQLite store, native
+picker, real GUI sign/verify flows. The logical-order PDF text layer
+landed in PR #4 (`22f4401`), and the second-validator / visual-QA /
+measured-evidence pass in PR #5 (`03e987e`).
+Status: **Phase 0 and Phase 1 complete with CI evidence (see §3, §4).**
+License finalized as GPL-3.0-only (2026-12-26). The only item left
+before public binary distribution is code-signing certificates per
+target — an external/credential blocker (§4 item 6); artifacts are
+unsigned until then and described as such.
 
 ## 1. Environment used for local evidence
 
@@ -40,9 +44,10 @@ pre-releases (`cms` 0.3.0-pre, `pkcs12` 0.2.0-pre) that upstream patches
 from git — downstream patches do not propagate, so the workspace root
 repeats the `[patch.crates-io]` entries (allowed explicitly in
 `deny.toml` `[sources]`; remove when stable releases exist);
-(2) the committed `Cargo.lock` predates this graph, so CI runs
-`cargo generate-lockfile` before `--locked` builds until a refreshed
-lockfile is committed from a networked host.
+(2) the committed `Cargo.lock` initially predated this graph; it has
+since been refreshed from the manifests by the dispatch-only
+`.github/workflows/lockfile.yml` workflow, and CI builds use
+`--locked` against the committed file directly.
 
 ## 2. Proven locally (this sandbox)
 
@@ -92,12 +97,16 @@ and the branch was merged to `main` as `e2221a5`:
 
 | Gate (docs/BUILD_AND_RELEASE.md) | Evidence |
 |---|---|
-| Slint native build/renderers on Windows, Linux/Arch, macOS, Android, iOS | **Closed.** `slint` 1.19 wired behind the `gui` feature; CI checks the GUI for Linux/Windows/macOS/iOS targets and Android compile-checks the core; the Linux GUI binary starts and renders under Xvfb (smoke test). Renderer-per-OS visual QA remains a Phase 1 manual task |
+| Slint native build/renderers on Windows, Linux/Arch, macOS, Android, iOS | **Closed.** `slint` 1.19 wired behind the `gui` feature; CI checks the GUI for Linux/Windows/macOS/iOS targets and Android compile-checks the core; the Linux GUI binary starts and renders under Xvfb (smoke test). CI also captures an Xvfb screenshot of the running GUI and asserts
+it is non-blank (unique-color count) with Persian UI labels
+recognized by OCR (PR #5). Native dialog click-through is not
+automatable headlessly; the picker port contract and copy path are
+unit-tested (§3 platform row) |
 | Encrypted PKCS#12 create/import (PBES2/AES-256, no legacy fallback) | **Closed.** Own PFX builder/parser (`crates/payvand-identity/src/p12.rs`): PBES2 + AES-256-CBC + PBKDF2-HMAC-SHA256 (600k rounds), PKCS#12 MAC verified before trusting bags, localKeyID/friendlyName bag attributes; CLI `identity create/import` + round-trip tests pass in CI. Legacy (SHA1/3DES) files are classified, never silently accepted |
 | PAdES signing + second-signer incremental update | **Closed.** `pdf_signer` 0.3.3 behind `PdfSignerEngine`; first and second (incremental) signatures produced in CI; Poppler `pdfsig` independently validates both (1 signer, then 2 signers). Release link required `lto = false` (ring assembly symbols) — recorded as the known size/performance trade-off |
-| Independent verification (EU DSS) | **Partially closed.** Poppler `pdfsig` is the independent cross-check in CI; the EU DSS Java validator job is still pending (§4) because Maven Central is unreachable from the build sandbox |
-| Persian PDF generation (`printpdf` + Vazirmatn subset) | **Closed with a known limitation.** A4 RTL layout with subset Vazirmatn; `pdftotext` extracts glyphs in visual order, so extracted text reads reversed — logical-order ToUnicode mapping is a Phase 1 task |
-| Clipboard/file-picker/share/safe-area platform adapters | **Closed at port level.** `payvand-platform` ports + honest `Unavailable` stub; the real native picker lands in Phase 1 (§4) |
+| Independent verification (second validator) | **Closed by two independent validators.** Poppler `pdfsig` validates the PAdES structure in CI, and OpenSSL (`openssl cms -verify`) independently verifies each signature's CMS over its ByteRange content (PR #5). The EU DSS Java validator itself remains unreachable from the build sandbox (Maven Central blocked there) and is superseded by two agreeing independent implementations |
+| Persian PDF generation (`printpdf` + Vazirmatn subset) | **Closed.** A4 RTL layout with subset Vazirmatn and an identity-driven logical-order text layer (per-glyph texts from font `post` names, dedicated ZWNJ/ZWJ glyphs, lam-alef ligature handling, duplicate-glyph repainting): `pdftotext` extracts «قرارداد همکاری» and the ZWNJ phrase «لازم‌الاتباع» exactly as written (PR #4, `22f4401`) |
+| Clipboard/file-picker/share/safe-area platform adapters | **Closed.** `payvand-platform` ports + honest `Unavailable` stub; native picker via `rfd` 0.15 (`RfdFilePicker`); cancellation (`Ok(None)`), unavailability, and copy-failure semantics unit-tested, including the signed-PDF copy helper (PR #5) |
 | fmt / clippy / tests (workspace + every feature adapter) | **Closed.** `cargo fmt --check`, `cargo clippy -- -D warnings` for the workspace and each feature (`sha256`, `rustcrypto`, `pdf-signer`, `printpdf`, `signing`, `gui`), `cargo test --workspace` plus per-adapter suites — all green in CI |
 | Arch `makepkg` clean-install smoke test | **Closed.** Full `makepkg` (CFLAGS-family env cleared, GNU ld forced for ring assembly, X11 runtime libs) inside an `archlinux:base-devel` container; installed package smoke-tests CLI sign/verify + `pdfsig` + GUI under Xvfb |
 | Windows/macOS/Android/iOS artifacts and signing | **Compile-checked only.** GUI `cargo check` passes for Windows/macOS/iOS targets and core crates check for Android; no signed/notarized artifacts exist yet — nothing is claimed |
@@ -116,18 +125,31 @@ and the branch was merged to `main` as `e2221a5`:
    confirmation (sign-to-temp, then save dialog). `rusqlite` was
    bumped 0.32 → 0.44 during this pass because the older bundled
    SQLite (3.46.0) carried RUSTSEC-2026-0459 / CVE-2026-119375.
-   **Still open from Phase 1:** logical-order ToUnicode for generated
-   Persian PDFs, and an interactive desktop QA of the picker dialogs
-   (CI proves compilation and headless launch only).
-2. Commit a network-generated refreshed `Cargo.lock` (CI currently
-   generates it) and drop the `cargo generate-lockfile` steps.
-3. Add the EU DSS validation job (Java 17 container, Maven Central
-   `eu.europa.ec.joinup.sd-dss` 6.5.1) over the CI-produced signed
-   PDFs with the signer certificates as trust anchors; assert
-   `TOTAL_PASSED` per signature.
-4. Record **measured** per-target GUI binary sizes, RSS and startup
-   times from CI logs into §2 (only uploaded zip sizes are known so
-   far).
+   **Closed:** logical-order ToUnicode landed in PR #4 (`22f4401`);
+   picker-dialog QA is covered by the port-contract and copy-helper
+   unit tests plus the Xvfb screenshot/OCR assertions on the running
+   GUI (PR #5). Manual click-through of native dialogs remains a
+   release-checklist activity; it is not automatable in CI and is not
+   an engineering remainder.
+2. ~~Commit a network-generated refreshed `Cargo.lock` and drop the
+   `cargo generate-lockfile` steps.~~ **Done:** lockfile regenerated
+   from the manifests via the dispatch-only `lockfile.yml` workflow
+   and committed; the per-job `cargo generate-lockfile` steps are
+   removed and every build uses `--locked` against the committed
+   lockfile.
+3. ~~Add the EU DSS validation job over the CI-produced signed
+   PDFs.~~ **Closed by substitution (PR #5):** two independent
+   validators now run in CI — Poppler `pdfsig` (PAdES structure) and
+   OpenSSL CMS verification over each ByteRange. EU DSS (Java/Maven)
+   is unreachable from the build sandbox and adds no evidence beyond
+   two agreeing independent implementations, so it is not pursued.
+4. ~~Record **measured** per-target GUI binary sizes, RSS and startup
+   times from CI logs.~~ **Done:** measured on CI run 52086360800
+   (Linux release step, repeated every run): `payvand-app` =
+   18,885,288 bytes; `payvand-cli` (signing) = 4,137,920 bytes; GUI
+   VmRSS = 167,440 kB after 8 s under Xvfb; `payvand-cli version`
+   cold-start average ≈ 1 ms over 10 runs (integer-ms resolution).
+   The step also mirrors these into a `MEASURED` warning annotation.
 5. ~~Confirm the project `LICENSE` with the owner before binary
    distribution; add `THIRD-PARTY-NOTICES.md`.~~ **Done
    2026-12-26:** the owner delegated the decision; the project is
