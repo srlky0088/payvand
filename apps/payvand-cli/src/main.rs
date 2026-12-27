@@ -5,7 +5,7 @@
 //! `pdf_signer` adapter gate passes in CI (see `docs/PHASE0_REPORT.md`).
 
 use payvand_application::DocumentStore as _;
-use payvand_domain::{Document, DocumentKind, Participant, ParticipantRole};
+use payvand_domain::{Document, DocumentKind, Participant, ParticipantRole, TrustLevel};
 use payvand_platform::{Clock as _, SystemClock};
 use std::path::PathBuf;
 use std::process::ExitCode;
@@ -18,8 +18,17 @@ Usage:
   payvand-cli documents create --db <path> --id <id> --title <title>
       [--subject <text>] [--kind agreement|commitment|request|consent|declaration|notice|minutes|custom:<name>]
       [--body <text>] [--participant <name>:<author|signer|witness|recipient> ...]
+      [--template <id>]   (fills title/subject/body/kind defaults; see templates list)
   payvand-cli documents list --db <path>
   payvand-cli documents show --db <path> --id <id>
+  payvand-cli documents import --db <path> --id <id> --pdf <path>   (signing build)
+  payvand-cli templates list
+  payvand-cli trust add --db <path> --fingerprint <64-hex> --name <text>
+      [--trust fingerprint|ca] [--note <text>]
+  payvand-cli trust list --db <path>
+  payvand-cli trust revoke --db <path> --fingerprint <64-hex>
+  payvand-cli evidence export --pdf <path> --out <path.zip>
+      [--db <path> [--document <id>]]   (signing build)
   payvand-cli manifest --document-id <id> --title <title> --pdf-sha256 <64-hex>
       [--signer-fingerprint <64-hex> ...] [--has-timestamp]
   payvand-cli fingerprint --hex <64-hex>
@@ -27,16 +36,19 @@ Usage:
       [--password-env <VAR>]            (default VAR: PAYVAND_P12_PASSWORD)
   payvand-cli identity import --id <id> --p12 <path>
       [--password-env <VAR>] [--consent-legacy]
+  payvand-cli identity share --p12 <path>
+      [--identity <id>] [--password-env <VAR>]   (signing build; prints the public share payload)
   payvand-cli sign --pdf <path> --out <path> --p12 <path> --confirm
       [--identity <id>] [--password-env <VAR>] [--reason <text>]
-  payvand-cli verify --pdf <path>
+  payvand-cli verify --pdf <path> [--db <path>]   (--db enables local trust promotion)
 
 Notes:
   Passwords are read ONLY from an environment variable (never from
   argv, which is visible in process listings). sign refuses without
   the explicit --confirm flag.
   sign/verify/identity need a build with the `signing` feature; other
-  builds fail closed.
+  builds fail closed. trust contacts are stored beside --db
+  (<db path>.trust.json); they record local out-of-band checks only.
 ";
 
 fn flag_value(args: &[String], name: &str) -> Option<String> {
@@ -99,13 +111,36 @@ fn require(args: &[String], name: &str) -> Result<String, String> {
     flag_value(args, name).ok_or_else(|| format!("missing required flag {name}"))
 }
 
+/// Trust-store file for a `--db` documents path: contacts live in a
+/// sibling JSON file so the two stores never share one file.
+fn trust_path_for(db_path: &std::path::Path) -> PathBuf {
+    let mut os = db_path.as_os_str().to_owned();
+    os.push(".trust.json");
+    PathBuf::from(os)
+}
+
 fn documents_create(args: &[String]) -> Result<String, String> {
     let db_path = PathBuf::from(require(args, "--db")?);
     let id = require(args, "--id")?;
-    let title = require(args, "--title")?;
-    let kind = kind_from_flag(&flag_value(args, "--kind").unwrap_or_else(|| "agreement".into()))?;
-    let subject = flag_value(args, "--subject").unwrap_or_default();
-    let body = flag_value(args, "--body").unwrap_or_default();
+    let template = flag_value(args, "--template")
+        .map(|template_id| {
+            payvand_domain::template_by_id(&template_id)
+                .ok_or_else(|| format!("unknown template: {template_id}"))
+        })
+        .transpose()?;
+    let title = flag_value(args, "--title")
+        .or_else(|| template.map(|template| template.title.to_owned()))
+        .ok_or_else(|| "missing required flag --title (or --template)".to_owned())?;
+    let kind = match flag_value(args, "--kind") {
+        Some(value) => kind_from_flag(&value)?,
+        None => template.map_or(DocumentKind::Agreement, |template| template.kind.clone()),
+    };
+    let subject = flag_value(args, "--subject")
+        .or_else(|| template.map(|template| template.subject.to_owned()))
+        .unwrap_or_default();
+    let body = flag_value(args, "--body")
+        .or_else(|| template.map(|template| template.body.to_owned()))
+        .unwrap_or_default();
 
     let mut participants = Vec::new();
     for (index, spec) in flag_values(args, "--participant").iter().enumerate() {
@@ -156,11 +191,12 @@ fn documents_list(args: &[String]) -> Result<String, String> {
         use std::fmt::Write as _;
         let _ = writeln!(
             out,
-            "{} | {} | {} | ویرایش {}",
+            "{} | {} | {} | ویرایش {} | {}",
             document.id,
             payvand_localization::kind_label(&document.kind),
             document.title,
             payvand_localization::format_int_fa(i64::from(document.revision)),
+            document.status.key(),
         );
     }
     Ok(out.trim_end().to_owned())
@@ -182,7 +218,7 @@ fn manifest(args: &[String]) -> Result<String, String> {
         require(args, "--document-id")?,
         flag_value(args, "--title").unwrap_or_default(),
         require(args, "--pdf-sha256")?,
-        flag_values(args, "--signer-fingerprint"),
+        &flag_values(args, "--signer-fingerprint"),
         has_flag(args, "--has-timestamp"),
         SystemClock.now_unix(),
     )
@@ -330,9 +366,21 @@ fn cmd_verify(args: &[String]) -> Result<String, String> {
     use std::fmt::Write as _;
     let pdf_path = PathBuf::from(require(args, "--pdf")?);
     let engine = payvand_pdf::adapter::PdfSignerEngine::default();
-    let report = engine
-        .verify_pdf(&pdf_path)
-        .map_err(|err| err.to_string())?;
+    let report = match flag_value(args, "--db") {
+        Some(db) => {
+            let trust_store =
+                payvand_storage::JsonFileTrustStore::new(trust_path_for(&PathBuf::from(db)));
+            payvand_application::VerifyDocument {
+                engine: &engine,
+                trust_store: Some(&trust_store as &dyn payvand_application::TrustStore),
+            }
+            .execute(&pdf_path)
+            .map_err(|err| err.to_string())?
+        }
+        None => engine
+            .verify_pdf(&pdf_path)
+            .map_err(|err| err.to_string())?,
+    };
     let mut out = format!(
         "SHA-256 سند: {}\nنتیجه کلی: {}",
         report.document_sha256_hex,
@@ -351,8 +399,197 @@ fn cmd_verify(args: &[String]) -> Result<String, String> {
             payvand_localization::timestamp_label(signer.timestamp),
             payvand_localization::revision_label(signer.revisions),
         );
+        let _ = writeln!(
+            out,
+            "  اعتماد: {}",
+            payvand_localization::trust_label(signer.trust)
+        );
     }
     Ok(out)
+}
+
+fn templates_list() -> String {
+    let mut out = String::new();
+    for template in payvand_domain::builtin_templates() {
+        use std::fmt::Write as _;
+        let _ = writeln!(
+            out,
+            "{} | {} | {}",
+            template.id,
+            payvand_localization::kind_label(&template.kind),
+            template.title
+        );
+    }
+    out.trim_end().to_owned()
+}
+
+fn trust_level_from_flag(value: &str) -> Result<TrustLevel, String> {
+    match value {
+        "fingerprint" => Ok(TrustLevel::FingerprintMatched),
+        "ca" => Ok(TrustLevel::CaValidated),
+        other => Err(format!("unknown --trust value: {other} (fingerprint|ca)")),
+    }
+}
+
+fn trust_add(args: &[String]) -> Result<String, String> {
+    let db_path = PathBuf::from(require(args, "--db")?);
+    let store = payvand_storage::JsonFileTrustStore::new(trust_path_for(&db_path));
+    let trust = trust_level_from_flag(
+        &flag_value(args, "--trust").unwrap_or_else(|| "fingerprint".into()),
+    )?;
+    let contact = payvand_application::TrustContactByFingerprint { store: &store }
+        .execute(
+            &require(args, "--fingerprint")?,
+            &require(args, "--name")?,
+            trust,
+            &flag_value(args, "--note").unwrap_or_default(),
+            SystemClock.now_unix(),
+        )
+        .map_err(|err| err.to_string())?;
+    Ok(format!(
+        "اعتماد ثبت شد: {} — {}",
+        contact.subject_name,
+        payvand_localization::trust_label(contact.trust)
+    ))
+}
+
+fn trust_list(args: &[String]) -> Result<String, String> {
+    let db_path = PathBuf::from(require(args, "--db")?);
+    let store = payvand_storage::JsonFileTrustStore::new(trust_path_for(&db_path));
+    let contacts = payvand_application::ListTrustedContacts { store: &store }
+        .execute()
+        .map_err(|err| err.to_string())?;
+    if contacts.is_empty() {
+        return Ok("مخاطب مورداعتمادی ثبت نشده است.".to_owned());
+    }
+    let mut out = String::new();
+    for contact in &contacts {
+        use std::fmt::Write as _;
+        let _ = writeln!(
+            out,
+            "{} | {} | {}",
+            contact.fingerprint_sha256_hex,
+            contact.subject_name,
+            payvand_localization::trust_label(contact.trust)
+        );
+    }
+    Ok(out.trim_end().to_owned())
+}
+
+fn trust_revoke(args: &[String]) -> Result<String, String> {
+    let db_path = PathBuf::from(require(args, "--db")?);
+    let store = payvand_storage::JsonFileTrustStore::new(trust_path_for(&db_path));
+    payvand_application::RevokeTrustedContact { store: &store }
+        .execute(&require(args, "--fingerprint")?)
+        .map_err(|err| err.to_string())?;
+    Ok("اعتماد محلی لغو شد.".to_owned())
+}
+
+#[cfg(feature = "signing")]
+fn documents_import(args: &[String]) -> Result<String, String> {
+    let db_path = PathBuf::from(require(args, "--db")?);
+    let id = require(args, "--id")?;
+    let pdf_path = PathBuf::from(require(args, "--pdf")?);
+    let store = payvand_storage::JsonFileDocumentStore::new(&db_path);
+    let engine = payvand_pdf::adapter::PdfSignerEngine::default();
+    let document = payvand_application::ImportExternalPdf {
+        store: &store,
+        engine: &engine,
+    }
+    .execute(&pdf_path, id, SystemClock.now_unix())
+    .map_err(|err| err.to_string())?;
+    Ok(format!(
+        "وارد شد: {} — {} — وضعیت: {}",
+        document.id,
+        document.title,
+        document.status.key()
+    ))
+}
+
+#[cfg(feature = "signing")]
+fn evidence_export(args: &[String]) -> Result<String, String> {
+    let pdf_path = PathBuf::from(require(args, "--pdf")?);
+    let out_path = PathBuf::from(require(args, "--out")?);
+    let engine = payvand_pdf::adapter::PdfSignerEngine::default();
+    let db = flag_value(args, "--db");
+    let document_store;
+    let document = match (&db, flag_value(args, "--document")) {
+        (Some(db), Some(id)) => {
+            document_store = payvand_storage::JsonFileDocumentStore::new(PathBuf::from(db));
+            Some(
+                document_store
+                    .load_document(&id)?
+                    .ok_or_else(|| format!("document not found: {id}"))?,
+            )
+        }
+        _ => None,
+    };
+    let trust_store;
+    let trust_ref = match &db {
+        Some(db) => {
+            trust_store =
+                payvand_storage::JsonFileTrustStore::new(trust_path_for(&PathBuf::from(db)));
+            Some(&trust_store as &dyn payvand_application::TrustStore)
+        }
+        None => None,
+    };
+    let zip = payvand_application::ExportEvidenceBundle {
+        engine: &engine,
+        trust_store: trust_ref,
+    }
+    .execute(&pdf_path, document.as_ref(), SystemClock.now_unix())
+    .map_err(|err| err.to_string())?;
+    std::fs::write(&out_path, &zip)
+        .map_err(|err| format!("cannot write evidence bundle: {err}"))?;
+    Ok(format!(
+        "بسته شواهد نوشته شد: {} ({} بایت)",
+        out_path.display(),
+        zip.len()
+    ))
+}
+
+#[cfg(feature = "signing")]
+fn identity_share(args: &[String]) -> Result<String, String> {
+    let id = flag_value(args, "--identity").unwrap_or_else(|| "cli-signer".into());
+    let p12_path = PathBuf::from(require(args, "--p12")?);
+    let password = password_from_env(args)?;
+    let der = std::fs::read(&p12_path)
+        .map_err(|_| format!("cannot read PKCS#12 file: {}", p12_path.display()))?;
+    let imported =
+        payvand_identity::adapter::import_pkcs12(&id, &der, &password, SystemClock.now_unix())
+            .map_err(|err| err.to_string())?;
+    let fingerprint_hex = payvand_crypto::hex_lower(imported.signer.fingerprint());
+    let payload = payvand_identity::share::identity_share_payload(&fingerprint_hex)
+        .ok_or("internal error: malformed fingerprint")?;
+    Ok(format!(
+        "اثر انگشت: {}\nبار اشتراک‌گذاری (عمومی؛ بدون کلید خصوصی): {}",
+        payvand_crypto::format_fingerprint_sha256(imported.signer.fingerprint()),
+        payload
+    ))
+}
+
+#[cfg(not(feature = "signing"))]
+fn documents_import(_args: &[String]) -> Result<String, String> {
+    Err(
+        "this build was compiled without the `signing` feature (see `docs/PHASE0_REPORT.md`)"
+            .into(),
+    )
+}
+
+#[cfg(not(feature = "signing"))]
+fn evidence_export(_args: &[String]) -> Result<String, String> {
+    Err(
+        "this build was compiled without the `signing` feature (see `docs/PHASE0_REPORT.md`)"
+            .into(),
+    )
+}
+
+#[cfg(not(feature = "signing"))]
+fn identity_share(_args: &[String]) -> Result<String, String> {
+    Err(
+        "this build was compiled without the `signing` feature (see `docs/PHASE0_REPORT.md`)"
+            .into(),
+    )
 }
 
 #[cfg(not(feature = "signing"))]
@@ -398,7 +635,8 @@ fn run(args: &[String]) -> Result<String, String> {
             Some("create") => documents_create(&args[2..]),
             Some("list") => documents_list(&args[2..]),
             Some("show") => documents_show(&args[2..]),
-            _ => Err("usage: payvand-cli documents <create|list|show> ...".into()),
+            Some("import") => documents_import(&args[2..]),
+            _ => Err("usage: payvand-cli documents <create|list|show|import> ...".into()),
         },
         Some("manifest") => manifest(&args[1..]),
         Some("fingerprint") => fingerprint(&args[1..]),
@@ -407,7 +645,22 @@ fn run(args: &[String]) -> Result<String, String> {
         Some("identity") => match args.get(1).map(String::as_str) {
             Some("create") => identity_create(&args[2..]),
             Some("import") => identity_import(&args[2..]),
-            _ => Err("usage: payvand-cli identity <create|import> ...".into()),
+            Some("share") => identity_share(&args[2..]),
+            _ => Err("usage: payvand-cli identity <create|import|share> ...".into()),
+        },
+        Some("templates") => match args.get(1).map(String::as_str) {
+            Some("list") | None => Ok(templates_list()),
+            _ => Err("usage: payvand-cli templates list".into()),
+        },
+        Some("trust") => match args.get(1).map(String::as_str) {
+            Some("add") => trust_add(&args[2..]),
+            Some("list") => trust_list(&args[2..]),
+            Some("revoke") => trust_revoke(&args[2..]),
+            _ => Err("usage: payvand-cli trust <add|list|revoke> ...".into()),
+        },
+        Some("evidence") => match args.get(1).map(String::as_str) {
+            Some("export") => evidence_export(&args[2..]),
+            _ => Err("usage: payvand-cli evidence export ...".into()),
         },
         Some(other) => Err(format!("unknown command: {other}\n\n{USAGE}")),
     }

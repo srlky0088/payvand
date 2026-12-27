@@ -38,6 +38,9 @@ legacy-pbe = ["rustcrypto"]
 payvand-application = { path = "../payvand-application", optional = true }
 payvand-crypto = { path = "../payvand-crypto" }
 payvand-domain = { path = "../payvand-domain" }
+# Nayuki QR encoder (MIT) for identity-sharing payloads; default
+# features pull no image/PNG encoders — we render RGBA ourselves.
+qrcodegen = "1.8"
 # RustCrypto `formats` pre-releases, not yet published on crates.io;
 # the workspace root `[patch.crates-io]` pins them to a git revision.
 pkcs12 = { version = "0.2.0-rc.0", default-features = false, features = ["kdf"], optional = true }

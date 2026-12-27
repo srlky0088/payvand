@@ -8,6 +8,7 @@ description = "Payvand application use-cases and ports (no UI, PDF engine, or OS
 
 [dependencies]
 payvand-domain = { path = "../payvand-domain" }
+payvand-evidence = { path = "../payvand-evidence" }
 
 [lints]
 workspace = true

@@ -3,7 +3,7 @@
 //! The PDF engine receives a [`DocumentSigner`] abstraction and a
 //! certificate — never a raw key path or UI password (ARCHITECTURE §4).
 
-use payvand_domain::{Document, VerificationReport};
+use payvand_domain::{Document, TrustedContact, VerificationReport};
 use std::fmt;
 use std::path::{Path, PathBuf};
 
@@ -184,4 +184,29 @@ pub trait DocumentStore {
     /// # Errors
     /// Implementation-defined message.
     fn list_documents(&self) -> Result<Vec<Document>, String>;
+}
+
+/// Locally trusted identities, keyed by certificate fingerprint
+/// (SPEC sections 3 and 6.2). Implementations persist metadata only;
+/// a contact never carries key material.
+pub trait TrustStore {
+    /// Insert or replace the contact for its fingerprint.
+    ///
+    /// # Errors
+    /// Implementation-defined message; must not contain secrets.
+    fn save_contact(&self, contact: &TrustedContact) -> Result<(), String>;
+
+    /// # Errors
+    /// Implementation-defined message.
+    fn load_contact(&self, fingerprint_sha256_hex: &str) -> Result<Option<TrustedContact>, String>;
+
+    /// # Errors
+    /// Implementation-defined message.
+    fn list_contacts(&self) -> Result<Vec<TrustedContact>, String>;
+
+    /// Remove the contact for `fingerprint_sha256_hex`, if present.
+    ///
+    /// # Errors
+    /// Implementation-defined message.
+    fn delete_contact(&self, fingerprint_sha256_hex: &str) -> Result<(), String>;
 }

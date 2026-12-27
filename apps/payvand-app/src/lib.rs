@@ -47,10 +47,26 @@ pub fn run_gui() -> Result<(), slint::PlatformError> {
     #[cfg(feature = "signing")]
     let picked_identity: SharedPickedPath = Rc::new(RefCell::new(None));
 
+    // Phase 2 initial models: document templates + signatures placeholder.
+    let template_titles: Vec<slint::SharedString> = payvand_domain::builtin_templates()
+        .iter()
+        .map(|template| slint::SharedString::from(template.title))
+        .collect();
+    ui.set_template_titles(slint::ModelRc::new(slint::VecModel::from(template_titles)));
+    ui.set_signature_lines(slint::ModelRc::new(slint::VecModel::from(vec![
+        slint::SharedString::from("هنوز سندی بررسی نشده است. از صفحه «بررسی اصالت» شروع کنید."),
+    ])));
     wire_navigate(&ui);
     wire_create_document(&ui, &titles);
     wire_open_document(&ui);
     wire_verify_document(&ui);
+    wire_apply_template(&ui);
+    #[cfg(feature = "signing")]
+    wire_show_identity_qr(&ui, &picked_identity);
+    #[cfg(not(feature = "signing"))]
+    wire_show_identity_qr(&ui);
+    wire_trusted_contacts(&ui);
+    wire_export_evidence(&ui);
     #[cfg(feature = "signing")]
     wire_pdf_picker(&ui, &picked_pdf);
     #[cfg(not(feature = "signing"))]
@@ -75,6 +91,10 @@ fn wire_navigate(ui: &AppWindow) {
     ui.on_navigate(move |page| {
         if let Some(ui) = ui_handle.upgrade() {
             ui.set_selected_page(page);
+            #[cfg(feature = "signing")]
+            if page == 6 {
+                refresh_trusted_contacts(&ui);
+            }
         }
     });
 }
@@ -145,6 +165,15 @@ fn wire_open_document(ui: &AppWindow) {
     });
 }
 
+#[cfg(all(feature = "gui", feature = "signing"))]
+fn gui_db_path() -> std::path::PathBuf {
+    let data_dir = std::env::var_os("PAYVAND_DATA_DIR").map_or_else(
+        || std::path::PathBuf::from(".payvand"),
+        std::path::PathBuf::from,
+    );
+    data_dir.join("documents.sqlite3")
+}
+
 #[cfg(feature = "gui")]
 fn wire_verify_document(ui: &AppWindow) {
     let ui_handle = ui.as_weak();
@@ -159,7 +188,14 @@ fn wire_verify_document(ui: &AppWindow) {
                 return;
             }
             let engine = payvand_pdf::adapter::PdfSignerEngine::default();
-            let verify = payvand_application::VerifyDocument { engine: &engine };
+            let db_path = gui_db_path();
+            let trust_store = payvand_storage::SqliteTrustStore::open(&db_path).ok();
+            let verify = payvand_application::VerifyDocument {
+                engine: &engine,
+                trust_store: trust_store
+                    .as_ref()
+                    .map(|store| store as &dyn payvand_application::TrustStore),
+            };
             match verify.execute(std::path::Path::new(path.as_str())) {
                 Ok(report) => {
                     let valid = report
@@ -174,13 +210,34 @@ fn wire_verify_document(ui: &AppWindow) {
                         }
                         payvand_domain::OverallStatus::Failed => "نامعتبر",
                     };
+                    let trusted = report
+                        .signers
+                        .iter()
+                        .filter(|signer| signer.trust != payvand_domain::TrustLevel::SelfAsserted)
+                        .count();
                     let text = format!(
-                        "نتیجه بررسی: {status} — امضاکننده: {} — CMS معتبر: {}",
+                        "نتیجه بررسی: {status} — امضاکننده: {} — CMS معتبر: {} — اعتماد محلی: {}",
                         report.signers.len(),
-                        valid
+                        valid,
+                        trusted
                     );
                     ui.set_verification_summary(text.clone().into());
                     ui.set_action_status(text.into());
+                    let lines: Vec<slint::SharedString> = report
+                        .signers
+                        .iter()
+                        .map(|signer| {
+                            format!(
+                                "{} — {}",
+                                signer.subject_name,
+                                payvand_localization::trust_label(signer.trust)
+                            )
+                            .into()
+                        })
+                        .collect();
+                    if !lines.is_empty() {
+                        ui.set_signature_lines(slint::ModelRc::new(slint::VecModel::from(lines)));
+                    }
                 }
                 Err(err) => {
                     ui.set_action_status(format!("خطا در بررسی: {err}").into());
@@ -384,6 +441,265 @@ fn gui_execute_sign(
         }
     }
     let _ = std::fs::remove_file(&output_path);
+}
+
+#[cfg(feature = "gui")]
+fn wire_apply_template(ui: &AppWindow) {
+    let ui_handle = ui.as_weak();
+    ui.on_apply_template(move |index| {
+        let Some(ui) = ui_handle.upgrade() else {
+            return;
+        };
+        let Ok(index) = usize::try_from(index) else {
+            return;
+        };
+        if let Some(template) = payvand_domain::builtin_templates().get(index) {
+            ui.set_new_doc_title(template.title.into());
+            ui.set_new_doc_subject(template.subject.into());
+            ui.set_new_doc_body(template.body.into());
+        }
+    });
+}
+
+#[cfg(all(feature = "gui", feature = "signing"))]
+fn refresh_trusted_contacts(ui: &AppWindow) {
+    let Ok(store) = payvand_storage::SqliteTrustStore::open(gui_db_path()) else {
+        return;
+    };
+    let list_use_case = payvand_application::ListTrustedContacts { store: &store };
+    let Ok(contacts) = list_use_case.execute() else {
+        return;
+    };
+    let lines: Vec<slint::SharedString> = contacts
+        .iter()
+        .map(|contact| {
+            format!(
+                "{} — {}",
+                contact.subject_name,
+                payvand_localization::trust_label(contact.trust)
+            )
+            .into()
+        })
+        .collect();
+    ui.set_trusted_contacts(slint::ModelRc::new(slint::VecModel::from(lines)));
+}
+
+#[cfg(all(feature = "gui", feature = "signing"))]
+fn wire_trusted_contacts(ui: &AppWindow) {
+    refresh_trusted_contacts(ui);
+    let ui_handle = ui.as_weak();
+    ui.on_add_trusted_contact(move |fingerprint, name| {
+        let Some(ui) = ui_handle.upgrade() else {
+            return;
+        };
+        let store = match payvand_storage::SqliteTrustStore::open(gui_db_path()) {
+            Ok(store) => store,
+            Err(err) => {
+                ui.set_action_status(format!("خطا در پایگاه‌داده: {err}").into());
+                return;
+            }
+        };
+        let add_use_case = payvand_application::TrustContactByFingerprint { store: &store };
+        match add_use_case.execute(
+            &fingerprint,
+            &name,
+            payvand_domain::TrustLevel::FingerprintMatched,
+            "",
+            SystemClock.now_unix(),
+        ) {
+            Ok(contact) => {
+                ui.set_action_status(format!("اعتماد ثبت شد: {}", contact.subject_name).into());
+            }
+            Err(err) => {
+                ui.set_action_status(format!("ثبت اعتماد ناموفق بود: {err}").into());
+            }
+        }
+        refresh_trusted_contacts(&ui);
+    });
+    let ui_handle = ui.as_weak();
+    ui.on_revoke_trusted_contact(move |fingerprint| {
+        let Some(ui) = ui_handle.upgrade() else {
+            return;
+        };
+        let store = match payvand_storage::SqliteTrustStore::open(gui_db_path()) {
+            Ok(store) => store,
+            Err(err) => {
+                ui.set_action_status(format!("خطا در پایگاه‌داده: {err}").into());
+                return;
+            }
+        };
+        let revoke_use_case = payvand_application::RevokeTrustedContact { store: &store };
+        match revoke_use_case.execute(&fingerprint) {
+            Ok(()) => ui.set_action_status("اعتماد محلی لغو شد".into()),
+            Err(err) => ui.set_action_status(format!("لغو اعتماد ناموفق بود: {err}").into()),
+        }
+        refresh_trusted_contacts(&ui);
+    });
+}
+
+#[cfg(all(feature = "gui", not(feature = "signing")))]
+fn wire_trusted_contacts(ui: &AppWindow) {
+    let ui_handle = ui.as_weak();
+    ui.on_add_trusted_contact(move |_, _| {
+        if let Some(ui) = ui_handle.upgrade() {
+            ui.set_action_status(
+                "مخاطبان مورد اعتماد در این build فعال نیست (بدون signing)".into(),
+            );
+        }
+    });
+    let ui_handle = ui.as_weak();
+    ui.on_revoke_trusted_contact(move |_| {
+        if let Some(ui) = ui_handle.upgrade() {
+            ui.set_action_status(
+                "مخاطبان مورد اعتماد در این build فعال نیست (بدون signing)".into(),
+            );
+        }
+    });
+}
+
+#[cfg(all(feature = "gui", feature = "signing"))]
+fn wire_show_identity_qr(ui: &AppWindow, picked_identity: &SharedPickedPath) {
+    let ui_handle = ui.as_weak();
+    let picked_identity = Rc::clone(picked_identity);
+    ui.on_show_identity_qr(move |password| {
+        let Some(ui) = ui_handle.upgrade() else {
+            return;
+        };
+        let Some(p12_path) = picked_identity.borrow().clone() else {
+            ui.set_action_status("ابتدا هویت (.p12) را انتخاب کنید".into());
+            return;
+        };
+        if password.trim().is_empty() {
+            ui.set_action_status("رمز هویت را وارد کنید".into());
+            return;
+        }
+        let password = payvand_crypto::SecretPassword::from_text(&password);
+        let identity_id = p12_path.file_stem().map_or_else(
+            || "gui-identity".to_owned(),
+            |stem| stem.to_string_lossy().into_owned(),
+        );
+        let imported = std::fs::read(&p12_path)
+            .map_err(|err| err.to_string())
+            .and_then(|der| {
+                payvand_identity::adapter::import_pkcs12(
+                    &identity_id,
+                    &der,
+                    &password,
+                    SystemClock.now_unix(),
+                )
+                .map_err(|err| err.to_string())
+            });
+        match imported {
+            Ok(imported) => {
+                let fingerprint_hex = payvand_crypto::hex_lower(imported.signer.fingerprint());
+                let qr = payvand_identity::share::identity_share_payload(&fingerprint_hex)
+                    .and_then(|payload| payvand_identity::share::identity_qr_rgba(&payload, 6));
+                match qr {
+                    Some((width, height, rgba)) => {
+                        let mut buffer =
+                            slint::SharedPixelBuffer::<slint::Rgba8Pixel>::new(width, height);
+                        for (index, pixel) in buffer.make_mut_slice().iter_mut().enumerate() {
+                            let base = index * 4;
+                            *pixel = slint::Rgba8Pixel {
+                                r: rgba[base],
+                                g: rgba[base + 1],
+                                b: rgba[base + 2],
+                                a: rgba[base + 3],
+                            };
+                        }
+                        ui.set_identity_qr_image(slint::Image::from_rgba8(buffer));
+                        ui.set_identity_fingerprint(
+                            payvand_crypto::format_fingerprint_sha256(
+                                imported.signer.fingerprint(),
+                            )
+                            .into(),
+                        );
+                        ui.set_action_status("کد هویت آماده اشتراک‌گذاری است".into());
+                    }
+                    None => ui.set_action_status("ساخت QR ناموفق بود".into()),
+                }
+            }
+            Err(err) => {
+                ui.set_action_status(format!("بازکردن هویت ناموفق بود: {err}").into());
+            }
+        }
+    });
+}
+
+#[cfg(all(feature = "gui", not(feature = "signing")))]
+fn wire_show_identity_qr(ui: &AppWindow) {
+    let ui_handle = ui.as_weak();
+    ui.on_show_identity_qr(move |_| {
+        let Some(ui) = ui_handle.upgrade() else {
+            return;
+        };
+        ui.set_action_status("نمایش QR هویت در این build فعال نیست (بدون signing)".into());
+    });
+}
+
+#[cfg(all(feature = "gui", feature = "signing"))]
+fn wire_export_evidence(ui: &AppWindow) {
+    let ui_handle = ui.as_weak();
+    ui.on_export_evidence(move || {
+        let Some(ui) = ui_handle.upgrade() else {
+            return;
+        };
+        let pdf_path = ui.get_picked_pdf_path().to_string();
+        if pdf_path.trim().is_empty() {
+            ui.set_action_status("ابتدا یک فایل PDF انتخاب کنید".into());
+            return;
+        }
+        let engine = payvand_pdf::adapter::PdfSignerEngine::default();
+        let trust_store = payvand_storage::SqliteTrustStore::open(gui_db_path()).ok();
+        let export = payvand_application::ExportEvidenceBundle {
+            engine: &engine,
+            trust_store: trust_store
+                .as_ref()
+                .map(|store| store as &dyn payvand_application::TrustStore),
+        };
+        match export.execute(
+            std::path::Path::new(&pdf_path),
+            None,
+            SystemClock.now_unix(),
+        ) {
+            Ok(zip) => {
+                let temp_path = std::env::temp_dir()
+                    .join(format!("payvand-gui-evidence-{}.zip", std::process::id()));
+                match std::fs::write(&temp_path, &zip) {
+                    Ok(()) => {
+                        use payvand_platform::NativeFilePicker as _;
+                        let picker = payvand_platform::RfdFilePicker;
+                        let message = match picker.save_pdf("payvand-evidence.zip", &temp_path) {
+                            Ok(Some(destination)) => {
+                                format!("بسته شواهد ذخیره شد: {}", destination.display())
+                            }
+                            Ok(None) => "صدور بسته شواهد لغو شد".to_owned(),
+                            Err(err) => format!("ذخیره بسته شواهد ناموفق بود: {err}"),
+                        };
+                        ui.set_action_status(message.into());
+                    }
+                    Err(err) => {
+                        ui.set_action_status(format!("نوشتن بسته شواهد ناموفق بود: {err}").into());
+                    }
+                }
+                let _ = std::fs::remove_file(&temp_path);
+            }
+            Err(err) => {
+                ui.set_action_status(format!("صدور بسته شواهد ناموفق بود: {err}").into());
+            }
+        }
+    });
+}
+
+#[cfg(all(feature = "gui", not(feature = "signing")))]
+fn wire_export_evidence(ui: &AppWindow) {
+    let ui_handle = ui.as_weak();
+    ui.on_export_evidence(move || {
+        let Some(ui) = ui_handle.upgrade() else {
+            return;
+        };
+        ui.set_action_status("خروجی شواهد در این build فعال نیست (بدون signing)".into());
+    });
 }
 
 #[cfg(feature = "gui")]

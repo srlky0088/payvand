@@ -16,6 +16,8 @@ pub enum DomainError {
     DuplicateParticipantId,
     EmptyCustomKind,
     EmptyCustomRole,
+    InvalidFingerprint,
+    EmptyContactName,
 }
 
 impl fmt::Display for DomainError {
@@ -27,6 +29,8 @@ impl fmt::Display for DomainError {
             Self::DuplicateParticipantId => "participant ids must be unique",
             Self::EmptyCustomKind => "custom document kind must not be empty",
             Self::EmptyCustomRole => "custom participant role must not be empty",
+            Self::InvalidFingerprint => "fingerprint must be 64 hexadecimal characters",
+            Self::EmptyContactName => "contact name must not be empty",
         };
         f.write_str(msg)
     }
@@ -155,6 +159,67 @@ impl Participant {
     }
 }
 
+/// Local workflow status of a document (SPEC section 8). This is local
+/// bookkeeping only; it is never conflated with the cryptographic
+/// validity of any signature.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum DocumentStatus {
+    Draft,
+    ReadyForSignature,
+    PartiallySigned,
+    FullySigned,
+    Rejected,
+    Superseded,
+    Archived,
+}
+
+impl DocumentStatus {
+    /// Stable machine key used for storage and tests.
+    #[must_use]
+    pub fn key(&self) -> &'static str {
+        match self {
+            Self::Draft => "draft",
+            Self::ReadyForSignature => "ready_for_signature",
+            Self::PartiallySigned => "partially_signed",
+            Self::FullySigned => "fully_signed",
+            Self::Rejected => "rejected",
+            Self::Superseded => "superseded",
+            Self::Archived => "archived",
+        }
+    }
+
+    #[must_use]
+    pub fn from_key(key: &str) -> Option<Self> {
+        match key {
+            "draft" => Some(Self::Draft),
+            "ready_for_signature" => Some(Self::ReadyForSignature),
+            "partially_signed" => Some(Self::PartiallySigned),
+            "fully_signed" => Some(Self::FullySigned),
+            "rejected" => Some(Self::Rejected),
+            "superseded" => Some(Self::Superseded),
+            "archived" => Some(Self::Archived),
+            _ => None,
+        }
+    }
+
+    /// Status after one more signature is appended. `FullySigned` is
+    /// never derived automatically: only the caller knows whether
+    /// every required participant has signed.
+    #[must_use]
+    pub fn after_signing(self) -> Self {
+        match self {
+            Self::Draft | Self::ReadyForSignature | Self::PartiallySigned => Self::PartiallySigned,
+            other => other,
+        }
+    }
+
+    /// True when no further workflow transitions are expected.
+    #[must_use]
+    pub fn is_terminal(self) -> bool {
+        matches!(self, Self::FullySigned | Self::Superseded | Self::Archived)
+    }
+}
+
 /// A general-purpose electronic document. The signed revision is immutable;
 /// edits create a new revision (SPEC section 4).
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -171,6 +236,12 @@ pub struct Document {
     pub created_unix: i64,
     /// Optional financial extension; never required.
     pub financial_note: Option<String>,
+    /// Local workflow status (see [`DocumentStatus`]).
+    pub status: DocumentStatus,
+    /// Local path of an imported external PDF, when this document
+    /// wraps one. `None` for documents authored in Payvand. This is
+    /// a local convenience pointer only, never written into evidence.
+    pub source_path: Option<String>,
 }
 
 impl Document {
@@ -209,6 +280,8 @@ impl Document {
             revision: 1,
             created_unix,
             financial_note: None,
+            status: DocumentStatus::Draft,
+            source_path: None,
         })
     }
 }
@@ -229,6 +302,26 @@ impl TrustLevel {
     pub fn proves_civil_identity(&self) -> bool {
         matches!(self, Self::CaValidated)
     }
+
+    /// Stable machine key used for storage and reports.
+    #[must_use]
+    pub fn key(&self) -> &'static str {
+        match self {
+            Self::SelfAsserted => "self_asserted",
+            Self::FingerprintMatched => "fingerprint_matched",
+            Self::CaValidated => "ca_validated",
+        }
+    }
+
+    #[must_use]
+    pub fn from_key(key: &str) -> Option<Self> {
+        match key {
+            "self_asserted" => Some(Self::SelfAsserted),
+            "fingerprint_matched" => Some(Self::FingerprintMatched),
+            "ca_validated" => Some(Self::CaValidated),
+            _ => None,
+        }
+    }
 }
 
 /// Public identity summary. Never holds private key material or passwords.
@@ -242,6 +335,125 @@ pub struct IdentitySummary {
     pub fingerprint_sha256_hex: String,
     pub trust: TrustLevel,
     pub created_unix: i64,
+}
+
+/// True when `text` is exactly 64 hexadecimal characters (a SHA-256
+/// fingerprint in hex form).
+#[must_use]
+pub fn is_sha256_hex(text: &str) -> bool {
+    text.len() == 64 && text.bytes().all(|byte| byte.is_ascii_hexdigit())
+}
+
+/// A locally trusted identity, keyed by certificate fingerprint
+/// (SPEC sections 3 and 6.2). Recording a contact is a local act:
+/// `FingerprintMatched` means the user compared the fingerprint
+/// out-of-band; `CaValidated` means the user recorded an out-of-band
+/// CA check. Neither is verified by the application itself.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct TrustedContact {
+    /// Lowercase hex SHA-256 fingerprint of the signer's certificate.
+    pub fingerprint_sha256_hex: String,
+    /// Self-asserted subject name as presented by the contact.
+    pub subject_name: String,
+    pub trust: TrustLevel,
+    /// Free-form local note (never exported as proof of identity).
+    pub note: String,
+    pub created_unix: i64,
+}
+
+impl TrustedContact {
+    /// # Errors
+    /// [`DomainError::InvalidFingerprint`] for a malformed fingerprint,
+    /// [`DomainError::EmptyContactName`] for a blank name.
+    pub fn new(
+        fingerprint_sha256_hex: impl Into<String>,
+        subject_name: impl Into<String>,
+        trust: TrustLevel,
+        note: impl Into<String>,
+        created_unix: i64,
+    ) -> Result<Self, DomainError> {
+        let fingerprint_sha256_hex = fingerprint_sha256_hex.into().to_ascii_lowercase();
+        if !is_sha256_hex(&fingerprint_sha256_hex) {
+            return Err(DomainError::InvalidFingerprint);
+        }
+        let subject_name = subject_name.into();
+        if subject_name.trim().is_empty() {
+            return Err(DomainError::EmptyContactName);
+        }
+        Ok(Self {
+            fingerprint_sha256_hex,
+            subject_name,
+            trust,
+            note: note.into(),
+            created_unix,
+        })
+    }
+}
+
+/// A lightweight structured starting point for a new document
+/// (SPEC section 6.3). Templates are skeletons with placeholders;
+/// the user edits them freely before signing.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct DocumentTemplate {
+    /// Stable machine id (e.g. `"agreement-coop"`).
+    pub id: &'static str,
+    pub kind: DocumentKind,
+    pub title: &'static str,
+    pub subject: &'static str,
+    pub body: &'static str,
+}
+
+/// Built-in Persian document templates.
+///
+/// `DocumentKind::Custom` is intentionally absent: templates always
+/// map to a standard intent so reports stay comparable.
+#[must_use]
+pub fn builtin_templates() -> &'static [DocumentTemplate] {
+    &[
+        DocumentTemplate {
+            id: "agreement-coop",
+            kind: DocumentKind::Agreement,
+            title: "توافق‌نامه همکاری",
+            subject: "موضوع همکاری میان طرفین",
+            body: "این توافق‌نامه میان «نام طرف اول» و «نام طرف دوم» با موضوع «موضوع همکاری» منعقد می‌شود.\n\nماده ۱ — تعهدات طرفین: هر یک از طرفین متعهد می‌شود وظایف محوله را مطابق برنامه زمان‌بندی انجام دهد.\n\nماده ۲ — مدت: مدت این توافق‌نامه از تاریخ امضا تا «تاریخ پایان» است.\n\nماده ۳ — حل اختلاف: اختلافات احتمالی ابتدا از طریق مذاکره و در صورت عدم توافق از طریق مراجع ذی‌صلاح حل‌وفصل می‌شود.",
+        },
+        DocumentTemplate {
+            id: "commitment",
+            kind: DocumentKind::Commitment,
+            title: "تعهدنامه",
+            subject: "تعهد انجام تکلیف",
+            body: "اینجانب «نام متعهد» متعهد می‌شوم «شرح تکلیف» را تا تاریخ «مهلت انجام» انجام دهم.\n\nدر صورت عدم انجام به‌موقع، مسئولیت‌های مقرر در «مبنای تعهد» را می‌پذیرم.",
+        },
+        DocumentTemplate {
+            id: "minutes",
+            kind: DocumentKind::Minutes,
+            title: "صورت‌جلسه",
+            subject: "نتایج جلسه",
+            body: "جلسه در تاریخ «تاریخ جلسه» با حضور «نام حاضران» برگزار شد.\n\nتصمیم‌های اتخاذشده:\n۱. «تصمیم اول»\n۲. «تصمیم دوم»\n\nاقدام‌های بعدی و مسئولان آن‌ها در پیوست ثبت می‌شود.",
+        },
+        DocumentTemplate {
+            id: "consent",
+            kind: DocumentKind::Consent,
+            title: "رضایت‌نامه",
+            subject: "اعلام رضایت",
+            body: "اینجانب «نام رضایت‌دهنده» با اطلاع از «شرح موضوع»، با انجام آن رضایت می‌دهم.\n\nاین رضایت قابل پس‌گرفتن در چارچوب «شرایط لغو» است.",
+        },
+        DocumentTemplate {
+            id: "declaration",
+            kind: DocumentKind::Declaration,
+            title: "اعلامیه",
+            subject: "اعلام رسمی موضوع",
+            body: "بدین‌وسیله «نام اعلام‌کننده» موضوع زیر را اعلام می‌کند:\n\n«شرح اعلام»\n\nاین اعلامیه در تاریخ «تاریخ اعلام» صادر شده است.",
+        },
+    ]
+}
+
+/// Look up a built-in template by stable id.
+#[must_use]
+pub fn template_by_id(id: &str) -> Option<&'static DocumentTemplate> {
+    builtin_templates()
+        .iter()
+        .find(|template| template.id == id)
 }
 
 // ---------------------------------------------------------------------------

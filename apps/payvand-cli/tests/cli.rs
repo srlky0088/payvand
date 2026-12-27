@@ -167,3 +167,179 @@ fn identity_create_sign_verify_round_trip() {
 
     let _ = std::fs::remove_dir_all(&dir);
 }
+
+#[test]
+fn trust_add_list_revoke_round_trip() {
+    let dir = std::env::temp_dir().join(format!("payvand-cli-trust-{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&dir);
+    std::fs::create_dir_all(&dir).unwrap();
+    let db = dir.join("metadata.json");
+    let db_str = db.to_str().unwrap().to_owned();
+    let fingerprint = "ab".repeat(32);
+
+    let (ok, out) = run_cli(&[
+        "trust",
+        "add",
+        "--db",
+        &db_str,
+        "--fingerprint",
+        &fingerprint,
+        "--name",
+        "علی رضایی",
+        "--note",
+        "مقایسه حضوری",
+    ]);
+    assert!(ok, "trust add failed: {out}");
+
+    let (ok, out) = run_cli(&["trust", "list", "--db", &db_str]);
+    assert!(ok, "trust list failed: {out}");
+    assert!(out.contains(&fingerprint), "list output: {out}");
+    assert!(out.contains("علی رضایی"), "list output: {out}");
+
+    let (ok, out) = run_cli(&[
+        "trust",
+        "revoke",
+        "--db",
+        &db_str,
+        "--fingerprint",
+        &fingerprint,
+    ]);
+    assert!(ok, "trust revoke failed: {out}");
+
+    let (ok, out) = run_cli(&["trust", "list", "--db", &db_str]);
+    assert!(ok, "trust list failed: {out}");
+    assert!(!out.contains(&fingerprint), "revoked contact listed: {out}");
+
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
+#[test]
+fn templates_list_and_create_from_template() {
+    let (ok, out) = run_cli(&["templates", "list"]);
+    assert!(ok, "templates list failed: {out}");
+    assert!(out.contains("agreement-coop"), "templates output: {out}");
+
+    let dir = std::env::temp_dir().join(format!("payvand-cli-template-{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&dir);
+    std::fs::create_dir_all(&dir).unwrap();
+    let db = dir.join("metadata.json");
+    let db_str = db.to_str().unwrap().to_owned();
+
+    let (ok, out) = run_cli(&[
+        "documents",
+        "create",
+        "--db",
+        &db_str,
+        "--id",
+        "doc-tpl",
+        "--template",
+        "minutes",
+    ]);
+    assert!(ok, "create from template failed: {out}");
+
+    let (ok, out) = run_cli(&["documents", "show", "--db", &db_str, "--id", "doc-tpl"]);
+    assert!(ok, "show failed: {out}");
+    assert!(out.contains("صورت‌جلسه"), "show output: {out}");
+    assert!(out.contains("تصمیم‌های اتخاذشده"), "show output: {out}");
+
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
+#[cfg(feature = "signing")]
+#[test]
+fn identity_share_import_and_evidence_export() {
+    let dir = std::env::temp_dir().join(format!("payvand-cli-phase2-{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&dir);
+    std::fs::create_dir_all(&dir).unwrap();
+    let p12 = dir.join("signer.p12");
+    let pdf = dir.join("doc.pdf");
+    let signed = dir.join("doc-signed.pdf");
+    let bundle = dir.join("evidence.zip");
+    let db = dir.join("metadata.json");
+    let db_str = db.to_str().unwrap().to_owned();
+    std::fs::write(&pdf, minimal_pdf()).unwrap();
+
+    let (ok, out) = run_cli_with_password(&[
+        "identity",
+        "create",
+        "--id",
+        "cli-2",
+        "--name",
+        "CLI Signer",
+        "--out",
+        p12.to_str().unwrap(),
+    ]);
+    assert!(ok, "identity create failed: {out}");
+
+    // Share payload: fingerprint only, never the password.
+    let (ok, out) = run_cli_with_password(&[
+        "identity",
+        "share",
+        "--p12",
+        p12.to_str().unwrap(),
+        "--identity",
+        "cli-2",
+    ]);
+    assert!(ok, "identity share failed: {out}");
+    assert!(out.contains("payvand-identity:v1:"), "share output: {out}");
+    assert!(
+        !out.contains("cli-test-passphrase-9"),
+        "password leaked: {out}"
+    );
+
+    let (ok, out) = run_cli_with_password(&[
+        "sign",
+        "--pdf",
+        pdf.to_str().unwrap(),
+        "--out",
+        signed.to_str().unwrap(),
+        "--p12",
+        p12.to_str().unwrap(),
+        "--identity",
+        "cli-2",
+        "--confirm",
+    ]);
+    assert!(ok, "sign failed: {out}");
+
+    // Import the signed PDF into the library, then export evidence.
+    let (ok, out) = run_cli_with_password(&[
+        "documents",
+        "import",
+        "--db",
+        &db_str,
+        "--id",
+        "imported-1",
+        "--pdf",
+        signed.to_str().unwrap(),
+    ]);
+    assert!(ok, "import failed: {out}");
+    assert!(out.contains("partially_signed"), "import output: {out}");
+
+    let (ok, out) = run_cli_with_password(&[
+        "evidence",
+        "export",
+        "--pdf",
+        signed.to_str().unwrap(),
+        "--out",
+        bundle.to_str().unwrap(),
+        "--db",
+        &db_str,
+        "--document",
+        "imported-1",
+    ]);
+    assert!(ok, "evidence export failed: {out}");
+    let zip = std::fs::read(&bundle).unwrap();
+    assert_eq!(&zip[0..4], b"PK\x03\x04");
+    for needle in [
+        &b"document.pdf"[..],
+        &b"manifest.json"[..],
+        &b"report.json"[..],
+    ] {
+        assert!(
+            zip.windows(needle.len()).any(|w| w == needle),
+            "evidence zip missing entry"
+        );
+    }
+
+    let _ = std::fs::remove_dir_all(&dir);
+}

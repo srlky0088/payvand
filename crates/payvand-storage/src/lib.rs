@@ -18,10 +18,15 @@ mod sqlite;
 
 #[cfg(feature = "sqlite")]
 pub use sqlite::SqliteDocumentStore;
+#[cfg(feature = "sqlite")]
+pub use sqlite::SqliteTrustStore;
 
 use json::JsonValue;
-use payvand_application::DocumentStore;
-use payvand_domain::{Document, DocumentKind, Participant, ParticipantRole};
+use payvand_application::{DocumentStore, TrustStore};
+use payvand_domain::{
+    Document, DocumentKind, DocumentStatus, Participant, ParticipantRole, TrustLevel,
+    TrustedContact,
+};
 use std::cell::RefCell;
 use std::path::{Path, PathBuf};
 
@@ -127,6 +132,14 @@ pub fn document_to_json(document: &Document) -> JsonValue {
             ),
         ),
         ("revision", JsonValue::Number(i64::from(document.revision))),
+        (
+            "source_path",
+            match &document.source_path {
+                Some(path) => JsonValue::Str(path.clone()),
+                None => JsonValue::Null,
+            },
+        ),
+        ("status", JsonValue::Str(document.status.key().to_owned())),
         ("subject", JsonValue::Str(document.subject.clone())),
         ("title", JsonValue::Str(document.title.clone())),
     ])
@@ -166,6 +179,15 @@ pub fn document_from_json(value: &JsonValue) -> Option<Document> {
         created_unix: value.get("created_unix")?.as_i64()?,
         financial_note: value
             .get("financial_note")
+            .and_then(JsonValue::as_str)
+            .map(ToOwned::to_owned),
+        status: value
+            .get("status")
+            .and_then(JsonValue::as_str)
+            .and_then(DocumentStatus::from_key)
+            .unwrap_or(DocumentStatus::Draft),
+        source_path: value
+            .get("source_path")
             .and_then(JsonValue::as_str)
             .map(ToOwned::to_owned),
     })
@@ -314,9 +336,243 @@ impl DocumentStore for JsonFileDocumentStore {
     }
 }
 
+// ---------------------------------------------------------------------------
+// TrustedContact <-> JSON
+// ---------------------------------------------------------------------------
+
+pub(crate) fn contact_to_json(contact: &TrustedContact) -> JsonValue {
+    gently_object(vec![
+        ("created_unix", JsonValue::Number(contact.created_unix)),
+        (
+            "fingerprint_sha256_hex",
+            JsonValue::Str(contact.fingerprint_sha256_hex.clone()),
+        ),
+        ("note", JsonValue::Str(contact.note.clone())),
+        ("subject_name", JsonValue::Str(contact.subject_name.clone())),
+        ("trust", JsonValue::Str(contact.trust.key().to_owned())),
+    ])
+}
+
+pub(crate) fn contact_from_json(value: &JsonValue) -> Option<TrustedContact> {
+    TrustedContact::new(
+        value.get("fingerprint_sha256_hex")?.as_str()?.to_owned(),
+        value.get("subject_name")?.as_str()?.to_owned(),
+        TrustLevel::from_key(value.get("trust")?.as_str()?)?,
+        value.get("note")?.as_str().unwrap_or_default(),
+        value.get("created_unix")?.as_i64()?,
+    )
+    .ok()
+}
+
+/// Process-local trusted-contact store for tests and demos.
+#[derive(Debug, Default)]
+pub struct InMemoryTrustStore {
+    contacts: RefCell<Vec<TrustedContact>>,
+}
+
+impl InMemoryTrustStore {
+    #[must_use]
+    pub fn new() -> Self {
+        Self::default()
+    }
+}
+
+impl TrustStore for InMemoryTrustStore {
+    fn save_contact(&self, contact: &TrustedContact) -> Result<(), String> {
+        let mut contacts = self.contacts.borrow_mut();
+        if let Some(existing) = contacts
+            .iter_mut()
+            .find(|existing| existing.fingerprint_sha256_hex == contact.fingerprint_sha256_hex)
+        {
+            *existing = contact.clone();
+        } else {
+            contacts.push(contact.clone());
+        }
+        Ok(())
+    }
+
+    fn load_contact(&self, fingerprint_sha256_hex: &str) -> Result<Option<TrustedContact>, String> {
+        Ok(self
+            .contacts
+            .borrow()
+            .iter()
+            .find(|contact| {
+                contact
+                    .fingerprint_sha256_hex
+                    .eq_ignore_ascii_case(fingerprint_sha256_hex)
+            })
+            .cloned())
+    }
+
+    fn list_contacts(&self) -> Result<Vec<TrustedContact>, String> {
+        Ok(self.contacts.borrow().clone())
+    }
+
+    fn delete_contact(&self, fingerprint_sha256_hex: &str) -> Result<(), String> {
+        self.contacts.borrow_mut().retain(|contact| {
+            !contact
+                .fingerprint_sha256_hex
+                .eq_ignore_ascii_case(fingerprint_sha256_hex)
+        });
+        Ok(())
+    }
+}
+
+/// JSON file trusted-contact store: `{"version":1,"contacts":[...]}`
+/// written atomically with owner-only permissions.
+#[derive(Debug, Clone)]
+pub struct JsonFileTrustStore {
+    path: PathBuf,
+}
+
+impl JsonFileTrustStore {
+    #[must_use]
+    pub fn new(path: impl Into<PathBuf>) -> Self {
+        Self { path: path.into() }
+    }
+
+    #[must_use]
+    pub fn path(&self) -> &Path {
+        &self.path
+    }
+
+    fn read_all(&self) -> Result<Vec<TrustedContact>, String> {
+        if !self.path.exists() {
+            return Ok(Vec::new());
+        }
+        let text = std::fs::read_to_string(&self.path)
+            .map_err(|err| format!("cannot read trust store: {err}"))?;
+        if text.trim().is_empty() {
+            return Ok(Vec::new());
+        }
+        let parsed = json::parse(&text).ok_or("trust store is not valid JSON")?;
+        let contacts = parsed
+            .get("contacts")
+            .and_then(JsonValue::as_array)
+            .ok_or("trust store has no contacts array")?;
+        contacts
+            .iter()
+            .map(|item| {
+                contact_from_json(item)
+                    .ok_or_else(|| "trust store has a malformed contact".to_owned())
+            })
+            .collect()
+    }
+
+    fn write_all(&self, contacts: &[TrustedContact]) -> Result<(), String> {
+        let root = gently_object(vec![
+            (
+                "contacts",
+                JsonValue::Array(contacts.iter().map(contact_to_json).collect()),
+            ),
+            ("version", JsonValue::Number(STORE_VERSION)),
+        ]);
+        let text = root.to_json_string();
+        let parent = self
+            .path
+            .parent()
+            .filter(|parent| !parent.as_os_str().is_empty())
+            .unwrap_or_else(|| Path::new("."));
+        std::fs::create_dir_all(parent)
+            .map_err(|err| format!("cannot create trust store directory: {err}"))?;
+        let tmp_path = parent.join(".payvand-trust.tmp");
+        write_with_owner_only_permissions(&tmp_path, &text)?;
+        std::fs::rename(&tmp_path, &self.path)
+            .map_err(|err| format!("cannot replace trust store: {err}"))?;
+        Ok(())
+    }
+}
+
+impl TrustStore for JsonFileTrustStore {
+    fn save_contact(&self, contact: &TrustedContact) -> Result<(), String> {
+        let mut contacts = self.read_all()?;
+        if let Some(existing) = contacts
+            .iter_mut()
+            .find(|existing| existing.fingerprint_sha256_hex == contact.fingerprint_sha256_hex)
+        {
+            *existing = contact.clone();
+        } else {
+            contacts.push(contact.clone());
+        }
+        self.write_all(&contacts)
+    }
+
+    fn load_contact(&self, fingerprint_sha256_hex: &str) -> Result<Option<TrustedContact>, String> {
+        Ok(self.read_all()?.into_iter().find(|contact| {
+            contact
+                .fingerprint_sha256_hex
+                .eq_ignore_ascii_case(fingerprint_sha256_hex)
+        }))
+    }
+
+    fn list_contacts(&self) -> Result<Vec<TrustedContact>, String> {
+        self.read_all()
+    }
+
+    fn delete_contact(&self, fingerprint_sha256_hex: &str) -> Result<(), String> {
+        let mut contacts = self.read_all()?;
+        contacts.retain(|contact| {
+            !contact
+                .fingerprint_sha256_hex
+                .eq_ignore_ascii_case(fingerprint_sha256_hex)
+        });
+        self.write_all(&contacts)
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+    use payvand_domain::TrustLevel;
+
+    fn sample_contact() -> TrustedContact {
+        TrustedContact::new(
+            "AB".repeat(32),
+            "علی رضایی",
+            TrustLevel::FingerprintMatched,
+            "مقایسه حضوری",
+            1_700_000_000,
+        )
+        .unwrap()
+    }
+
+    #[test]
+    fn trust_contact_json_roundtrips_and_normalizes_case() {
+        let contact = sample_contact();
+        assert_eq!(contact.fingerprint_sha256_hex, "ab".repeat(32));
+        let value = contact_to_json(&contact);
+        assert_eq!(contact_from_json(&value), Some(contact));
+    }
+
+    #[test]
+    fn in_memory_trust_store_crud() {
+        let store = InMemoryTrustStore::new();
+        let contact = sample_contact();
+        store.save_contact(&contact).unwrap();
+        assert_eq!(
+            store.load_contact(&"ab".repeat(32)).unwrap(),
+            Some(contact.clone())
+        );
+        store.delete_contact(&"AB".repeat(32)).unwrap();
+        assert_eq!(store.load_contact(&"ab".repeat(32)).unwrap(), None);
+        assert_eq!(store.list_contacts().unwrap(), Vec::new());
+    }
+
+    #[test]
+    fn json_trust_store_persists_atomically() {
+        let dir = std::env::temp_dir().join(format!("payvand-trust-test-{}", std::process::id()));
+        let path = dir.join("trust.json");
+        let store = JsonFileTrustStore::new(&path);
+        let contact = sample_contact();
+        store.save_contact(&contact).unwrap();
+        assert_eq!(
+            JsonFileTrustStore::new(&path)
+                .load_contact(&contact.fingerprint_sha256_hex)
+                .unwrap(),
+            Some(contact)
+        );
+        let _ = std::fs::remove_dir_all(&dir);
+    }
 
     fn sample_document() -> Document {
         Document::new(
