@@ -811,7 +811,7 @@ mod tests {
         RegisteredIdentity::new(
             "signer-1",
             "علی رضایی",
-            &"AB".repeat(32),
+            "AB".repeat(32),
             "/home/user/keys/signer-1.p12",
             1_700_000_000,
         )
