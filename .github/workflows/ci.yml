@@ -129,7 +129,44 @@ jobs:
               print('::error::pdftotext: logical-order title missing: ' + text[:300].replace(chr(10), ' '))
               sys.exit(1)
           if 'لازم‌الاتباع' not in text:
-              print('::error::pdftotext: logical-order ZWNJ phrase missing: ' + text[:300].replace(chr(10), ' '))
+              probe = 'noprobe'
+              try:
+                  import re, zlib, os
+                  pdf = os.path.join(os.environ.get('GITHUB_WORKSPACE', '.'), 'phase0-artifacts', 'persian.pdf')
+                  data = open(pdf, 'rb').read()
+                  streams = []
+                  for m in re.finditer(rb'stream\r?\n(.*?)endstream', data, re.S):
+                      try:
+                          streams.append(zlib.decompress(m.group(1)))
+                      except Exception:
+                          pass
+                  cmap = {}
+                  for d in streams:
+                      for sec in re.findall(rb'beginbfchar(.*?)endbfchar', d, re.S):
+                          for code, uni in re.findall(rb'<([0-9A-Fa-f]+)>\s*<([0-9A-Fa-f]+)>', sec):
+                              cmap[int(code, 16)] = bytes.fromhex(uni.decode()).decode('utf-16-be')
+                  seg = 'noseg'
+                  want = ['\u0639', '\u0627', '\u0628', '\u062a']
+                  for d in streams:
+                      seq = []
+                      for hx in re.findall(rb'<([0-9A-Fa-f]{4,})>', d):
+                          raw = bytes.fromhex(hx.decode())
+                          for i in range(0, len(raw) - 1, 2):
+                              c = int.from_bytes(raw[i:i+2], 'big')
+                              seq.append((c, cmap.get(c, '?')))
+                      us = [u for _, u in seq]
+                      for i in range(len(us) - 3):
+                          if us[i:i+4] == want:
+                              seg = ' '.join(str(c) + ':' + u.encode('utf-16-be').hex() for c, u in seq[i:i+18])
+                              break
+                      if seg != 'noseg':
+                          break
+                  multi = ' '.join(str(c) + '=' + u.encode('utf-16-be').hex() for c, u in sorted(cmap.items()) if len(u) > 1)[:400]
+                  alefs = ','.join(str(c) for c, u in sorted(cmap.items()) if u == '\u0627')
+                  probe = 'SEG[' + seg + '] MULTI[' + multi + '] ALEFCODES[' + alefs + ']'
+              except Exception as e:
+                  probe = 'PROBEERR ' + repr(e)[:200]
+              print('::error::pdftotext: ZWNJ phrase missing | ' + probe + ' | ' + text[:150].replace(chr(10), ' '))
               sys.exit(1)
           print('pdftotext logical-order Persian text present')
           " || FAIL=1
