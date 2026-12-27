@@ -57,7 +57,7 @@ impl EvidenceManifest {
         document_id: impl Into<String>,
         document_title: impl Into<String>,
         pdf_sha256_hex: impl Into<String>,
-        signer_fingerprints_sha256_hex: Vec<String>,
+        signer_fingerprints_sha256_hex: &[String],
         has_timestamp_token: bool,
         created_unix: i64,
     ) -> Result<Self, EvidenceError> {
@@ -117,7 +117,7 @@ impl EvidenceManifest {
             document.id.clone(),
             document.title.clone(),
             report.document_sha256_hex.clone(),
-            fingerprints,
+            &fingerprints,
             has_timestamp,
             created_unix,
         )
@@ -341,7 +341,7 @@ mod tests {
             "doc-1",
             "قرارداد «نمونه»",
             "ab".repeat(32),
-            vec!["cd".repeat(32)],
+            &["cd".repeat(32)],
             false,
             1_700_000_000,
         )
@@ -359,11 +359,11 @@ mod tests {
     #[test]
     fn malformed_hashes_are_rejected() {
         assert_eq!(
-            EvidenceManifest::new("d", "t", "xyz", vec![], false, 0),
+            EvidenceManifest::new("d", "t", "xyz", &[], false, 0),
             Err(EvidenceError::InvalidPdfHash)
         );
         assert_eq!(
-            EvidenceManifest::new("d", "t", "ab".repeat(32), vec!["zz".to_owned()], false, 0),
+            EvidenceManifest::new("d", "t", "ab".repeat(32), &["zz".to_owned()], false, 0),
             Err(EvidenceError::InvalidFingerprint)
         );
     }
@@ -371,7 +371,7 @@ mod tests {
     #[test]
     fn empty_signer_fingerprint_means_unknown_and_is_dropped() {
         let manifest =
-            EvidenceManifest::new("d", "t", "ab".repeat(32), vec![String::new()], false, 0)
+            EvidenceManifest::new("d", "t", "ab".repeat(32), &[String::new()], false, 0)
                 .unwrap();
         assert_eq!(
             manifest.signer_fingerprints_sha256_hex,
@@ -381,7 +381,7 @@ mod tests {
             "d",
             "t",
             "ab".repeat(32),
-            vec![String::new(), "CD".repeat(32)],
+            &[String::new(), "CD".repeat(32)],
             false,
             0,
         )

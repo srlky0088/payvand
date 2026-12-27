@@ -218,7 +218,7 @@ fn manifest(args: &[String]) -> Result<String, String> {
         require(args, "--document-id")?,
         flag_value(args, "--title").unwrap_or_default(),
         require(args, "--pdf-sha256")?,
-        flag_values(args, "--signer-fingerprint"),
+        &flag_values(args, "--signer-fingerprint"),
         has_flag(args, "--has-timestamp"),
         SystemClock.now_unix(),
     )

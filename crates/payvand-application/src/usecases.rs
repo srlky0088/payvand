@@ -417,7 +417,7 @@ impl ExportEvidenceBundle<'_> {
                 format!("external-{short_hash}"),
                 stem,
                 report.document_sha256_hex.clone(),
-                fingerprints,
+                &fingerprints,
                 has_timestamp,
                 created_unix,
             )
