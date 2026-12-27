@@ -242,7 +242,10 @@ mod tests {
         let identity = glyph_identity_map(VAZIRMATN_REGULAR);
         let fixes = text_fixes(&font, &identity);
         assert!(fixes.lam_alef.is_some(), "lam-alef fix must resolve");
-        assert!(fixes.paint_only_gid.is_some(), "paint-only gid must resolve");
+        assert!(
+            fixes.paint_only_gid.is_some(),
+            "paint-only gid must resolve"
+        );
         let shaper = LineShaper::new(&font);
         let mut doc = PdfDocument::new("t");
         let font_id = doc.add_font(&font);
@@ -262,10 +265,7 @@ mod tests {
                             match seen.get(&cp.gid) {
                                 Some(previous) if previous != text => {
                                     conflict.get_or_insert_with(|| {
-                                        format!(
-                                            "gid {} carries {previous:?} and {text:?}",
-                                            cp.gid
-                                        )
+                                        format!("gid {} carries {previous:?} and {text:?}", cp.gid)
                                     });
                                 }
                                 _ => {
