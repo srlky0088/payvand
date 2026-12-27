@@ -250,8 +250,10 @@ fn gui_refresh_preview(ui: &AppWindow, body: &str) {
         Ok(document) => payvand_pdf_create::layout_document(&document, 48).lines,
         Err(_) => body.lines().map(str::to_owned).collect(),
     };
-    let shared: Vec<slint::SharedString> =
-        gui_preview_take(lines).into_iter().map(Into::into).collect();
+    let shared: Vec<slint::SharedString> = gui_preview_take(lines)
+        .into_iter()
+        .map(Into::into)
+        .collect();
     ui.set_preview_lines(slint::ModelRc::new(slint::VecModel::from(shared)));
 }
 
@@ -259,10 +261,11 @@ fn gui_refresh_preview(ui: &AppWindow, body: &str) {
 /// lines, capped the same way.
 #[cfg(all(feature = "gui", not(feature = "signing")))]
 fn gui_refresh_preview(ui: &AppWindow, body: &str) {
-    let shared: Vec<slint::SharedString> = gui_preview_take(body.lines().map(str::to_owned).collect())
-        .into_iter()
-        .map(Into::into)
-        .collect();
+    let shared: Vec<slint::SharedString> =
+        gui_preview_take(body.lines().map(str::to_owned).collect())
+            .into_iter()
+            .map(Into::into)
+            .collect();
     ui.set_preview_lines(slint::ModelRc::new(slint::VecModel::from(shared)));
 }
 
