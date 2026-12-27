@@ -146,9 +146,12 @@ impl ReviseDocument<'_> {
         let previous_revision = document.revision;
         let new_revision = previous_revision.saturating_add(1);
         let mut previous = document.clone();
-        document.title = title.to_owned();
-        document.subject = subject.to_owned();
-        document.body = body.to_owned();
+        document.title.clear();
+        document.title.push_str(title);
+        document.subject.clear();
+        document.subject.push_str(subject);
+        document.body.clear();
+        document.body.push_str(body);
         document.financial = financial;
         document.revision = new_revision;
         document.status = DocumentStatus::Draft;
