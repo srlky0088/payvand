@@ -131,16 +131,9 @@ jobs:
               sys.exit(1)
           if 'لازم‌الاتباع' not in text:
               raw = open('/tmp/persian_raw.txt', encoding='utf-8', errors='replace').read()
-              print('::error::DIAG raw_zwnj=' + str('لازم‌الاتباع' in raw) + ' raw_title=' + str('قرارداد همکاری' in raw))
-              print('::error::DIAG raw_cps=' + ' '.join(f'{ord(c):04x}' for c in raw[raw.find('الزم')-6:raw.find('الزم')+14] if 'الزم' in raw else []))
-              import re, zlib
-              data = open("$A/persian.pdf", 'rb').read()
-              for m in re.finditer(rb'stream\r?\n(.*?)\r?\nendstream', data, re.S):
-                  try: stream = zlib.decompress(m.group(1))
-                  except Exception: continue
-                  if b'TJ' in stream:
-                      print('::error::DIAG stream=' + stream[:900].decode('latin-1').replace(chr(10), ' '))
-                      break
+              seg = text[text.find('مفاد'):text.find('مفاد')+30]
+              rseg = raw[raw.find('مفاد'):raw.find('مفاد')+30]
+              print('::error::DIAG def=' + ' '.join(f'{ord(c):04x}' for c in seg) + ' raw=' + ' '.join(f'{ord(c):04x}' for c in rseg))
               sys.exit(1)
           print('pdftotext logical-order Persian text present')
           " || FAIL=1
