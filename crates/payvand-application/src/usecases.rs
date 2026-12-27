@@ -1364,7 +1364,13 @@ mod tests {
             store: Some(&store),
         };
         let outcome = append
-            .execute(Some("doc-1"), true, &request(), &confirmation(), &FakeSigner)
+            .execute(
+                Some("doc-1"),
+                true,
+                &request(),
+                &confirmation(),
+                &FakeSigner,
+            )
             .unwrap();
         assert_eq!(outcome.existing_signers, 1);
         assert_eq!(outcome.document_status, Some(DocumentStatus::FullySigned));
@@ -1388,10 +1394,19 @@ mod tests {
             store: Some(&store),
         };
         let outcome = append
-            .execute(Some("doc-1"), false, &request(), &confirmation(), &FakeSigner)
+            .execute(
+                Some("doc-1"),
+                false,
+                &request(),
+                &confirmation(),
+                &FakeSigner,
+            )
             .unwrap();
         assert_eq!(outcome.existing_signers, 0);
-        assert_eq!(outcome.document_status, Some(DocumentStatus::PartiallySigned));
+        assert_eq!(
+            outcome.document_status,
+            Some(DocumentStatus::PartiallySigned)
+        );
         // Not persisted yet (caller records after the file is saved).
         let stored = store.load_document("doc-1").unwrap().unwrap();
         assert_eq!(stored.status, DocumentStatus::Draft);

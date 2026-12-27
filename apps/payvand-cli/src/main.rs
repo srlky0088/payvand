@@ -474,9 +474,7 @@ fn cmd_sign(args: &[String]) -> Result<String, String> {
                 out_path.display(),
                 signed.output_sha256_hex,
                 signed.signer_fingerprint_sha256_hex,
-                payvand_localization::overall_label(
-                    signed.report_after_signing.overall_status()
-                ),
+                payvand_localization::overall_label(signed.report_after_signing.overall_status()),
                 payvand_localization::format_int_fa(existing),
                 outcome
                     .document_status
