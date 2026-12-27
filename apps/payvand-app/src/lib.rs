@@ -573,7 +573,7 @@ fn wire_show_identity_qr(ui: &AppWindow, picked_identity: &SharedPickedPath) {
             ui.set_action_status("رمز هویت را وارد کنید".into());
             return;
         }
-        let password = payvand_crypto::SecretPassword::from_text(&password.to_string());
+        let password = payvand_crypto::SecretPassword::from_text(&password);
         let identity_id = p12_path.file_stem().map_or_else(
             || "gui-identity".to_owned(),
             |stem| stem.to_string_lossy().into_owned(),
