@@ -280,8 +280,10 @@ fn classify_safe_bag(bag: &DerTlv<'_>, flags: &mut EncryptionFlags) -> Option<()
     if epki.tag != 0x30 {
         return None;
     }
+    // EncryptedPrivateKeyInfo ::= SEQUENCE { algorithm, encryptedData }
+    // (no version field, unlike PrivateKeyInfo).
     let epki_parts = der_children(epki.content)?;
-    let alg_id = epki_parts.get(1)?;
+    let alg_id = epki_parts.first()?;
     note_algorithm(algorithm_oid(alg_id)?, flags);
     Some(())
 }
@@ -553,11 +555,13 @@ mod adapter_tests {
     const OID_LEGACY_PBE: &[u8] = &[0x2a, 0x86, 0x48, 0x86, 0xf7, 0x0d, 0x01, 0x0c, 0x05, 0x01];
 
     fn shrouded_bag(alg_oid_content: &[u8]) -> Vec<u8> {
+        // Bag value: EncryptedPrivateKeyInfo ::= SEQUENCE {
+        //   algorithm AlgorithmIdentifier, encryptedData OCTET STRING }
         seq(&[
             oid(OID_BAG_SHROUDED_KEY),
             explicit0(&seq(&[
-                integer0(),
                 seq(&[oid(alg_oid_content), tlv(0x05, &[])]),
+                octet(&[1, 2, 3]),
             ])),
         ])
     }

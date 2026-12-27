@@ -208,11 +208,7 @@ fn signer_fingerprint_from_pdf(pdf_bytes: &[u8], byte_range: [i64; 4]) -> String
         let start2 = usize::try_from(byte_range[2]).ok()?;
         let gap_start = start1.checked_add(len1)?;
         let gap = pdf_bytes.get(gap_start..start2)?;
-        let hex_bytes: Vec<u8> = gap
-            .iter()
-            .copied()
-            .filter(u8::is_ascii_hexdigit)
-            .collect();
+        let hex_bytes: Vec<u8> = gap.iter().copied().filter(u8::is_ascii_hexdigit).collect();
         let hex = String::from_utf8(hex_bytes).ok()?;
         let cms_der = payvand_crypto::hex_decode(&hex)?;
         let cert_der = cms_signer_certificate_der(&cms_der)?;
