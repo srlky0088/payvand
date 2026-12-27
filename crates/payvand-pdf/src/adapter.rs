@@ -163,36 +163,37 @@ fn cms_signer_certificate_der(cms_der: &[u8]) -> Option<Vec<u8>> {
     if signed_data.tag != 0x30 {
         return None;
     }
-    let sd_parts = der_children(signed_data.content)?;
-    let certificates = sd_parts.iter().find(|part| part.tag == 0xa0)?;
+    let data_parts = der_children(signed_data.content)?;
+    let certificates = data_parts.iter().find(|part| part.tag == 0xa0)?;
     let cert_elements = der_children(certificates.content)?;
     let certs: Vec<&DerTlv<'_>> = cert_elements
         .iter()
         .filter(|element| element.tag == 0x30)
         .collect();
-    let signer_infos = sd_parts.iter().rev().find(|part| part.tag == 0x31)?;
+    let signer_infos = data_parts.iter().rev().find(|part| part.tag == 0x31)?;
     let signer_info = der_children(signer_infos.content)?.into_iter().next()?;
     if signer_info.tag != 0x30 {
         return None;
     }
-    let si_parts = der_children(signer_info.content)?;
-    let sid = si_parts.get(1)?;
+    let info_parts = der_children(signer_info.content)?;
+    let sid = info_parts.get(1)?;
     if sid.tag == 0x30 {
-        let sid_parts = der_children(sid.content)?;
-        let sid_issuer = sid_parts.first()?;
-        let sid_serial = sid_parts.get(1)?;
+        let sid_fields = der_children(sid.content)?;
+        let sid_issuer = sid_fields.first()?;
+        let sid_serial = sid_fields.get(1)?;
         if sid_serial.tag == 0x02 {
             for cert in &certs {
-                if let Some((serial, issuer)) = certificate_issuer_serial(cert) {
-                    if serial == sid_serial.content && issuer == sid_issuer.raw {
-                        return Some((*cert).raw.to_vec());
-                    }
+                if let Some((serial, issuer)) = certificate_issuer_serial(cert)
+                    && serial == sid_serial.content
+                    && issuer == sid_issuer.raw
+                {
+                    return Some(cert.raw.to_vec());
                 }
             }
         }
     }
     if certs.len() == 1 {
-        return certs.first().map(|cert| (*cert).raw.to_vec());
+        return certs.first().map(|cert| cert.raw.to_vec());
     }
     None
 }
@@ -210,7 +211,7 @@ fn signer_fingerprint_from_pdf(pdf_bytes: &[u8], byte_range: [i64; 4]) -> String
         let hex_bytes: Vec<u8> = gap
             .iter()
             .copied()
-            .filter(|byte| byte.is_ascii_hexdigit())
+            .filter(u8::is_ascii_hexdigit)
             .collect();
         let hex = String::from_utf8(hex_bytes).ok()?;
         let cms_der = payvand_crypto::hex_decode(&hex)?;
@@ -542,8 +543,9 @@ mod tests {
         let cert = fake_cert(&[0x33], b"Solo");
         // Subject-key-identifier sid: [0] IMPLICIT OCTET STRING.
         let sid = tlv(0x80, &[0xaa, 0xbb]);
-        let cms = cms_with_certs(&[cert.clone()], sid);
-        assert_eq!(cms_signer_certificate_der(&cms), Some(cert));
+        let expected = cert.clone();
+        let cms = cms_with_certs(&[cert], sid);
+        assert_eq!(cms_signer_certificate_der(&cms), Some(expected));
     }
 
     #[test]
@@ -551,7 +553,8 @@ mod tests {
         let cert_a = fake_cert(&[0x11], b"IssuerA");
         let cert_b = fake_cert(&[0x22], b"IssuerB");
         let sid = seq(&[issuer_name(b"IssuerB"), integer(&[0x22])]);
-        let cms = cms_with_certs(&[cert_a, cert_b.clone()], sid);
+        let cert_b_expected = cert_b.clone();
+        let cms = cms_with_certs(&[cert_a, cert_b], sid);
         let cms_hex = payvand_crypto::hex_lower(&cms);
         let mut pdf = b"%PDF-fake-prefix".to_vec();
         let start1 = 0i64;
@@ -562,7 +565,7 @@ mod tests {
         let start2 = i64::try_from(pdf.len()).unwrap();
         pdf.extend_from_slice(b"trailer");
         let fingerprint = signer_fingerprint_from_pdf(&pdf, [start1, len1, start2, 7]);
-        assert_eq!(fingerprint, hex_lower(&sha256_digest(&cert_b)));
+        assert_eq!(fingerprint, hex_lower(&sha256_digest(&cert_b_expected)));
     }
 
     #[test]
