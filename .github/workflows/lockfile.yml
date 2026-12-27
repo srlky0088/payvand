@@ -1,0 +1,40 @@
+name: Refresh Cargo.lock
+
+# Manually dispatched: regenerates Cargo.lock from the manifests with
+# `cargo generate-lockfile` (exactly the resolution CI used when the
+# committed lockfile was stale) and commits the result back to the
+# branch it was dispatched on. Pushes made with GITHUB_TOKEN do not
+# trigger CI; the next regular push/PR run validates `--locked`
+# against the committed lockfile.
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+concurrency:
+  group: lockfile-refresh-${{ github.ref }}
+  cancel-in-progress: false
+
+jobs:
+  refresh:
+    name: Regenerate and commit Cargo.lock
+    runs-on: ubuntu-24.04
+    steps:
+      # actions/checkout v7.0.1
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+      # actions-rust-lang/setup-rust-toolchain v2.0.2 (reads rust-toolchain.toml)
+      - uses: actions-rust-lang/setup-rust-toolchain@3f76200202540b8520e0c156f4476e06c333d410
+      - name: Regenerate Cargo.lock
+        run: cargo generate-lockfile
+      - name: Commit refreshed lockfile
+        run: |
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add Cargo.lock
+          if git diff --cached --quiet; then
+            echo "Cargo.lock already up to date; nothing to commit."
+            exit 0
+          fi
+          git commit -m "chore: refresh Cargo.lock from workspace manifests"
+          git push
