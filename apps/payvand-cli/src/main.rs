@@ -1,8 +1,8 @@
 //! Payvand diagnostic CLI.
 //!
-//! Offline-only. Document metadata commands work end-to-end today;
-//! signing/verification commands fail closed until the Phase 0
-//! `pdf_signer` adapter gate passes in CI (see `docs/PHASE0_REPORT.md`).
+//! Offline-only. Document metadata commands work end-to-end;
+//! signing/verification commands require a build with the `signing`
+//! feature and fail closed otherwise (see `docs/PHASE0_REPORT.md`).
 
 use payvand_application::DocumentStore as _;
 use payvand_domain::{
@@ -30,7 +30,7 @@ Usage:
   payvand-cli documents import --db <path> --id <id> --pdf <path>   (signing build)
   payvand-cli templates list
   payvand-cli trust add --db <path> --fingerprint <64-hex> --name <text>
-      [--trust fingerprint|ca] [--note <text>]
+      [--trust fingerprint] [--note <text>]
   payvand-cli trust list --db <path>
   payvand-cli trust revoke --db <path> --fingerprint <64-hex>
   payvand-cli evidence export --pdf <path> --out <path.zip>
@@ -188,6 +188,11 @@ fn documents_create(args: &[String]) -> Result<String, String> {
     }
 
     let store = payvand_storage::JsonFileDocumentStore::new(&db_path);
+    if store.load_document(&id)?.is_some() {
+        return Err(format!(
+            "document id already exists: {id} (use documents revise instead)"
+        ));
+    }
     payvand_application::CreateDocument { store: &store }
         .execute(document.clone())
         .map_err(|err| err.to_string())?;
@@ -313,13 +318,29 @@ fn password_from_env(args: &[String]) -> Result<payvand_crypto::SecretPassword, 
 
 #[cfg(feature = "signing")]
 fn write_private_file(path: &PathBuf, bytes: &[u8]) -> Result<(), String> {
-    std::fs::write(path, bytes)
-        .map_err(|_| format!("cannot write key file: {}", path.display()))?;
+    use std::io::Write as _;
+    // create_new: a key file is never silently overwritten, and on
+    // Unix it is born owner-only (no window where a pre-existing
+    // world-readable file could be truncated and reused).
+    let mut options = std::fs::OpenOptions::new();
+    options.write(true).create_new(true);
     #[cfg(unix)]
     {
-        use std::os::unix::fs::PermissionsExt as _;
-        let _ = std::fs::set_permissions(path, std::fs::Permissions::from_mode(0o600));
+        use std::os::unix::fs::OpenOptionsExt as _;
+        options.mode(0o600);
     }
+    let mut file = options.open(path).map_err(|err| {
+        if err.kind() == std::io::ErrorKind::AlreadyExists {
+            format!(
+                "refusing to overwrite existing key file: {}",
+                path.display()
+            )
+        } else {
+            format!("cannot write key file: {}", path.display())
+        }
+    })?;
+    file.write_all(bytes)
+        .map_err(|_| format!("cannot write key file: {}", path.display()))?;
     Ok(())
 }
 
@@ -357,18 +378,23 @@ fn identity_import(args: &[String]) -> Result<String, String> {
         .map_err(|_| format!("cannot read PKCS#12 file: {}", p12_path.display()))?;
     let class = payvand_identity::adapter::classify_p12(&der);
     let consented = has_flag(args, "--consent-legacy");
-    match payvand_identity::import_decision(class, !password.is_empty(), consented) {
-        payvand_identity::ImportDecision::Allow
-        | payvand_identity::ImportDecision::RequireExplicitConsent => {}
-        payvand_identity::ImportDecision::Deny => {
-            return Err(format!(
-                "import refused by policy (encryption class: {class:?}); legacy/unknown archives need --consent-legacy"
-            ));
-        }
+    // Policy gate (the adapter re-checks consent for non-modern
+    // archives before parsing any key material).
+    if payvand_identity::import_decision(class, !password.is_empty(), consented)
+        == payvand_identity::ImportDecision::Deny
+    {
+        return Err(format!(
+            "import refused by policy (encryption class: {class:?}); legacy/unknown archives need --consent-legacy"
+        ));
     }
-    let imported =
-        payvand_identity::adapter::import_pkcs12(&id, &der, &password, SystemClock.now_unix())
-            .map_err(|err| err.to_string())?;
+    let imported = payvand_identity::adapter::import_pkcs12_with_consent(
+        &id,
+        &der,
+        &password,
+        SystemClock.now_unix(),
+        consented,
+    )
+    .map_err(|err| err.to_string())?;
     Ok(format!(
         "هویت وارد شد: {}\nاثر انگشت: {}\nاعتماد: {}\nکلاس رمزنگاری: {class:?}",
         imported.summary.subject_name,
@@ -379,7 +405,6 @@ fn identity_import(args: &[String]) -> Result<String, String> {
 
 #[cfg(feature = "signing")]
 fn cmd_sign(args: &[String]) -> Result<String, String> {
-    use payvand_application::PdfSignatureEngine as _;
     if !has_flag(args, "--confirm") {
         return Err(
             "refusing to sign without --confirm (explicit user confirmation required)".to_owned(),
@@ -402,21 +427,27 @@ fn cmd_sign(args: &[String]) -> Result<String, String> {
     let pdf_bytes = std::fs::read(&pdf_path)
         .map_err(|_| format!("cannot read PDF file: {}", pdf_path.display()))?;
     let expected = payvand_crypto::hex_lower(&payvand_crypto::sha256_digest(&pdf_bytes));
+    // Route through the SignDocument use-case so the explicit
+    // confirmation (--confirm above, plus this hash/identity pair)
+    // and the post-signing revalidation rejection are enforced in
+    // exactly one place, like the GUI path.
+    let request = payvand_application::SignPdfRequest {
+        input_path: pdf_path,
+        output_path: out_path.clone(),
+        expected_pdf_sha256_hex: expected.clone(),
+        signer_identity_id: identity_id.clone(),
+        visible_appearance_text: flag_value(args, "--reason"),
+        signer_name: flag_value(args, "--signer-name"),
+        sign_location: flag_value(args, "--location"),
+        visible_appearance: has_flag(args, "--visible"),
+    };
+    let confirmation = payvand_application::ConfirmSigning {
+        confirmed_pdf_sha256_hex: expected,
+        confirmed_identity_id: identity_id,
+    };
     let engine = payvand_pdf::adapter::PdfSignerEngine::default();
-    let signed = engine
-        .sign_pdf(
-            &payvand_application::SignPdfRequest {
-                input_path: pdf_path,
-                output_path: out_path.clone(),
-                expected_pdf_sha256_hex: expected,
-                signer_identity_id: identity_id,
-                visible_appearance_text: flag_value(args, "--reason"),
-                signer_name: flag_value(args, "--signer-name"),
-                sign_location: flag_value(args, "--location"),
-                visible_appearance: has_flag(args, "--visible"),
-            },
-            &imported.signer,
-        )
+    let signed = payvand_application::SignDocument { engine: &engine }
+        .execute(&request, &confirmation, &imported.signer)
         .map_err(|err| err.to_string())?;
     Ok(format!(
         "امضا شد: {}\nSHA-256 خروجی: {}\nاثر انگشت امضاکننده: {}\nنتیجه کلی: {}",
@@ -491,10 +522,11 @@ fn templates_list() -> String {
 }
 
 fn trust_level_from_flag(value: &str) -> Result<TrustLevel, String> {
+    // Only the out-of-band fingerprint comparison exists today; a
+    // manual "ca" label would claim CA validation that never ran.
     match value {
         "fingerprint" => Ok(TrustLevel::FingerprintMatched),
-        "ca" => Ok(TrustLevel::CaValidated),
-        other => Err(format!("unknown --trust value: {other} (fingerprint|ca)")),
+        other => Err(format!("unknown --trust value: {other} (fingerprint)")),
     }
 }
 
@@ -558,6 +590,11 @@ fn documents_import(args: &[String]) -> Result<String, String> {
     let id = require(args, "--id")?;
     let pdf_path = PathBuf::from(require(args, "--pdf")?);
     let store = payvand_storage::JsonFileDocumentStore::new(&db_path);
+    if store.load_document(&id)?.is_some() {
+        return Err(format!(
+            "document id already exists: {id} (use documents revise instead)"
+        ));
+    }
     let engine = payvand_pdf::adapter::PdfSignerEngine::default();
     let document = payvand_application::ImportExternalPdf {
         store: &store,
@@ -761,7 +798,7 @@ fn run(args: &[String]) -> Result<String, String> {
     match args.first().map(String::as_str) {
         None | Some("--help" | "-h" | "help") => Ok(USAGE.trim_end().to_owned()),
         Some("version" | "--version" | "-V") => Ok(format!(
-            "payvand-cli {} (Phase 0 core)",
+            "payvand-cli {}",
             env!("CARGO_PKG_VERSION")
         )),
         Some("documents") => match args.get(1).map(String::as_str) {
@@ -843,7 +880,7 @@ mod tests {
     }
 
     #[test]
-    fn verify_fails_closed_in_phase0() {
+    fn verify_fails_closed_without_signing_feature() {
         assert!(run(&["verify".into(), "--pdf".into(), "x.pdf".into()]).is_err());
     }
 }
