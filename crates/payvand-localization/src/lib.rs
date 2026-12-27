@@ -5,8 +5,8 @@
 //! mixed-direction UI text cannot reorder them (SPEC section 9).
 
 use payvand_domain::{
-    ChainStatus, CmsStatus, DocumentKind, IntegrityStatus, OverallStatus, ParticipantRole,
-    RevisionStatus, RevocationStatus, TimestampStatus, TrustLevel,
+    ChainStatus, CmsStatus, DocumentKind, DocumentStatus, IntegrityStatus, OverallStatus,
+    ParticipantRole, RevisionStatus, RevocationStatus, TimestampStatus, TrustLevel,
 };
 
 /// Zero-width non-justifier used inside Persian words such as
@@ -37,6 +37,20 @@ pub fn role_label(role: &ParticipantRole) -> String {
         ParticipantRole::Witness => "شاهد".to_owned(),
         ParticipantRole::Recipient => "گیرنده".to_owned(),
         ParticipantRole::Custom(name) => name.clone(),
+    }
+}
+
+/// Persian label for a document workflow status.
+#[must_use]
+pub fn status_label(status: DocumentStatus) -> &'static str {
+    match status {
+        DocumentStatus::Draft => "پیش‌نویس",
+        DocumentStatus::ReadyForSignature => "آمادهٔ امضا",
+        DocumentStatus::PartiallySigned => "امضاشدهٔ جزئی",
+        DocumentStatus::FullySigned => "امضاشدهٔ کامل",
+        DocumentStatus::Rejected => "ردشده",
+        DocumentStatus::Superseded => "منسوخ‌شده",
+        DocumentStatus::Archived => "بایگانی‌شده",
     }
 }
 
@@ -205,5 +219,22 @@ mod tests {
                 kind.key()
             );
         }
+    }
+
+    #[test]
+    fn all_statuses_have_persian_labels() {
+        for status in [
+            DocumentStatus::Draft,
+            DocumentStatus::ReadyForSignature,
+            DocumentStatus::PartiallySigned,
+            DocumentStatus::FullySigned,
+            DocumentStatus::Rejected,
+            DocumentStatus::Superseded,
+            DocumentStatus::Archived,
+        ] {
+            assert_ne!(status_label(status), "", "missing label");
+            assert!(!status_label(status).contains('\u{fffd}'));
+        }
+        assert_eq!(status_label(DocumentStatus::FullySigned), "امضاشدهٔ کامل");
     }
 }

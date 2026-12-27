@@ -111,6 +111,7 @@ fn pades_single_and_second_signer_round_trip() {
                 signer_name: None,
                 sign_location: None,
                 visible_appearance: false,
+                timestamp_url: None,
             },
             &signer1,
         )
@@ -146,6 +147,7 @@ fn pades_single_and_second_signer_round_trip() {
                 signer_name: Some("Signer Two".to_owned()),
                 sign_location: None,
                 visible_appearance: true,
+                timestamp_url: None,
             },
             &signer2,
         )
@@ -214,6 +216,7 @@ fn wrong_expected_hash_refuses_signing() {
             signer_name: None,
             sign_location: None,
             visible_appearance: false,
+            timestamp_url: None,
         },
         &signer,
     );

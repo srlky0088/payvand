@@ -51,6 +51,9 @@ Usage:
   payvand-cli sign --pdf <path> --out <path> --p12 <path> --confirm
       [--identity <id>] [--password-env <VAR>] [--reason <text>]
       [--signer-name <text>] [--location <text>] [--visible]
+      [--timestamp-url <url>]   (RFC 3161 signature timestamp, PAdES B-T)
+      [--db <path> --document <id>]   (sequential signing: refuses a
+      duplicate signer, tracks the signing plan in the document store)
   payvand-cli verify --pdf <path> [--db <path>]   (--db enables local trust promotion)
 
 Notes:
@@ -427,10 +430,13 @@ fn cmd_sign(args: &[String]) -> Result<String, String> {
     let pdf_bytes = std::fs::read(&pdf_path)
         .map_err(|_| format!("cannot read PDF file: {}", pdf_path.display()))?;
     let expected = payvand_crypto::hex_lower(&payvand_crypto::sha256_digest(&pdf_bytes));
-    // Route through the SignDocument use-case so the explicit
+    // Route through the application use-cases so the explicit
     // confirmation (--confirm above, plus this hash/identity pair)
     // and the post-signing revalidation rejection are enforced in
-    // exactly one place, like the GUI path.
+    // exactly one place, like the GUI path. With --document the
+    // signing is sequential: the current revision is verified,
+    // a duplicate signer is refused, and the managed document's
+    // status follows its signing plan.
     let request = payvand_application::SignPdfRequest {
         input_path: pdf_path,
         output_path: out_path.clone(),
@@ -440,22 +446,53 @@ fn cmd_sign(args: &[String]) -> Result<String, String> {
         signer_name: flag_value(args, "--signer-name"),
         sign_location: flag_value(args, "--location"),
         visible_appearance: has_flag(args, "--visible"),
+        timestamp_url: flag_value(args, "--timestamp-url"),
     };
     let confirmation = payvand_application::ConfirmSigning {
         confirmed_pdf_sha256_hex: expected,
         confirmed_identity_id: identity_id,
     };
     let engine = payvand_pdf::adapter::PdfSignerEngine::default();
-    let signed = payvand_application::SignDocument { engine: &engine }
-        .execute(&request, &confirmation, &imported.signer)
+    if let Some(document_id) = flag_value(args, "--document") {
+        let db_path = PathBuf::from(require(args, "--db")?);
+        let store = payvand_storage::JsonFileDocumentStore::new(&db_path);
+        let outcome = payvand_application::AppendSignature {
+            engine: &engine,
+            store: Some(&store),
+        }
+        .execute(
+            Some(&document_id),
+            true,
+            &request,
+            &confirmation,
+            &imported.signer,
+        )
         .map_err(|err| err.to_string())?;
-    Ok(format!(
-        "امضا شد: {}\nSHA-256 خروجی: {}\nاثر انگشت امضاکننده: {}\nنتیجه کلی: {}",
-        out_path.display(),
-        signed.output_sha256_hex,
-        signed.signer_fingerprint_sha256_hex,
-        payvand_localization::overall_label(signed.report_after_signing.overall_status())
-    ))
+        let signed = &outcome.signed;
+        let existing = i64::try_from(outcome.existing_signers).unwrap_or(i64::MAX);
+        Ok(format!(
+            "امضا شد: {}\nSHA-256 خروجی: {}\nاثر انگشت امضاکننده: {}\nنتیجه کلی: {}\nامضاکنندگان پیشین: {}\nوضعیت سند: {}",
+            out_path.display(),
+            signed.output_sha256_hex,
+            signed.signer_fingerprint_sha256_hex,
+            payvand_localization::overall_label(signed.report_after_signing.overall_status()),
+            payvand_localization::format_int_fa(existing),
+            outcome
+                .document_status
+                .map_or("—", payvand_localization::status_label),
+        ))
+    } else {
+        let signed = payvand_application::SignDocument { engine: &engine }
+            .execute(&request, &confirmation, &imported.signer)
+            .map_err(|err| err.to_string())?;
+        Ok(format!(
+            "امضا شد: {}\nSHA-256 خروجی: {}\nاثر انگشت امضاکننده: {}\nنتیجه کلی: {}",
+            out_path.display(),
+            signed.output_sha256_hex,
+            signed.signer_fingerprint_sha256_hex,
+            payvand_localization::overall_label(signed.report_after_signing.overall_status())
+        ))
+    }
 }
 
 #[cfg(feature = "signing")]

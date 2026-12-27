@@ -303,6 +303,19 @@ impl Document {
             source_path: None,
         })
     }
+
+    /// Ordered display names of the participants expected to sign
+    /// this document (role `Signer`, in participant order). This is
+    /// the sequential multi-signer plan: empty when no signer
+    /// participants are declared.
+    #[must_use]
+    pub fn signing_plan(&self) -> Vec<String> {
+        self.participants
+            .iter()
+            .filter(|participant| participant.role == ParticipantRole::Signer)
+            .map(|participant| participant.display_name.clone())
+            .collect()
+    }
 }
 
 /// How much an identity's claimed name may be trusted (SPEC section 3,
@@ -826,5 +839,37 @@ mod tests {
             verified_unix: 0,
         };
         assert_eq!(report.overall_status(), OverallStatus::Failed);
+    }
+
+    #[test]
+    fn signing_plan_lists_signer_participants_in_order() {
+        let document = Document::new(
+            "d-plan",
+            "عنوان",
+            "",
+            DocumentKind::Agreement,
+            "متن",
+            vec![
+                Participant::new("p1", "نویسنده", ParticipantRole::Author).unwrap(),
+                Participant::new("p2", "علی رضایی", ParticipantRole::Signer).unwrap(),
+                Participant::new("p3", "شاهد", ParticipantRole::Witness).unwrap(),
+                Participant::new("p4", "رضا کریمی", ParticipantRole::Signer).unwrap(),
+            ],
+            0,
+        )
+        .unwrap();
+        assert_eq!(document.signing_plan(), vec!["علی رضایی", "رضا کریمی"]);
+
+        let no_signers = Document::new(
+            "d-none",
+            "عنوان",
+            "",
+            DocumentKind::Agreement,
+            "متن",
+            vec![Participant::new("p1", "نویسنده", ParticipantRole::Author).unwrap()],
+            0,
+        )
+        .unwrap();
+        assert_eq!(no_signers.signing_plan(), Vec::<String>::new());
     }
 }

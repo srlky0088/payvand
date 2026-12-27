@@ -14,9 +14,10 @@ pub use ports::{
     SignPdfRequest, SignedPdf, SignerError, SigningError, TrustStore, VerifyError,
 };
 pub use usecases::{
-    ConfirmSigning, CreateDocument, CreateDocumentError, ExportEvidenceBundle, ExportEvidenceError,
-    IdentityRegistryError, ImportExternalPdf, ImportExternalPdfError, ListIdentities,
-    ListTrustedContacts, RegisterIdentity, RemoveIdentity, ReviseDocument, ReviseDocumentError,
+    AppendSignature, AppendSignatureError, AppendSignatureOutcome, ConfirmSigning, CreateDocument,
+    CreateDocumentError, ExportEvidenceBundle, ExportEvidenceError, IdentityRegistryError,
+    ImportExternalPdf, ImportExternalPdfError, ListIdentities, ListTrustedContacts,
+    RecordSigningProgress, RegisterIdentity, RemoveIdentity, ReviseDocument, ReviseDocumentError,
     RevokeTrustedContact, SignDocument, SignDocumentError, TrustContactByFingerprint,
     TrustStoreError, VerifyDocument, VerifyDocumentError,
 };
