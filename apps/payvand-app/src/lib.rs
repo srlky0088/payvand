@@ -598,7 +598,7 @@ fn wire_show_identity_qr(ui: &AppWindow, picked_identity: &SharedPickedPath) {
                     Some((width, height, rgba)) => {
                         let mut buffer =
                             slint::SharedPixelBuffer::<slint::Rgba8Pixel>::new(width, height);
-                        for (index, pixel) in buffer.iter_mut().enumerate() {
+                        for (index, pixel) in buffer.make_mut_slice().iter_mut().enumerate() {
                             let base = index * 4;
                             *pixel = slint::Rgba8Pixel {
                                 r: rgba[base],
