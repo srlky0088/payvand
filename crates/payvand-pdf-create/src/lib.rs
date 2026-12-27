@@ -126,12 +126,17 @@ pub fn layout_document(document: &Document, max_chars: usize) -> LaidOutDocument
 
     if let Some(financial) = &document.financial {
         let has_amount = !financial.amount.trim().is_empty();
+        let has_currency = !financial.currency.trim().is_empty();
         let has_terms = !financial.terms.trim().is_empty();
-        if has_amount || has_terms {
+        if has_amount || has_currency || has_terms {
             lines.push("بخش مالی:".to_owned());
-            if has_amount {
-                let mut amount_line = format!("مبلغ: {}", financial.amount);
-                if !financial.currency.trim().is_empty() {
+            if has_amount || has_currency {
+                let mut amount_line = "مبلغ:".to_owned();
+                if has_amount {
+                    amount_line.push(' ');
+                    amount_line.push_str(&financial.amount);
+                }
+                if has_currency {
                     amount_line.push(' ');
                     amount_line.push_str(&financial.currency);
                 }
@@ -228,5 +233,13 @@ mod tests {
                 .any(|l| l.contains("۵۰٬۰۰۰") && l.contains("تومان"))
         );
         assert!(laid_out.lines.iter().any(|l| l.contains("تسویه نقدی")));
+
+        // Currency-only terms are valid domain data and must not be
+        // silently dropped from the rendered document.
+        doc.financial =
+            Some(payvand_domain::FinancialTerms::new("", "تومان", "").unwrap());
+        let currency_only = layout_document(&doc, 72);
+        assert!(currency_only.lines.iter().any(|l| l == "بخش مالی:"));
+        assert!(currency_only.lines.iter().any(|l| l.contains("تومان")));
     }
 }
