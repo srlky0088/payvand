@@ -847,7 +847,12 @@ mod tests {
 
     impl DocumentStore for FakeDocumentStore {
         fn save_document(&self, document: &Document) -> Result<(), String> {
-            self.documents.borrow_mut().push(document.clone());
+            let mut documents = self.documents.borrow_mut();
+            if let Some(existing) = documents.iter_mut().find(|d| d.id == document.id) {
+                *existing = document.clone();
+            } else {
+                documents.push(document.clone());
+            }
             Ok(())
         }
 
