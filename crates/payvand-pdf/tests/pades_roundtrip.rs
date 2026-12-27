@@ -103,8 +103,7 @@ fn assert_embedded_certificate(signer: &SignerVerification, expected_der: &[u8])
         "fingerprint must be the SHA-256 of the embedded certificate"
     );
     assert_eq!(
-        cert_der,
-        expected_der,
+        cert_der, expected_der,
         "embedded certificate must be the signer's public certificate"
     );
 }
