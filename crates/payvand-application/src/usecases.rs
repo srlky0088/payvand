@@ -1,10 +1,13 @@
 //! Synchronous use-cases called by the UI/composition root.
 
 use crate::ports::{
-    DocumentSigner, DocumentStore, PdfSignatureEngine, SignPdfRequest, SignedPdf, SigningError,
-    VerifyError,
+    DocumentSigner, DocumentStore, PdfSignatureEngine, Sha256Hasher, SignPdfRequest, SignedPdf,
+    SigningError, TrustStore, VerifyError,
 };
-use payvand_domain::{Document, DomainError, OverallStatus, VerificationReport};
+use payvand_domain::{
+    Document, DocumentKind, DocumentStatus, DomainError, OverallStatus, TrustedContact,
+    TrustLevel, VerificationReport, is_sha256_hex,
+};
 use std::fmt;
 use std::path::Path;
 
@@ -129,30 +132,313 @@ impl SignDocument<'_> {
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum VerifyDocumentError {
     Engine(VerifyError),
+    Store(String),
 }
 
 impl fmt::Display for VerifyDocumentError {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         match self {
             Self::Engine(err) => write!(f, "{err}"),
+            Self::Store(msg) => write!(f, "trust store error: {msg}"),
         }
     }
 }
 
 impl std::error::Error for VerifyDocumentError {}
 
+/// Promote each signer's local trust level from the trust store:
+/// a fingerprint match upgrades (never downgrades) the reported
+/// trust. The recorded level is a local user assertion, reported
+/// as such — it does not change any cryptographic dimension.
+fn apply_trust(report: &mut VerificationReport, store: &dyn TrustStore) -> Result<(), String> {
+    for signer in &mut report.signers {
+        if let Some(contact) = store.load_contact(&signer.fingerprint_sha256_hex)? {
+            if contact.trust > signer.trust {
+                signer.trust = contact.trust;
+            }
+        }
+    }
+    Ok(())
+}
+
 /// Verify a PDF and return the eight-dimension report.
 pub struct VerifyDocument<'a> {
     pub engine: &'a dyn PdfSignatureEngine,
+    /// Optional local trust store; matching signer fingerprints get
+    /// their recorded trust level promoted into the report.
+    pub trust_store: Option<&'a dyn TrustStore>,
 }
 
 impl VerifyDocument<'_> {
     /// # Errors
-    /// [`VerifyDocumentError`] when the engine cannot verify the PDF.
+    /// [`VerifyDocumentError`] when the engine cannot verify the PDF
+    /// or the trust store cannot be read.
     pub fn execute(&self, path: &Path) -> Result<VerificationReport, VerifyDocumentError> {
-        self.engine
+        let mut report = self
+            .engine
             .verify_pdf(path)
-            .map_err(VerifyDocumentError::Engine)
+            .map_err(VerifyDocumentError::Engine)?;
+        if let Some(store) = self.trust_store {
+            apply_trust(&mut report, store).map_err(VerifyDocumentError::Store)?;
+        }
+        Ok(report)
+    }
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum TrustStoreError {
+    Domain(DomainError),
+    Store(String),
+}
+
+impl fmt::Display for TrustStoreError {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        match self {
+            Self::Domain(err) => write!(f, "{err}"),
+            Self::Store(msg) => write!(f, "trust store error: {msg}"),
+        }
+    }
+}
+
+impl std::error::Error for TrustStoreError {}
+
+/// Record a locally trusted identity by certificate fingerprint
+/// (SPEC section 6.2). The caller asserts the out-of-band check
+/// happened; `trust` is the level being recorded.
+pub struct TrustContactByFingerprint<'a> {
+    pub store: &'a dyn TrustStore,
+}
+
+impl TrustContactByFingerprint<'_> {
+    /// # Errors
+    /// [`TrustStoreError`] on a malformed fingerprint/name or a
+    /// storage failure.
+    pub fn execute(
+        &self,
+        fingerprint_sha256_hex: &str,
+        subject_name: &str,
+        trust: TrustLevel,
+        note: &str,
+        created_unix: i64,
+    ) -> Result<TrustedContact, TrustStoreError> {
+        let contact = TrustedContact::new(
+            fingerprint_sha256_hex,
+            subject_name,
+            trust,
+            note,
+            created_unix,
+        )
+        .map_err(TrustStoreError::Domain)?;
+        self.store
+            .save_contact(&contact)
+            .map_err(TrustStoreError::Store)?;
+        Ok(contact)
+    }
+}
+
+/// Remove a locally trusted identity (revoke local trust; this is
+/// not certificate revocation and never affects cryptographic facts).
+pub struct RevokeTrustedContact<'a> {
+    pub store: &'a dyn TrustStore,
+}
+
+impl RevokeTrustedContact<'_> {
+    /// # Errors
+    /// [`TrustStoreError`] on a malformed fingerprint or a storage
+    /// failure.
+    pub fn execute(&self, fingerprint_sha256_hex: &str) -> Result<(), TrustStoreError> {
+        let normalized = fingerprint_sha256_hex.to_ascii_lowercase();
+        if !is_sha256_hex(&normalized) {
+            return Err(TrustStoreError::Domain(DomainError::InvalidFingerprint));
+        }
+        self.store
+            .delete_contact(&normalized)
+            .map_err(TrustStoreError::Store)
+    }
+}
+
+/// List locally trusted identities, ordered by fingerprint.
+pub struct ListTrustedContacts<'a> {
+    pub store: &'a dyn TrustStore,
+}
+
+impl ListTrustedContacts<'_> {
+    /// # Errors
+    /// [`TrustStoreError`] on a storage failure.
+    pub fn execute(&self) -> Result<Vec<TrustedContact>, TrustStoreError> {
+        let mut contacts = self.store.list_contacts().map_err(TrustStoreError::Store)?;
+        contacts.sort_by(|a, b| a.fingerprint_sha256_hex.cmp(&b.fingerprint_sha256_hex));
+        Ok(contacts)
+    }
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum ImportExternalPdfError {
+    Read(String),
+    Domain(DomainError),
+    Store(String),
+}
+
+impl fmt::Display for ImportExternalPdfError {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        match self {
+            Self::Read(msg) => write!(f, "{msg}"),
+            Self::Domain(err) => write!(f, "{err}"),
+            Self::Store(msg) => write!(f, "storage error: {msg}"),
+        }
+    }
+}
+
+impl std::error::Error for ImportExternalPdfError {}
+
+/// Register an existing PDF file in the local document library
+/// (SPEC scenario B). The file is never modified; the initial
+/// workflow status reflects whether verification finds signatures.
+pub struct ImportExternalPdf<'a> {
+    pub store: &'a dyn DocumentStore,
+    pub engine: &'a dyn PdfSignatureEngine,
+}
+
+impl ImportExternalPdf<'_> {
+    /// # Errors
+    /// [`ImportExternalPdfError`] when the file cannot be read, the
+    /// derived document is invalid, or persistence fails.
+    pub fn execute(
+        &self,
+        path: &Path,
+        id: impl Into<String>,
+        created_unix: i64,
+    ) -> Result<Document, ImportExternalPdfError> {
+        std::fs::read(path)
+            .map_err(|err| ImportExternalPdfError::Read(format!("cannot read PDF: {err}")))?;
+        let title = path
+            .file_stem()
+            .map(|stem| stem.to_string_lossy().into_owned())
+            .filter(|stem| !stem.trim().is_empty())
+            .unwrap_or_else(|| "سند واردشده".to_owned());
+        let mut document = Document::new(
+            id,
+            title,
+            "",
+            DocumentKind::Custom("واردشده".to_owned()),
+            "",
+            Vec::new(),
+            created_unix,
+        )
+        .map_err(ImportExternalPdfError::Domain)?;
+        document.source_path = Some(path.to_string_lossy().into_owned());
+        document.status = match self.engine.verify_pdf(path) {
+            Ok(report) if !report.signers.is_empty() => DocumentStatus::PartiallySigned,
+            _ => DocumentStatus::ReadyForSignature,
+        };
+        self.store
+            .save_document(&document)
+            .map_err(ImportExternalPdfError::Store)?;
+        Ok(document)
+    }
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum ExportEvidenceError {
+    Read(String),
+    Verify(VerifyDocumentError),
+    Evidence(String),
+}
+
+impl fmt::Display for ExportEvidenceError {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        match self {
+            Self::Read(msg) => write!(f, "{msg}"),
+            Self::Verify(err) => write!(f, "{err}"),
+            Self::Evidence(msg) => write!(f, "evidence bundle error: {msg}"),
+        }
+    }
+}
+
+impl std::error::Error for ExportEvidenceError {}
+
+impl From<VerifyDocumentError> for ExportEvidenceError {
+    fn from(err: VerifyDocumentError) -> Self {
+        Self::Verify(err)
+    }
+}
+
+/// Export a public evidence bundle (SPEC section 7): the signed PDF,
+/// canonical manifest, full verification report, and per-signer
+/// public summaries, packed as a deterministic ZIP. The bundle
+/// structurally cannot contain private keys or passwords.
+pub struct ExportEvidenceBundle<'a> {
+    pub engine: &'a dyn PdfSignatureEngine,
+    pub trust_store: Option<&'a dyn TrustStore>,
+}
+
+impl ExportEvidenceBundle<'_> {
+    /// # Errors
+    /// [`ExportEvidenceError`] when the PDF cannot be read/verified
+    /// or the manifest cannot be built.
+    pub fn execute(
+        &self,
+        pdf_path: &Path,
+        document: Option<&Document>,
+        created_unix: i64,
+    ) -> Result<Vec<u8>, ExportEvidenceError> {
+        let pdf_bytes = std::fs::read(pdf_path)
+            .map_err(|err| ExportEvidenceError::Read(format!("cannot read PDF: {err}")))?;
+        let report = VerifyDocument {
+            engine: self.engine,
+            trust_store: self.trust_store,
+        }
+        .execute(pdf_path)?;
+        let manifest = match document {
+            Some(document) => payvand_evidence::EvidenceManifest::from_document_and_report(
+                document,
+                &report,
+                created_unix,
+            ),
+            None => {
+                let fingerprints: Vec<String> = report
+                    .signers
+                    .iter()
+                    .map(|signer| signer.fingerprint_sha256_hex.clone())
+                    .collect();
+                let has_timestamp = report.signers.iter().any(|signer| {
+                    signer.timestamp == payvand_domain::TimestampStatus::Valid
+                });
+                let short_hash = report
+                    .document_sha256_hex
+                    .get(..12)
+                    .unwrap_or(&report.document_sha256_hex);
+                let stem = pdf_path
+                    .file_stem()
+                    .map(|stem| stem.to_string_lossy().into_owned())
+                    .unwrap_or_default();
+                payvand_evidence::EvidenceManifest::new(
+                    format!("external-{short_hash}"),
+                    stem,
+                    report.document_sha256_hex.clone(),
+                    fingerprints,
+                    has_timestamp,
+                    created_unix,
+                )
+            }
+        }
+        .map_err(|err| ExportEvidenceError::Evidence(err.to_string()))?;
+        let entries = vec![
+            ("document.pdf".to_owned(), pdf_bytes),
+            (
+                "manifest.json".to_owned(),
+                manifest.to_canonical_json().into_bytes(),
+            ),
+            (
+                "report.json".to_owned(),
+                payvand_evidence::report_to_json(&report).into_bytes(),
+            ),
+            (
+                "signers.json".to_owned(),
+                payvand_evidence::signers_to_json(&report).into_bytes(),
+            ),
+        ];
+        Ok(payvand_evidence::bundle_to_zip(&entries))
     }
 }
 
@@ -288,5 +574,187 @@ mod tests {
             use_case.execute(&request(), &confirmation(), &FakeSigner),
             Err(SignDocumentError::Signing(SigningError::Rejected(_)))
         ));
+    }
+
+    struct FakeTrustStore {
+        contacts: std::cell::RefCell<Vec<payvand_domain::TrustedContact>>,
+    }
+
+    impl crate::ports::TrustStore for FakeTrustStore {
+        fn save_contact(
+            &self,
+            contact: &payvand_domain::TrustedContact,
+        ) -> Result<(), String> {
+            self.contacts.borrow_mut().push(contact.clone());
+            Ok(())
+        }
+
+        fn load_contact(
+            &self,
+            fingerprint_sha256_hex: &str,
+        ) -> Result<Option<payvand_domain::TrustedContact>, String> {
+            Ok(self
+                .contacts
+                .borrow()
+                .iter()
+                .find(|c| c.fingerprint_sha256_hex == fingerprint_sha256_hex)
+                .cloned())
+        }
+
+        fn list_contacts(
+            &self,
+        ) -> Result<Vec<payvand_domain::TrustedContact>, String> {
+            Ok(self.contacts.borrow().clone())
+        }
+
+        fn delete_contact(&self, fingerprint_sha256_hex: &str) -> Result<(), String> {
+            self.contacts
+                .borrow_mut()
+                .retain(|c| c.fingerprint_sha256_hex != fingerprint_sha256_hex);
+            Ok(())
+        }
+    }
+
+    #[test]
+    fn verify_promotes_trust_from_store_only_on_fingerprint_match() {
+        let engine = FakeEngine {
+            report: good_report(),
+        };
+        let store = FakeTrustStore {
+            contacts: std::cell::RefCell::new(Vec::new()),
+        };
+        TrustContactByFingerprint { store: &store }
+            .execute(
+                &"09".repeat(32),
+                "تست",
+                TrustLevel::FingerprintMatched,
+                "",
+                1_700_000_000,
+            )
+            .unwrap();
+        let verify = VerifyDocument {
+            engine: &engine,
+            trust_store: Some(&store),
+        };
+        let report = verify.execute(Path::new("x.pdf")).unwrap();
+        assert_eq!(report.signers[0].trust, TrustLevel::FingerprintMatched);
+
+        // Unknown fingerprint stays self-asserted.
+        let empty = FakeTrustStore {
+            contacts: std::cell::RefCell::new(Vec::new()),
+        };
+        let verify = VerifyDocument {
+            engine: &engine,
+            trust_store: Some(&empty),
+        };
+        let report = verify.execute(Path::new("x.pdf")).unwrap();
+        assert_eq!(report.signers[0].trust, TrustLevel::SelfAsserted);
+    }
+
+    #[test]
+    fn trust_contact_lifecycle_and_validation() {
+        let store = FakeTrustStore {
+            contacts: std::cell::RefCell::new(Vec::new()),
+        };
+        let add = TrustContactByFingerprint { store: &store };
+        assert!(matches!(
+            add.execute("xyz", "x", TrustLevel::FingerprintMatched, "", 0),
+            Err(TrustStoreError::Domain(DomainError::InvalidFingerprint))
+        ));
+        add.execute(
+            &"ab".repeat(32),
+            "علی",
+            TrustLevel::CaValidated,
+            "بررسی حضوری",
+            1_700_000_001,
+        )
+        .unwrap();
+        let list = ListTrustedContacts { store: &store }.execute().unwrap();
+        assert_eq!(list.len(), 1);
+        assert_eq!(list[0].trust, TrustLevel::CaValidated);
+        RevokeTrustedContact { store: &store }
+            .execute(&"AB".repeat(32))
+            .unwrap();
+        assert!(ListTrustedContacts { store: &store }
+            .execute()
+            .unwrap()
+            .is_empty());
+    }
+
+    struct FakeDocumentStore {
+        documents: std::cell::RefCell<Vec<Document>>,
+    }
+
+    impl DocumentStore for FakeDocumentStore {
+        fn save_document(&self, document: &Document) -> Result<(), String> {
+            self.documents.borrow_mut().push(document.clone());
+            Ok(())
+        }
+
+        fn load_document(&self, id: &str) -> Result<Option<Document>, String> {
+            Ok(self
+                .documents
+                .borrow()
+                .iter()
+                .find(|d| d.id == id)
+                .cloned())
+        }
+
+        fn list_documents(&self) -> Result<Vec<Document>, String> {
+            Ok(self.documents.borrow().clone())
+        }
+    }
+
+    fn temp_pdf(name: &str) -> PathBuf {
+        let path = std::env::temp_dir().join(format!(
+            "payvand-usecase-test-{}-{name}",
+            std::process::id()
+        ));
+        std::fs::write(&path, b"%PDF-fake").unwrap();
+        path
+    }
+
+    #[test]
+    fn import_external_pdf_derives_status_from_signatures() {
+        let engine = FakeEngine {
+            report: good_report(),
+        };
+        let store = FakeDocumentStore {
+            documents: std::cell::RefCell::new(Vec::new()),
+        };
+        let path = temp_pdf("signed.pdf");
+        let document = ImportExternalPdf {
+            store: &store,
+            engine: &engine,
+        }
+        .execute(&path, "imported-1", 1_700_000_002)
+        .unwrap();
+        assert_eq!(document.status, DocumentStatus::PartiallySigned);
+        assert_eq!(document.title, "signed");
+        assert_eq!(document.source_path.as_deref(), Some(path.to_string_lossy().as_ref()));
+        let _ = std::fs::remove_file(&path);
+    }
+
+    #[test]
+    fn evidence_bundle_is_deterministic_zip_with_public_entries() {
+        let engine = FakeEngine {
+            report: good_report(),
+        };
+        let path = temp_pdf("bundle.pdf");
+        let export = ExportEvidenceBundle {
+            engine: &engine,
+            trust_store: None,
+        };
+        let zip = export.execute(&path, None, 1_700_000_003).unwrap();
+        assert_eq!(&zip[0..4], b"PK\x03\x04");
+        for needle in [&b"document.pdf"[..], &b"manifest.json"[..], &b"report.json"[..]] {
+            assert!(
+                zip.windows(needle.len()).any(|w| w == needle),
+                "zip missing entry"
+            );
+        }
+        let again = export.execute(&path, None, 1_700_000_003).unwrap();
+        assert_eq!(zip, again);
+        let _ = std::fs::remove_file(&path);
     }
 }

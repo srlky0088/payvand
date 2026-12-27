@@ -6,7 +6,10 @@
 //! type structurally cannot hold a private key, a PKCS#12 file, or a
 //! password — there are no fields for them.
 
-use payvand_domain::{Document, VerificationReport};
+use payvand_domain::{
+    ChainStatus, CmsStatus, Document, IntegrityStatus, OverallStatus, RevisionStatus,
+    RevocationStatus, SignerVerification, TimestampStatus, VerificationReport,
+};
 use std::fmt;
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -156,6 +159,169 @@ pub fn escape_json(text: &str) -> String {
     out
 }
 
+fn signer_json(signer: &SignerVerification) -> String {
+    let integrity = match signer.integrity {
+        IntegrityStatus::Valid => "valid",
+        IntegrityStatus::Invalid => "invalid",
+        IntegrityStatus::Unknown => "unknown",
+    };
+    let cms = match signer.cms {
+        CmsStatus::Valid => "valid",
+        CmsStatus::Invalid => "invalid",
+        CmsStatus::Unknown => "unknown",
+    };
+    let chain = match signer.chain {
+        ChainStatus::Valid => "valid",
+        ChainStatus::Invalid => "invalid",
+        ChainStatus::Expired => "expired",
+        ChainStatus::NotYetValid => "not_yet_valid",
+        ChainStatus::Unknown => "unknown",
+        ChainStatus::Unavailable => "unavailable",
+    };
+    let revocation = match signer.revocation {
+        RevocationStatus::Good => "good",
+        RevocationStatus::Revoked => "revoked",
+        RevocationStatus::Unknown => "unknown",
+        RevocationStatus::Unavailable => "unavailable",
+        RevocationStatus::NotChecked => "not_checked",
+    };
+    let timestamp = match signer.timestamp {
+        TimestampStatus::Valid => "valid",
+        TimestampStatus::Invalid => "invalid",
+        TimestampStatus::NotPresent => "not_present",
+        TimestampStatus::Unavailable => "unavailable",
+    };
+    let revisions = match signer.revisions {
+        RevisionStatus::NoLaterRevisions => "no_later_revisions",
+        RevisionStatus::LaterRevisionsPermitted => "later_revisions_permitted",
+        RevisionStatus::LaterRevisionsDisallowed => "later_revisions_disallowed",
+        RevisionStatus::Unknown => "unknown",
+    };
+    format!(
+        "{{\"chain\":\"{chain}\",\"cms\":\"{cms}\",\"fingerprint_sha256_hex\":\"{}\",\"integrity\":\"{integrity}\",\"revocation\":\"{revocation}\",\"revisions\":\"{revisions}\",\"signer_index\":{},\"subject_name\":\"{}\",\"timestamp\":\"{timestamp}\",\"trust\":\"{}\"}}",
+        escape_json(&signer.fingerprint_sha256_hex),
+        signer.signer_index,
+        escape_json(&signer.subject_name),
+        signer.trust.key(),
+    )
+}
+
+/// Serialize the per-signer public summaries as a JSON array
+/// (subject, fingerprint, trust level, and every dimension),
+/// suitable for `signers.json` inside an evidence bundle.
+#[must_use]
+pub fn signers_to_json(report: &VerificationReport) -> String {
+    let parts: Vec<String> = report.signers.iter().map(signer_json).collect();
+    format!("[{}]", parts.join(","))
+}
+
+/// Serialize a full verification report as compact deterministic JSON
+/// for `report.json` inside an evidence bundle.
+#[must_use]
+pub fn report_to_json(report: &VerificationReport) -> String {
+    let overall = match report.overall_status() {
+        OverallStatus::Verified => "verified",
+        OverallStatus::Failed => "failed",
+        OverallStatus::Incomplete => "incomplete",
+    };
+    format!(
+        "{{\"document_sha256_hex\":\"{}\",\"overall_status\":\"{overall}\",\"signers\":{},\"verified_unix\":{}}}",
+        escape_json(&report.document_sha256_hex),
+        signers_to_json(report),
+        report.verified_unix,
+    )
+}
+
+/// CRC-32 (IEEE, as used by ZIP) of `data`.
+#[must_use]
+pub fn crc32_ieee(data: &[u8]) -> u32 {
+    let mut crc = 0xFFFF_FFFFu32;
+    for &byte in data {
+        crc ^= u32::from(byte);
+        for _ in 0..8 {
+            crc = if crc & 1 != 0 {
+                (crc >> 1) ^ 0xEDB8_8320
+            } else {
+                crc >> 1
+            };
+        }
+    }
+    !crc
+}
+
+fn push_u16(out: &mut Vec<u8>, value: u16) {
+    out.extend_from_slice(&value.to_le_bytes());
+}
+
+fn push_u32(out: &mut Vec<u8>, value: u32) {
+    out.extend_from_slice(&value.to_le_bytes());
+}
+
+/// Serialize `entries` as a deterministic ZIP archive (stored, no
+/// compression; fixed 1980-01-01 entry timestamps) for evidence
+/// bundles (SPEC section 7). Entry names must be unique and valid
+/// UTF-8; oversized fields saturate instead of wrapping.
+#[must_use]
+pub fn bundle_to_zip(entries: &[(String, Vec<u8>)]) -> Vec<u8> {
+    // DOS date for 1980-01-01; time 00:00:00.
+    const DOS_DATE: u16 = 0x0021;
+    let mut out: Vec<u8> = Vec::new();
+    let mut central: Vec<u8> = Vec::new();
+    for (name, data) in entries {
+        let name_bytes = name.as_bytes();
+        let crc = crc32_ieee(data);
+        let size = u32::try_from(data.len()).unwrap_or(u32::MAX);
+        let name_len = u16::try_from(name_bytes.len()).unwrap_or(u16::MAX);
+        let local_offset = u32::try_from(out.len()).unwrap_or(u32::MAX);
+        // Local file header.
+        push_u32(&mut out, 0x0403_4B50);
+        push_u16(&mut out, 20); // version needed
+        push_u16(&mut out, 0x0800); // UTF-8 names
+        push_u16(&mut out, 0); // stored
+        push_u16(&mut out, 0); // time
+        push_u16(&mut out, DOS_DATE);
+        push_u32(&mut out, crc);
+        push_u32(&mut out, size);
+        push_u32(&mut out, size);
+        push_u16(&mut out, name_len);
+        push_u16(&mut out, 0); // extra length
+        out.extend_from_slice(name_bytes);
+        out.extend_from_slice(data);
+        // Central directory header.
+        push_u32(&mut central, 0x0201_4B50);
+        push_u16(&mut central, 20); // version made by
+        push_u16(&mut central, 20); // version needed
+        push_u16(&mut central, 0x0800); // UTF-8 names
+        push_u16(&mut central, 0); // stored
+        push_u16(&mut central, 0); // time
+        push_u16(&mut central, DOS_DATE);
+        push_u32(&mut central, crc);
+        push_u32(&mut central, size);
+        push_u32(&mut central, size);
+        push_u16(&mut central, name_len);
+        push_u16(&mut central, 0); // extra length
+        push_u16(&mut central, 0); // comment length
+        push_u16(&mut central, 0); // disk number
+        push_u16(&mut central, 0); // internal attributes
+        push_u32(&mut central, 0); // external attributes
+        push_u32(&mut central, local_offset);
+        central.extend_from_slice(name_bytes);
+    }
+    let central_offset = u32::try_from(out.len()).unwrap_or(u32::MAX);
+    out.extend_from_slice(&central);
+    let entry_count = u16::try_from(entries.len()).unwrap_or(u16::MAX);
+    // End of central directory.
+    push_u32(&mut out, 0x0605_4B50);
+    push_u16(&mut out, 0); // disk number
+    push_u16(&mut out, 0); // central directory disk
+    push_u16(&mut out, entry_count);
+    push_u16(&mut out, entry_count);
+    push_u32(&mut out, u32::try_from(central.len()).unwrap_or(u32::MAX));
+    push_u32(&mut out, central_offset);
+    push_u16(&mut out, 0); // comment length
+    out
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -196,5 +362,37 @@ mod tests {
     #[test]
     fn escaping_covers_quotes_and_controls() {
         assert_eq!(escape_json("a\"b\\c\nd"), "a\\\"b\\\\c\\nd");
+    }
+
+    #[test]
+    fn crc32_known_vector() {
+        assert_eq!(crc32_ieee(b"123456789"), 0xCBF4_3926);
+        assert_eq!(crc32_ieee(b""), 0);
+    }
+
+    #[test]
+    fn bundle_zip_roundtrips_stored_entries() {
+        let entries = vec![
+            ("a.txt".to_owned(), b"hello".to_vec()),
+            ("dir/b.bin".to_owned(), vec![0u8, 1, 2, 255]),
+        ];
+        let zip = bundle_to_zip(&entries);
+        // Deterministic.
+        assert_eq!(zip, bundle_to_zip(&entries));
+        // First local header + stored payload placement.
+        assert_eq!(&zip[0..4], b"PK\x03\x04");
+        let name_len = u16::from_le_bytes([zip[26], zip[27]]) as usize;
+        let data_start = 30 + name_len;
+        assert_eq!(&zip[data_start..data_start + 5], b"hello");
+        // Two central headers and a well-formed EOCD at the tail.
+        let central_sig = [0x50, 0x4B, 0x01, 0x02];
+        let count = zip
+            .windows(4)
+            .filter(|window| *window == central_sig)
+            .count();
+        assert_eq!(count, 2);
+        let tail = &zip[zip.len() - 22..];
+        assert_eq!(&tail[0..4], b"PK\x05\x06");
+        assert_eq!(u16::from_le_bytes([tail[10], tail[11]]), 2);
     }
 }
