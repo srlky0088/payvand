@@ -397,31 +397,30 @@ impl ExportEvidenceBundle<'_> {
                 created_unix,
             )
         } else {
-                let fingerprints: Vec<String> = report
-                    .signers
-                    .iter()
-                    .map(|signer| signer.fingerprint_sha256_hex.clone())
-                    .collect();
-                let has_timestamp = report
-                    .signers
-                    .iter()
-                    .any(|signer| signer.timestamp == payvand_domain::TimestampStatus::Valid);
-                let short_hash = report
-                    .document_sha256_hex
-                    .get(..12)
-                    .unwrap_or(&report.document_sha256_hex);
-                let stem = pdf_path
-                    .file_stem()
-                    .map_or_else(String::new, |stem| stem.to_string_lossy().into_owned());
-                payvand_evidence::EvidenceManifest::new(
-                    format!("external-{short_hash}"),
-                    stem,
-                    report.document_sha256_hex.clone(),
-                    fingerprints,
-                    has_timestamp,
-                    created_unix,
-                )
-            }
+            let fingerprints: Vec<String> = report
+                .signers
+                .iter()
+                .map(|signer| signer.fingerprint_sha256_hex.clone())
+                .collect();
+            let has_timestamp = report
+                .signers
+                .iter()
+                .any(|signer| signer.timestamp == payvand_domain::TimestampStatus::Valid);
+            let short_hash = report
+                .document_sha256_hex
+                .get(..12)
+                .unwrap_or(&report.document_sha256_hex);
+            let stem = pdf_path
+                .file_stem()
+                .map_or_else(String::new, |stem| stem.to_string_lossy().into_owned());
+            payvand_evidence::EvidenceManifest::new(
+                format!("external-{short_hash}"),
+                stem,
+                report.document_sha256_hex.clone(),
+                fingerprints,
+                has_timestamp,
+                created_unix,
+            )
         }
         .map_err(|err| ExportEvidenceError::Evidence(err.to_string()))?;
         let entries = vec![
