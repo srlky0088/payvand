@@ -135,6 +135,7 @@ fn wire_create_document(ui: &AppWindow, titles: &Rc<RefCell<Vec<String>>>) {
                 {
                     doc.financial = Some(financial);
                 }
+                #[allow(unused_mut)]
                 let mut persist_failed = false;
                 #[cfg(feature = "signing")]
                 let mut titles_refreshed = false;
@@ -202,6 +203,7 @@ fn wire_create_document(ui: &AppWindow, titles: &Rc<RefCell<Vec<String>>>) {
                         }
                     }
                 }
+                #[allow(unused_mut)]
                 let mut should_push = !persist_failed;
                 #[cfg(feature = "signing")]
                 {
@@ -443,7 +445,7 @@ fn wire_identity_picker(
                         |n| n.to_string_lossy().into_owned(),
                     );
                     ui.set_picked_identity_name(name.into());
-                    *picked_identity.borrow_mut() = Some(path);
+                    *picked_for_pick.borrow_mut() = Some(path);
                     ui.set_action_status("هویت انتخاب شد".into());
                 }
                 Ok(None) => ui.set_action_status("انتخاب هویت لغو شد".into()),
@@ -879,7 +881,7 @@ fn wire_identity_registry(
 ) {
     refresh_registered_identities(ui, cache);
     let ui_handle = ui.as_weak();
-    let picked_identity = Rc::clone(picked_identity);
+    let picked_for_pick = Rc::clone(picked_identity);
     let cache_pick = Rc::clone(cache);
     ui.on_pick_registered_identity(move |index| {
         let Some(ui) = ui_handle.upgrade() else {
