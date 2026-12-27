@@ -114,7 +114,15 @@ fn page_ops(
 /// text), the lam-alef ligature component ids by glyph name
 /// (lam advance measured at the text size), and an invisible
 /// paint-only glyph for duplicate glyphs.
-fn text_fixes(font: &ParsedFont, _identity: &HashMap<u16, String>) -> TextFixes {
+fn text_fixes(font: &ParsedFont, identity: &HashMap<u16, String>) -> TextFixes {
+    // Dedicated invisible glyphs for ZWNJ/ZWJ (see
+    // `insert_join_controls`); found by their identity text.
+    let join_gid = |control: &str| {
+        identity
+            .iter()
+            .find(|(_, text)| text.as_str() == control)
+            .map(|(&gid, _)| gid)
+    };
     let lam_alef = match (
         glyph_id_by_name(VAZIRMATN_REGULAR, "uniFEFB"),
         glyph_id_by_name(VAZIRMATN_REGULAR, "uniFEDF"),
@@ -129,9 +137,7 @@ fn text_fixes(font: &ParsedFont, _identity: &HashMap<u16, String>) -> TextFixes 
         _ => None,
     };
     TextFixes {
-        // TEMP EXPERIMENT: join controls appended to neighbours
-        // (see insert_join_controls) instead of dedicated glyphs.
-        join_gids: (None, None),
+        join_gids: (join_gid("\u{200c}"), join_gid("\u{200d}")),
         lam_alef,
         paint_only_gid: glyph_id_by_name(VAZIRMATN_REGULAR, "uniFEFF"),
     }

@@ -584,8 +584,9 @@ pub struct TextFixes {
 /// The lam-alef ligature glyph paints the visual pair lam+alef,
 /// whose logical string is either "لا" or "ال" depending on the
 /// word — but `/ToUnicode` allows each glyph id only one string,
-/// so one direction always extracts wrong. For the "ال" logical
-/// direction, replace the ligature with its two component glyphs
+/// so one direction always extracts wrong (and some readers
+/// reverse multi-char glyph texts in RTL runs anyway). Replace
+/// every lam-alef ligature glyph with its two component glyphs
 /// (lam initial + alef final, advances summing to ~the ligature
 /// advance), which carry single-valued texts everywhere.
 #[must_use]
@@ -598,22 +599,28 @@ pub fn resolve_ligature_direction(
     };
     let mut out: Vec<PlacedGlyph> = Vec::with_capacity(glyphs.len() + 4);
     for glyph in glyphs {
+        let lam_part = PlacedGlyph {
+            font: glyph.font,
+            gid: lam_gid,
+            x: glyph.x,
+            y: glyph.y,
+            text: "\u{0644}".to_owned(),
+        };
+        let alef_part = || PlacedGlyph {
+            font: glyph.font,
+            gid: alef_gid,
+            x: glyph.x + lam_advance_pt,
+            y: glyph.y,
+            text: "\u{0627}".to_owned(),
+        };
         if glyph.gid == ligature_gid && glyph.text == "\u{0627}\u{0644}" {
             // Logical order in the stream: alef, then lam.
-            out.push(PlacedGlyph {
-                font: glyph.font,
-                gid: alef_gid,
-                x: glyph.x + lam_advance_pt,
-                y: glyph.y,
-                text: "\u{0627}".to_owned(),
-            });
-            out.push(PlacedGlyph {
-                font: glyph.font,
-                gid: lam_gid,
-                x: glyph.x,
-                y: glyph.y,
-                text: "\u{0644}".to_owned(),
-            });
+            out.push(alef_part());
+            out.push(lam_part);
+        } else if glyph.gid == ligature_gid && glyph.text == "\u{0644}\u{0627}" {
+            // Logical order in the stream: lam, then alef.
+            out.push(lam_part);
+            out.push(alef_part());
         } else {
             out.push(glyph);
         }
@@ -1443,19 +1450,21 @@ mod tests {
     }
 
     #[test]
-    fn lam_alef_al_direction_splits_into_components() {
-        // Logical «ال» on the ligature glyph must split; «لا»
-        // keeps the ligature (single-valued mapping).
+    fn lam_alef_both_directions_split_into_components() {
+        // Both «ال» and «لا» on the ligature glyph split into
+        // lam-initial + alef-final components.
         let glyphs = vec![
             glyph(1301, 10.0, "\u{0627}\u{0644}"),
             glyph(1301, 30.0, "\u{0644}\u{0627}"),
         ];
         let fix = Some((1301, 1262, 1173, 8.0));
         let out = resolve_ligature_direction(glyphs, fix);
-        assert_eq!(gids(&out), vec![1173, 1262, 1301]);
+        assert_eq!(gids(&out), vec![1173, 1262, 1262, 1173]);
         assert_eq!(joined_text(&out), "\u{0627}\u{0644}\u{0644}\u{0627}");
         assert_eq!(out[0].x, 18.0);
         assert_eq!(out[1].x, 10.0);
+        assert_eq!(out[2].x, 30.0);
+        assert_eq!(out[3].x, 38.0);
     }
 
     #[test]
