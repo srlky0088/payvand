@@ -708,20 +708,18 @@ pub fn logical_order(
     if glyphs.is_empty() {
         return glyphs;
     }
-    match align_and_reorder(line, glyphs.clone(), identity, paint_only_gid) {
-        Some(aligned) => aligned,
-        None => {
-            // The shaper may return glyphs in logical rather
-            // than visual order (azul does for RTL lines);
-            // alignment walks visual order, so retry reversed.
-            let mut reversed = glyphs.clone();
-            reversed.reverse();
-            match align_and_reorder(line, reversed, identity, paint_only_gid) {
-                Some(aligned) => aligned,
-                None => fallback_glyphs(glyphs, identity),
-            }
-        }
+    if let Some(aligned) = align_and_reorder(line, glyphs.clone(), identity, paint_only_gid) {
+        return aligned;
     }
+    // The shaper may return glyphs in logical rather than
+    // visual order (azul does for RTL lines); alignment walks
+    // visual order, so retry with the sequence reversed.
+    let mut reversed = glyphs.clone();
+    reversed.reverse();
+    if let Some(aligned) = align_and_reorder(line, reversed, identity, paint_only_gid) {
+        return aligned;
+    }
+    fallback_glyphs(glyphs, identity)
 }
 
 #[rustfmt::skip]
