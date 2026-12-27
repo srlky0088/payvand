@@ -372,12 +372,14 @@ fn cmd_verify(args: &[String]) -> Result<String, String> {
                 payvand_storage::JsonFileTrustStore::new(trust_path_for(&PathBuf::from(db)));
             payvand_application::VerifyDocument {
                 engine: &engine,
-                trust_store: Some(&trust_store),
+                trust_store: Some(&trust_store as &dyn payvand_application::TrustStore),
             }
             .execute(&pdf_path)
             .map_err(|err| err.to_string())?
         }
-        None => engine.verify_pdf(&pdf_path).map_err(|err| err.to_string())?,
+        None => engine
+            .verify_pdf(&pdf_path)
+            .map_err(|err| err.to_string())?,
     };
     let mut out = format!(
         "SHA-256 سند: {}\nنتیجه کلی: {}",
@@ -527,7 +529,7 @@ fn evidence_export(args: &[String]) -> Result<String, String> {
         Some(db) => {
             trust_store =
                 payvand_storage::JsonFileTrustStore::new(trust_path_for(&PathBuf::from(db)));
-            Some(&trust_store)
+            Some(&trust_store as &dyn payvand_application::TrustStore)
         }
         None => None,
     };

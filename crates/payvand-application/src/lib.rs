@@ -14,8 +14,8 @@ pub use ports::{
     SignerError, SigningError, TrustStore, VerifyError,
 };
 pub use usecases::{
-    ConfirmSigning, CreateDocument, CreateDocumentError, ExportEvidenceBundle,
-    ExportEvidenceError, ImportExternalPdf, ImportExternalPdfError, ListTrustedContacts,
-    RevokeTrustedContact, SignDocument, SignDocumentError, TrustContactByFingerprint,
-    TrustStoreError, VerifyDocument, VerifyDocumentError,
+    ConfirmSigning, CreateDocument, CreateDocumentError, ExportEvidenceBundle, ExportEvidenceError,
+    ImportExternalPdf, ImportExternalPdfError, ListTrustedContacts, RevokeTrustedContact,
+    SignDocument, SignDocumentError, TrustContactByFingerprint, TrustStoreError, VerifyDocument,
+    VerifyDocumentError,
 };

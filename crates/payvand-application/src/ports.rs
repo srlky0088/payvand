@@ -198,10 +198,7 @@ pub trait TrustStore {
 
     /// # Errors
     /// Implementation-defined message.
-    fn load_contact(
-        &self,
-        fingerprint_sha256_hex: &str,
-    ) -> Result<Option<TrustedContact>, String>;
+    fn load_contact(&self, fingerprint_sha256_hex: &str) -> Result<Option<TrustedContact>, String>;
 
     /// # Errors
     /// Implementation-defined message.

@@ -5,8 +5,8 @@ use crate::ports::{
     TrustStore, VerifyError,
 };
 use payvand_domain::{
-    Document, DocumentKind, DocumentStatus, DomainError, OverallStatus, TrustedContact,
-    TrustLevel, VerificationReport, is_sha256_hex,
+    Document, DocumentKind, DocumentStatus, DomainError, OverallStatus, TrustLevel, TrustedContact,
+    VerificationReport, is_sha256_hex,
 };
 use std::fmt;
 use std::path::Path;
@@ -401,9 +401,10 @@ impl ExportEvidenceBundle<'_> {
                     .iter()
                     .map(|signer| signer.fingerprint_sha256_hex.clone())
                     .collect();
-                let has_timestamp = report.signers.iter().any(|signer| {
-                    signer.timestamp == payvand_domain::TimestampStatus::Valid
-                });
+                let has_timestamp = report
+                    .signers
+                    .iter()
+                    .any(|signer| signer.timestamp == payvand_domain::TimestampStatus::Valid);
                 let short_hash = report
                     .document_sha256_hex
                     .get(..12)
@@ -581,10 +582,7 @@ mod tests {
     }
 
     impl crate::ports::TrustStore for FakeTrustStore {
-        fn save_contact(
-            &self,
-            contact: &payvand_domain::TrustedContact,
-        ) -> Result<(), String> {
+        fn save_contact(&self, contact: &payvand_domain::TrustedContact) -> Result<(), String> {
             self.contacts.borrow_mut().push(contact.clone());
             Ok(())
         }
@@ -601,9 +599,7 @@ mod tests {
                 .cloned())
         }
 
-        fn list_contacts(
-            &self,
-        ) -> Result<Vec<payvand_domain::TrustedContact>, String> {
+        fn list_contacts(&self) -> Result<Vec<payvand_domain::TrustedContact>, String> {
             Ok(self.contacts.borrow().clone())
         }
 

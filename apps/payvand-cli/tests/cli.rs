@@ -219,8 +219,7 @@ fn templates_list_and_create_from_template() {
     assert!(ok, "templates list failed: {out}");
     assert!(out.contains("agreement-coop"), "templates output: {out}");
 
-    let dir =
-        std::env::temp_dir().join(format!("payvand-cli-template-{}", std::process::id()));
+    let dir = std::env::temp_dir().join(format!("payvand-cli-template-{}", std::process::id()));
     let _ = std::fs::remove_dir_all(&dir);
     std::fs::create_dir_all(&dir).unwrap();
     let db = dir.join("metadata.json");
@@ -331,7 +330,11 @@ fn identity_share_import_and_evidence_export() {
     assert!(ok, "evidence export failed: {out}");
     let zip = std::fs::read(&bundle).unwrap();
     assert_eq!(&zip[0..4], b"PK\x03\x04");
-    for needle in [&b"document.pdf"[..], &b"manifest.json"[..], &b"report.json"[..]] {
+    for needle in [
+        &b"document.pdf"[..],
+        &b"manifest.json"[..],
+        &b"report.json"[..],
+    ] {
         assert!(
             zip.windows(needle.len()).any(|w| w == needle),
             "evidence zip missing entry"
