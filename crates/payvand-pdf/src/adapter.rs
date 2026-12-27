@@ -267,7 +267,7 @@ fn cms_message_digest_sha256(cms_der: &[u8]) -> Option<Vec<u8>> {
 /// Bytes covered by a `/ByteRange` (everything except the
 /// `/Contents` gap); `None` when the range is out of bounds.
 fn byte_range_content(pdf_bytes: &[u8], byte_range: [i64; 4]) -> Option<Vec<u8>> {
-    fn segment<'a>(pdf_bytes: &'a [u8], start: i64, len: i64) -> Option<&'a [u8]> {
+    fn segment(pdf_bytes: &[u8], start: i64, len: i64) -> Option<&[u8]> {
         let start = usize::try_from(start).ok()?;
         let len = usize::try_from(len).ok()?;
         pdf_bytes.get(start..start.checked_add(len)?)
@@ -459,7 +459,7 @@ fn map_report(
             RevisionStatus::LaterRevisionsDisallowed
         };
         let cms_der = cms_der_from_pdf(pdf_bytes, sig.byte_range);
-        let cert_der = cms_der.as_deref().and_then(cms_signer_certificate_der);
+        let cert_der = signer_certificate_der_from_pdf(pdf_bytes, sig.byte_range);
         // Integrity is established independently when the CMS
         // messageDigest can be compared; the engine verdict is the
         // fallback. CMS validity always follows the engine, which
@@ -467,11 +467,9 @@ fn map_report(
         let computed_integrity = cms_der
             .as_deref()
             .and_then(|cms| integrity_from_cms(pdf_bytes, sig.byte_range, cms));
-        let integrity = match computed_integrity {
-            Some(true) => IntegrityStatus::Valid,
-            Some(false) => IntegrityStatus::Invalid,
-            None if sig.valid => IntegrityStatus::Valid,
-            None => IntegrityStatus::Invalid,
+        let integrity = match (computed_integrity, sig.valid) {
+            (Some(true), _) | (None, true) => IntegrityStatus::Valid,
+            _ => IntegrityStatus::Invalid,
         };
         let cms = if sig.valid {
             CmsStatus::Valid
@@ -856,7 +854,7 @@ mod tests {
         );
     }
 
-    /// CMS whose single SignerInfo carries the given messageDigest
+    /// CMS whose single `SignerInfo` carries the given `messageDigest`
     /// under SHA-256 (test fixture builder).
     fn cms_with_message_digest(digest: &[u8]) -> Vec<u8> {
         let sid = seq(&[issuer_name(b"Issuer"), integer(&[0x22])]);
