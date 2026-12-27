@@ -9,6 +9,9 @@ use payvand_domain::is_sha256_hex;
 /// Prefix of the versioned identity-sharing payload format.
 pub const IDENTITY_SHARE_PREFIX: &str = "payvand-identity:v1:";
 
+/// Quiet-zone width in modules around the QR symbol.
+const QR_QUIET_MODULES: usize = 4;
+
 /// Build the share payload for a certificate fingerprint
 /// (64 hex characters, case-insensitive). Returns `None` for a
 /// malformed fingerprint.
@@ -41,22 +44,26 @@ pub fn parse_identity_share_payload(text: &str) -> Option<String> {
 #[must_use]
 pub fn identity_qr_rgba(payload: &str, scale: u32) -> Option<(u32, u32, Vec<u8>)> {
     let qr = qrcodegen::QrCode::encode_text(payload, qrcodegen::QrCodeEcc::Medium).ok()?;
-    let modules = qr.size() as i64;
-    const QUIET: i64 = 4;
-    let scale_i64 = i64::from(scale.max(1));
-    let dim_i64 = (modules + QUIET * 2) * scale_i64;
-    let dim = u32::try_from(dim_i64).ok()?;
-    let dim_usize = dim as usize;
-    let scale_usize = scale_i64 as usize;
+    let modules = usize::try_from(qr.size()).ok()?;
+    let scale_usize = scale.max(1) as usize;
+    let dim_modules = modules + 2 * QR_QUIET_MODULES;
+    let dim_usize = dim_modules.checked_mul(scale_usize)?;
+    let dim = u32::try_from(dim_usize).ok()?;
+    let buffer_len = dim_usize.checked_mul(dim_usize)?.checked_mul(4)?;
     // Opaque white background (R=G=B=A=255).
-    let mut pixels = vec![255u8; dim_usize * dim_usize * 4];
-    for module_y in 0..modules {
-        for module_x in 0..modules {
-            if !qr.get_module(module_x as i32, module_y as i32) {
+    let mut pixels = vec![255u8; buffer_len];
+    for module_y in 0..qr.size() {
+        for module_x in 0..qr.size() {
+            if !qr.get_module(module_x, module_y) {
                 continue;
             }
-            let x0 = ((module_x + QUIET) * scale_i64) as usize;
-            let y0 = ((module_y + QUIET) * scale_i64) as usize;
+            let (Ok(module_x_usize), Ok(module_y_usize)) =
+                (usize::try_from(module_x), usize::try_from(module_y))
+            else {
+                continue;
+            };
+            let x0 = (module_x_usize + QR_QUIET_MODULES) * scale_usize;
+            let y0 = (module_y_usize + QR_QUIET_MODULES) * scale_usize;
             for dy in 0..scale_usize {
                 for dx in 0..scale_usize {
                     let index = ((y0 + dy) * dim_usize + (x0 + dx)) * 4;
@@ -109,6 +116,6 @@ mod tests {
         assert_eq!(rgba.len(), (width * height * 4) as usize);
         // Quiet zone corner is white; the image contains dark pixels.
         assert_eq!(&rgba[0..4], &[255, 255, 255, 255]);
-        assert!(rgba.chunks_exact(4).any(|pixel| pixel[0] == 0));
+        assert!(rgba.array_chunks::<4>().any(|pixel| pixel[0] == 0));
     }
 }

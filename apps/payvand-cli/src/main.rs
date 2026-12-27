@@ -199,7 +199,7 @@ fn documents_list(args: &[String]) -> Result<String, String> {
             document.status.key(),
         );
     }
-    Ok(out.trim_end().to_owned())
+    out.trim_end().to_owned()
 }
 
 fn documents_show(args: &[String]) -> Result<String, String> {
@@ -408,7 +408,7 @@ fn cmd_verify(args: &[String]) -> Result<String, String> {
     Ok(out)
 }
 
-fn templates_list() -> Result<String, String> {
+fn templates_list() -> String {
     let mut out = String::new();
     for template in payvand_domain::builtin_templates() {
         use std::fmt::Write as _;
@@ -649,7 +649,7 @@ fn run(args: &[String]) -> Result<String, String> {
             _ => Err("usage: payvand-cli identity <create|import|share> ...".into()),
         },
         Some("templates") => match args.get(1).map(String::as_str) {
-            Some("list") | None => templates_list(),
+            Some("list") | None => Ok(templates_list()),
             _ => Err("usage: payvand-cli templates list".into()),
         },
         Some("trust") => match args.get(1).map(String::as_str) {
