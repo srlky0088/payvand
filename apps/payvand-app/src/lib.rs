@@ -596,8 +596,17 @@ fn wire_show_identity_qr(ui: &AppWindow, picked_identity: &SharedPickedPath) {
                     .and_then(|payload| payvand_identity::share::identity_qr_rgba(&payload, 6));
                 match qr {
                     Some((width, height, rgba)) => {
-                        let mut buffer = slint::SharedPixelBuffer::<u8>::new(width, height);
-                        buffer.make_mut_bytes().copy_from_slice(&rgba);
+                        let mut buffer =
+                            slint::SharedPixelBuffer::<slint::Rgba8Pixel>::new(width, height);
+                        for (index, pixel) in buffer.iter_mut().enumerate() {
+                            let base = index * 4;
+                            *pixel = slint::Rgba8Pixel {
+                                r: rgba[base],
+                                g: rgba[base + 1],
+                                b: rgba[base + 2],
+                                a: rgba[base + 3],
+                            };
+                        }
                         ui.set_identity_qr_image(slint::Image::from_rgba8(buffer));
                         ui.set_identity_fingerprint(
                             payvand_crypto::format_fingerprint_sha256(
