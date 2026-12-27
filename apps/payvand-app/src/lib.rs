@@ -209,22 +209,11 @@ fn wire_create_document(ui: &AppWindow, titles: &Rc<RefCell<Vec<String>>>) {
         match document {
             Ok(mut doc) => {
                 gui_attach_financial(&ui, &mut doc);
-                #[allow(unused_mut)]
-                let mut persist_failed = false;
                 #[cfg(feature = "signing")]
-                let mut titles_refreshed = false;
-                #[cfg(feature = "signing")]
-                {
-                    let (failed, refreshed) = gui_persist_document(&ui, &titles, &doc);
-                    persist_failed = failed;
-                    titles_refreshed = refreshed;
-                }
-                #[allow(unused_mut)]
-                let mut should_push = !persist_failed;
-                #[cfg(feature = "signing")]
-                {
-                    should_push = should_push && !titles_refreshed;
-                }
+                let (persist_failed, titles_refreshed) = gui_persist_document(&ui, &titles, &doc);
+                #[cfg(not(feature = "signing"))]
+                let (persist_failed, titles_refreshed) = (false, false);
+                let should_push = !persist_failed && !titles_refreshed;
                 if should_push {
                     titles.borrow_mut().push(doc.title.clone());
                     gui_publish_titles(&ui, &titles);
@@ -257,10 +246,10 @@ fn wire_open_document(ui: &AppWindow) {
 fn wire_revise_document(ui: &AppWindow) {
     let ui_handle = ui.as_weak();
     ui.on_revise_document(move |title| {
+        use payvand_application::DocumentStore as _;
         let Some(ui) = ui_handle.upgrade() else {
             return;
         };
-        use payvand_application::DocumentStore as _;
         let store = match payvand_storage::SqliteDocumentStore::open(gui_db_path()) {
             Ok(store) => store,
             Err(err) => {
@@ -282,17 +271,14 @@ fn wire_revise_document(ui: &AppWindow) {
         ui.set_new_doc_title(document.title.as_str().into());
         ui.set_new_doc_subject(document.subject.as_str().into());
         ui.set_new_doc_body(document.body.as_str().into());
-        match &document.financial {
-            Some(terms) => {
-                ui.set_new_doc_amount(terms.amount.as_str().into());
-                ui.set_new_doc_currency(terms.currency.as_str().into());
-                ui.set_new_doc_terms(terms.terms.as_str().into());
-            }
-            None => {
-                ui.set_new_doc_amount("".into());
-                ui.set_new_doc_currency("".into());
-                ui.set_new_doc_terms("".into());
-            }
+        if let Some(terms) = &document.financial {
+            ui.set_new_doc_amount(terms.amount.as_str().into());
+            ui.set_new_doc_currency(terms.currency.as_str().into());
+            ui.set_new_doc_terms(terms.terms.as_str().into());
+        } else {
+            ui.set_new_doc_amount("".into());
+            ui.set_new_doc_currency("".into());
+            ui.set_new_doc_terms("".into());
         }
         ui.set_editing_doc_id(document.id.as_str().into());
         ui.set_selected_page(2);
