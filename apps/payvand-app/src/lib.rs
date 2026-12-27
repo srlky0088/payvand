@@ -63,12 +63,12 @@ pub fn run_gui() -> Result<(), slint::PlatformError> {
     #[cfg(feature = "signing")]
     {
         use payvand_application::DocumentStore as _;
-        if let Ok(store) = payvand_storage::SqliteDocumentStore::open(gui_db_path()) {
-            if let Ok(documents) = store.list_documents() {
-                *titles.borrow_mut() = documents.iter().map(|d| d.title.clone()).collect();
-                gui_publish_titles(&ui, &titles);
-                gui_set_dashboard(&ui, &documents);
-            }
+        if let Ok(store) = payvand_storage::SqliteDocumentStore::open(gui_db_path())
+            && let Ok(documents) = store.list_documents()
+        {
+            *titles.borrow_mut() = documents.iter().map(|d| d.title.clone()).collect();
+            gui_publish_titles(&ui, &titles);
+            gui_set_dashboard(&ui, &documents);
         }
     }
     let identity_cache: SharedIdentityCache = Rc::new(RefCell::new(Vec::new()));
