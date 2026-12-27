@@ -15,8 +15,10 @@
 #![allow(unused_crate_dependencies)]
 
 use payvand_application::{DocumentSigner as _, PdfSignatureEngine, SignPdfRequest, SigningError};
-use payvand_crypto::{SecretPassword, hex_lower, sha256_digest};
-use payvand_domain::{CmsStatus, IntegrityStatus, OverallStatus, RevisionStatus};
+use payvand_crypto::{SecretPassword, hex_decode, hex_lower, sha256_digest};
+use payvand_domain::{
+    CmsStatus, IntegrityStatus, OverallStatus, RevisionStatus, SignerVerification,
+};
 use payvand_identity::adapter::{self, Pkcs12Signer};
 use payvand_pdf::adapter::PdfSignerEngine;
 use std::path::{Path, PathBuf};
@@ -87,6 +89,51 @@ fn export_artifacts(signed1: &Path, cert1: &[u8], signed2: &Path, cert2: &[u8]) 
     }
 }
 
+/// The report must embed the signer's real public certificate, and
+/// its SHA-256 must be the reported fingerprint.
+fn assert_embedded_certificate(signer: &SignerVerification, expected_der: &[u8]) {
+    assert!(
+        !signer.certificate_der_hex.is_empty(),
+        "signer certificate must be embedded"
+    );
+    let cert_der = hex_decode(&signer.certificate_der_hex).expect("certificate hex must decode");
+    assert_eq!(
+        hex_lower(&sha256_digest(&cert_der)),
+        signer.fingerprint_sha256_hex,
+        "fingerprint must be the SHA-256 of the embedded certificate"
+    );
+    assert_eq!(
+        cert_der, expected_der,
+        "embedded certificate must be the signer's public certificate"
+    );
+}
+
+/// Flipping one byte of signed page content must fail verification
+/// overall, and specifically in the integrity dimension (the
+/// independent `messageDigest` cross-check).
+fn assert_tamper_fails(engine: &PdfSignerEngine, signed_path: &Path, dir: &Path) {
+    let mut tampered = std::fs::read(signed_path).expect("read signed2");
+    let needle = b"(Payvand phase zero)";
+    let pos = tampered
+        .windows(needle.len())
+        .position(|w| w == needle)
+        .expect("page content present");
+    tampered[pos + 1] = b'X';
+    let tampered_path = dir.join("tampered.pdf");
+    std::fs::write(&tampered_path, &tampered).expect("write tampered");
+    let tampered_report = engine.verify_pdf(&tampered_path).expect("verify tampered");
+    assert_eq!(
+        tampered_report.overall_status(),
+        OverallStatus::Failed,
+        "tampered content must fail verification"
+    );
+    assert_eq!(
+        tampered_report.signers[0].integrity,
+        IntegrityStatus::Invalid,
+        "tampered bytes must fail the integrity dimension"
+    );
+}
+
 #[test]
 fn pades_single_and_second_signer_round_trip() {
     let dir = test_dir("roundtrip");
@@ -133,6 +180,12 @@ fn pades_single_and_second_signer_round_trip() {
     let verified1 = engine.verify_pdf(&signed1_path).expect("verify signed1");
     assert_eq!(verified1.signers.len(), 1);
     assert_eq!(verified1.signers[0].integrity, IntegrityStatus::Valid);
+    // The embedded signer certificate is the signer's real public
+    // certificate: its SHA-256 is the reported fingerprint.
+    assert_embedded_certificate(
+        &verified1.signers[0],
+        &signer1.certificate_der().expect("signer1 certificate"),
+    );
 
     // --- second signer (incremental append) ------------------------------
     let signed2_path = dir.join("signed2.pdf");
@@ -171,21 +224,7 @@ fn pades_single_and_second_signer_round_trip() {
     assert!(verified2.signers.iter().all(|s| s.cms == CmsStatus::Valid));
 
     // --- tamper detection -------------------------------------------------
-    let mut tampered = std::fs::read(&signed2_path).expect("read signed2");
-    let needle = b"(Payvand phase zero)";
-    let pos = tampered
-        .windows(needle.len())
-        .position(|w| w == needle)
-        .expect("page content present");
-    tampered[pos + 1] = b'X';
-    let tampered_path = dir.join("tampered.pdf");
-    std::fs::write(&tampered_path, &tampered).expect("write tampered");
-    let tampered_report = engine.verify_pdf(&tampered_path).expect("verify tampered");
-    assert_eq!(
-        tampered_report.overall_status(),
-        OverallStatus::Failed,
-        "tampered content must fail verification"
-    );
+    assert_tamper_fails(&engine, &signed2_path, &dir);
 
     export_artifacts(
         &signed1_path,

@@ -856,9 +856,10 @@ impl ExportEvidenceBundle<'_> {
                 has_timestamp,
                 created_unix,
             )
+            .map(|manifest| manifest.with_overall_status(report.overall_status()))
         }
         .map_err(|err| ExportEvidenceError::Evidence(err.to_string()))?;
-        let entries = vec![
+        let mut entries = vec![
             ("document.pdf".to_owned(), pdf_bytes),
             (
                 "manifest.json".to_owned(),
@@ -873,6 +874,21 @@ impl ExportEvidenceBundle<'_> {
                 payvand_evidence::signers_to_json(&report).into_bytes(),
             ),
         ];
+        // Embed each signer's public certificate (SPEC section 7):
+        // the bundle must be verifiable standalone, without the
+        // signer's keystore. Hex that does not decode is skipped;
+        // the fingerprint in signers.json remains the reference.
+        for signer in &report.signers {
+            if signer.certificate_der_hex.is_empty() {
+                continue;
+            }
+            if let Some(der) = payvand_crypto::hex_decode(&signer.certificate_der_hex) {
+                entries.push((
+                    format!("certificates/signer-{}.der", signer.signer_index),
+                    der,
+                ));
+            }
+        }
         Ok(payvand_evidence::bundle_to_zip(&entries))
     }
 }
@@ -907,6 +923,7 @@ mod tests {
                 signer_index: 0,
                 subject_name: "تست".to_owned(),
                 fingerprint_sha256_hex: "09".repeat(32),
+                certificate_der_hex: String::new(),
                 trust: TrustLevel::SelfAsserted,
                 integrity: IntegrityStatus::Valid,
                 cms: CmsStatus::Valid,
@@ -1193,6 +1210,13 @@ mod tests {
         };
         let zip = export.execute(&path, None, 1_700_000_003).unwrap();
         assert_eq!(&zip[0..4], b"PK\x03\x04");
+        // Manifest records the overall conclusion even unlinked
+        // (good_report has every dimension established: verified).
+        assert!(
+            zip.windows(b"\"verified\"".len())
+                .any(|w| w == b"\"verified\""),
+            "manifest/report must carry the overall status"
+        );
         for needle in [
             &b"document.pdf"[..],
             &b"manifest.json"[..],
@@ -1274,6 +1298,7 @@ mod tests {
                     signer_index: u32::try_from(index).unwrap_or(u32::MAX),
                     subject_name: (*subject).to_owned(),
                     fingerprint_sha256_hex: (*fingerprint).to_owned(),
+                    certificate_der_hex: String::new(),
                     trust: TrustLevel::SelfAsserted,
                     integrity: IntegrityStatus::Valid,
                     cms: CmsStatus::Valid,
@@ -1418,6 +1443,31 @@ mod tests {
         assert_eq!(status, DocumentStatus::PartiallySigned);
         let stored = store.load_document("doc-1").unwrap().unwrap();
         assert_eq!(stored.status, DocumentStatus::PartiallySigned);
+    }
+
+    #[test]
+    fn evidence_bundle_embeds_signer_certificates() {
+        let mut report = good_report();
+        report.signers[0].certificate_der_hex = "ab".repeat(16);
+        let engine = FakeEngine { report };
+        let export = ExportEvidenceBundle {
+            engine: &engine,
+            trust_store: None,
+        };
+        let path = temp_pdf("bundle-cert.pdf");
+        let zip = export.execute(&path, None, 1_700_000_005).unwrap();
+        let needle = b"certificates/signer-0.der";
+        assert!(
+            zip.windows(needle.len()).any(|w| w == needle),
+            "bundle must embed the signer certificate entry"
+        );
+        // Stored (uncompressed) entries: the DER bytes appear verbatim.
+        let der: Vec<u8> = (0..16).map(|_| 0xabu8).collect();
+        assert!(
+            zip.windows(der.len()).any(|w| w == der.as_slice()),
+            "embedded certificate bytes must match the reported DER"
+        );
+        let _ = std::fs::remove_file(&path);
     }
 
     fn sample_stored_document(status: DocumentStatus, revision: u32) -> Document {

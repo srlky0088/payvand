@@ -10,7 +10,12 @@
 //!   never presented as success.
 //! * Dimensions the engine cannot establish (chain trust without a
 //!   trust store, revocation without `CRL`/`OCSP`) are reported as
-//!   `Unavailable`/`NotChecked`, never as valid.
+//!   `Unavailable`/`NotChecked`, never as valid. Chain validation
+//!   with configured roots goes through the engine's trust store;
+//!   the leaf certificate's own validity window additionally
+//!   refines an untrusted/expired verdict, and the `messageDigest`
+//!   signed attribute is cross-checked against a locally computed
+//!   digest of the `/ByteRange` content for the integrity dimension.
 //! * `pdf_signer` does not expose the signer certificate, but each
 //!   verified signature's `/ByteRange` locates its `/Contents` CMS
 //!   blob in the file bytes; the signer certificate fingerprint is
@@ -45,6 +50,8 @@ pub enum PdfAdapterError {
     WriteFailed(String),
     /// Input SHA-256 does not match the user-confirmed hash.
     HashMismatch { expected: String, actual: String },
+    /// Trust-root PEM could not be loaded.
+    InvalidTrustRoots(String),
 }
 
 impl fmt::Display for PdfAdapterError {
@@ -59,6 +66,7 @@ impl fmt::Display for PdfAdapterError {
                     "input hash mismatch (expected {expected}, actual {actual}); refusing to sign"
                 )
             }
+            Self::InvalidTrustRoots(msg) => write!(f, "invalid trust root PEM: {msg}"),
         }
     }
 }
@@ -145,11 +153,8 @@ fn certificate_issuer_serial<'a>(cert: &DerTlv<'a>) -> Option<(&'a [u8], &'a [u8
     Some((serial.content, issuer.raw))
 }
 
-/// Extract the signer certificate DER from a CMS `SignedData` blob:
-/// the certificate whose issuer+serial match the first `SignerInfo`'s
-/// issuer-and-serial sid, or the sole certificate when the sid uses a
-/// subject-key identifier (or exactly one certificate is present).
-fn cms_signer_certificate_der(cms_der: &[u8]) -> Option<Vec<u8>> {
+/// Children of the first `SignedData` in a CMS blob.
+fn cms_signed_data_parts(cms_der: &[u8]) -> Option<Vec<DerTlv<'_>>> {
     let (root, _) = read_tlv(cms_der)?;
     if root.tag != 0x30 {
         return None;
@@ -163,19 +168,33 @@ fn cms_signer_certificate_der(cms_der: &[u8]) -> Option<Vec<u8>> {
     if signed_data.tag != 0x30 {
         return None;
     }
-    let data_parts = der_children(signed_data.content)?;
+    der_children(signed_data.content)
+}
+
+/// Children of the first `SignerInfo` in a CMS blob.
+fn cms_signer_info_parts(cms_der: &[u8]) -> Option<Vec<DerTlv<'_>>> {
+    let data_parts = cms_signed_data_parts(cms_der)?;
+    let signer_infos = data_parts.iter().rev().find(|part| part.tag == 0x31)?;
+    let signer_info = der_children(signer_infos.content)?.into_iter().next()?;
+    if signer_info.tag != 0x30 {
+        return None;
+    }
+    der_children(signer_info.content)
+}
+
+/// Extract the signer certificate DER from a CMS `SignedData` blob:
+/// the certificate whose issuer+serial match the first `SignerInfo`'s
+/// issuer-and-serial sid, or the sole certificate when the sid uses a
+/// subject-key identifier (or exactly one certificate is present).
+fn cms_signer_certificate_der(cms_der: &[u8]) -> Option<Vec<u8>> {
+    let data_parts = cms_signed_data_parts(cms_der)?;
     let certificates = data_parts.iter().find(|part| part.tag == 0xa0)?;
     let cert_elements = der_children(certificates.content)?;
     let certs: Vec<&DerTlv<'_>> = cert_elements
         .iter()
         .filter(|element| element.tag == 0x30)
         .collect();
-    let signer_infos = data_parts.iter().rev().find(|part| part.tag == 0x31)?;
-    let signer_info = der_children(signer_infos.content)?.into_iter().next()?;
-    if signer_info.tag != 0x30 {
-        return None;
-    }
-    let info_parts = der_children(signer_info.content)?;
+    let info_parts = cms_signer_info_parts(cms_der)?;
     let sid = info_parts.get(1)?;
     if sid.tag == 0x30 {
         let sid_fields = der_children(sid.content)?;
@@ -198,23 +217,201 @@ fn cms_signer_certificate_der(cms_der: &[u8]) -> Option<Vec<u8>> {
     None
 }
 
-/// SHA-256 fingerprint (lowercase hex) of the signer certificate in
-/// the `/Contents` gap of one signature's `/ByteRange`, or empty when
-/// the gap/CMS/certificate cannot be parsed.
-fn signer_fingerprint_from_pdf(pdf_bytes: &[u8], byte_range: [i64; 4]) -> String {
-    let extract = || -> Option<String> {
-        let start1 = usize::try_from(byte_range[0]).ok()?;
-        let len1 = usize::try_from(byte_range[1]).ok()?;
-        let start2 = usize::try_from(byte_range[2]).ok()?;
-        let gap_start = start1.checked_add(len1)?;
-        let gap = pdf_bytes.get(gap_start..start2)?;
-        let hex_bytes: Vec<u8> = gap.iter().copied().filter(u8::is_ascii_hexdigit).collect();
-        let hex = String::from_utf8(hex_bytes).ok()?;
-        let cms_der = payvand_crypto::hex_decode(&hex)?;
-        let cert_der = cms_signer_certificate_der(&cms_der)?;
-        Some(hex_lower(&sha256_digest(&cert_der)))
+/// SHA-256 OID (`2.16.840.1.101.3.4.2.1`) content bytes.
+const OID_SHA256: &[u8] = &[0x60, 0x86, 0x48, 0x01, 0x65, 0x03, 0x04, 0x02, 0x01];
+/// `messageDigest` attribute OID (`1.2.840.113549.1.9.4`) content bytes.
+const OID_MESSAGE_DIGEST: &[u8] = &[0x2a, 0x86, 0x48, 0x86, 0xf7, 0x0d, 0x01, 0x09, 0x04];
+
+/// The `messageDigest` signed attribute of the first `SignerInfo`,
+/// when its digest algorithm is SHA-256: the digest the signer
+/// computed over the `/ByteRange` content. Comparing it with a
+/// locally computed digest is an integrity check independent of
+/// the engine's own CMS verdict.
+fn cms_message_digest_sha256(cms_der: &[u8]) -> Option<Vec<u8>> {
+    let info_parts = cms_signer_info_parts(cms_der)?;
+    // version, sid, digestAlgorithm, signedAttrs?, ...
+    let digest_alg = info_parts.get(2)?;
+    if digest_alg.tag != 0x30 {
+        return None;
+    }
+    let alg_oid = der_children(digest_alg.content)?.into_iter().next()?;
+    if alg_oid.tag != 0x06 || alg_oid.content != OID_SHA256 {
+        return None;
+    }
+    let signed_attrs = info_parts.get(3)?;
+    if signed_attrs.tag != 0xa0 {
+        return None;
+    }
+    for attribute in der_children(signed_attrs.content)? {
+        if attribute.tag != 0x30 {
+            continue;
+        }
+        let fields = der_children(attribute.content)?;
+        let oid = fields.first()?;
+        if oid.tag != 0x06 || oid.content != OID_MESSAGE_DIGEST {
+            continue;
+        }
+        let values = fields.get(1)?;
+        if values.tag != 0x31 {
+            return None;
+        }
+        let value = der_children(values.content)?.into_iter().next()?;
+        if value.tag != 0x04 {
+            return None;
+        }
+        return Some(value.content.to_vec());
+    }
+    None
+}
+
+/// Bytes covered by a `/ByteRange` (everything except the
+/// `/Contents` gap); `None` when the range is out of bounds.
+fn byte_range_content(pdf_bytes: &[u8], byte_range: [i64; 4]) -> Option<Vec<u8>> {
+    fn segment(pdf_bytes: &[u8], start: i64, len: i64) -> Option<&[u8]> {
+        let start = usize::try_from(start).ok()?;
+        let len = usize::try_from(len).ok()?;
+        pdf_bytes.get(start..start.checked_add(len)?)
+    }
+    let mut out = Vec::new();
+    out.extend_from_slice(segment(pdf_bytes, byte_range[0], byte_range[1])?);
+    out.extend_from_slice(segment(pdf_bytes, byte_range[2], byte_range[3])?);
+    Some(out)
+}
+
+/// Independent integrity verdict for one signature: recompute the
+/// SHA-256 of the `/ByteRange` content and compare it with the CMS
+/// `messageDigest` attribute. `None` when either side cannot be
+/// established (the caller then falls back to the engine verdict).
+fn integrity_from_cms(pdf_bytes: &[u8], byte_range: [i64; 4], cms_der: &[u8]) -> Option<bool> {
+    let expected = cms_message_digest_sha256(cms_der)?;
+    let content = byte_range_content(pdf_bytes, byte_range)?;
+    let actual = sha256_digest(&content);
+    Some(actual.as_slice() == expected.as_slice())
+}
+
+/// Days since 1970-01-01 for a proleptic Gregorian date
+/// (Howard Hinnant's algorithm).
+fn days_from_civil(year: i64, month: u32, day: u32) -> i64 {
+    let year = if month <= 2 { year - 1 } else { year };
+    let era = if year >= 0 { year } else { year - 399 } / 400;
+    let yoe = year - era * 400;
+    let mp = if month > 2 { month - 3 } else { month + 9 };
+    let doy = (153 * i64::from(mp) + 2) / 5 + i64::from(day) - 1;
+    let doe = yoe * 365 + yoe / 4 - yoe / 100 + doy;
+    era * 146_097 + doe - 719_468
+}
+
+/// Parse a DER `UTCTime`/`GeneralizedTime` into Unix seconds.
+/// Only the trailing-`Z` form is accepted (fractional seconds are
+/// ignored); offsets and malformed values are rejected.
+fn parse_der_time(tag: u8, content: &[u8]) -> Option<i64> {
+    let text = std::str::from_utf8(content).ok()?;
+    let digits = text.strip_suffix('Z')?;
+    let digits = digits.split('.').next()?;
+    if digits.is_empty() || !digits.bytes().all(|b| b.is_ascii_digit()) {
+        return None;
+    }
+    let num = |range: std::ops::Range<usize>| -> Option<i64> { digits.get(range)?.parse().ok() };
+    let (year, offset) = match tag {
+        0x17 => {
+            let yy = num(0..2)?;
+            // RFC 5280: 00-49 are 20xx, 50-99 are 19xx.
+            (if yy < 50 { 2000 + yy } else { 1900 + yy }, 2)
+        }
+        0x18 => (num(0..4)?, 4),
+        _ => return None,
     };
-    extract().unwrap_or_default()
+    let month = u32::try_from(num(offset..offset + 2)?).ok()?;
+    let day = u32::try_from(num(offset + 2..offset + 4)?).ok()?;
+    let hour = num(offset + 4..offset + 6)?;
+    let minute = num(offset + 6..offset + 8)?;
+    let second = if digits.len() >= offset + 10 {
+        num(offset + 8..offset + 10)?
+    } else {
+        0
+    };
+    if !(1..=12).contains(&month)
+        || !(1..=31).contains(&day)
+        || hour > 23
+        || minute > 59
+        || second > 60
+    {
+        return None;
+    }
+    Some(days_from_civil(year, month, day) * 86_400 + hour * 3_600 + minute * 60 + second)
+}
+
+/// `(notBefore, notAfter)` Unix seconds of a certificate's validity
+/// window, when it can be located and parsed.
+fn certificate_validity_unix(cert_der: &[u8]) -> Option<(i64, i64)> {
+    let (cert, _) = read_tlv(cert_der)?;
+    if cert.tag != 0x30 {
+        return None;
+    }
+    let tbs = der_children(cert.content)?.into_iter().next()?;
+    if tbs.tag != 0x30 {
+        return None;
+    }
+    for part in der_children(tbs.content)? {
+        if part.tag != 0x30 {
+            continue;
+        }
+        let pair = der_children(part.content)?;
+        // The validity SEQUENCE is the one holding two times; the
+        // issuer name and algorithm identifiers never match.
+        if pair.len() == 2
+            && matches!(pair[0].tag, 0x17 | 0x18)
+            && matches!(pair[1].tag, 0x17 | 0x18)
+        {
+            return Some((
+                parse_der_time(pair[0].tag, pair[0].content)?,
+                parse_der_time(pair[1].tag, pair[1].content)?,
+            ));
+        }
+    }
+    None
+}
+
+/// Refine a non-valid chain verdict with the leaf certificate's own
+/// validity window at the judged-at time (the trusted timestamp
+/// time when the engine supplies one, otherwise verification time).
+fn refine_chain(chain: ChainStatus, cert_der: Option<&[u8]>, judged_unix: i64) -> ChainStatus {
+    if chain == ChainStatus::Valid {
+        return chain;
+    }
+    let Some(cert_der) = cert_der else {
+        return chain;
+    };
+    let Some((not_before, not_after)) = certificate_validity_unix(cert_der) else {
+        return chain;
+    };
+    if judged_unix > not_after {
+        ChainStatus::Expired
+    } else if judged_unix < not_before {
+        ChainStatus::NotYetValid
+    } else {
+        chain
+    }
+}
+
+/// CMS DER blob in the `/Contents` gap of one signature's
+/// `/ByteRange`, or `None` when the gap cannot be located/decoded.
+fn cms_der_from_pdf(pdf_bytes: &[u8], byte_range: [i64; 4]) -> Option<Vec<u8>> {
+    let start1 = usize::try_from(byte_range[0]).ok()?;
+    let len1 = usize::try_from(byte_range[1]).ok()?;
+    let start2 = usize::try_from(byte_range[2]).ok()?;
+    let gap_start = start1.checked_add(len1)?;
+    let gap = pdf_bytes.get(gap_start..start2)?;
+    let hex_bytes: Vec<u8> = gap.iter().copied().filter(u8::is_ascii_hexdigit).collect();
+    let hex = String::from_utf8(hex_bytes).ok()?;
+    payvand_crypto::hex_decode(&hex)
+}
+
+/// Signer certificate DER of one signature, or `None` when the
+/// gap/CMS/certificate cannot be parsed.
+fn signer_certificate_der_from_pdf(pdf_bytes: &[u8], byte_range: [i64; 4]) -> Option<Vec<u8>> {
+    let cms_der = cms_der_from_pdf(pdf_bytes, byte_range)?;
+    cms_signer_certificate_der(&cms_der)
 }
 
 /// Map a `pdf_signer` report onto the domain's eight dimensions.
@@ -240,7 +437,10 @@ fn map_report(
     for sig in &report.signatures {
         if sig.is_timestamp {
             if let Some(last) = signers.last_mut() {
-                last.timestamp = if sig.valid {
+                // A token whose TSA chain was judged untrusted does
+                // not establish trusted time, even when the token's
+                // own CMS signature is mathematically valid.
+                last.timestamp = if sig.valid && sig.chain_trusted != Some(false) {
                     TimestampStatus::Valid
                 } else {
                     TimestampStatus::Invalid
@@ -258,25 +458,49 @@ fn map_report(
             // Unsigned changes exist after the last signature.
             RevisionStatus::LaterRevisionsDisallowed
         };
-        let chain = match sig.chain_trusted {
+        let cms_der = cms_der_from_pdf(pdf_bytes, sig.byte_range);
+        let cert_der = signer_certificate_der_from_pdf(pdf_bytes, sig.byte_range);
+        // Integrity is established independently when the CMS
+        // messageDigest can be compared; the engine verdict is the
+        // fallback. CMS validity always follows the engine, which
+        // verifies the signature over the signed attributes.
+        let computed_integrity = cms_der
+            .as_deref()
+            .and_then(|cms| integrity_from_cms(pdf_bytes, sig.byte_range, cms));
+        let integrity = match (computed_integrity, sig.valid) {
+            (Some(true), _) | (None, true) => IntegrityStatus::Valid,
+            _ => IntegrityStatus::Invalid,
+        };
+        let cms = if sig.valid {
+            CmsStatus::Valid
+        } else {
+            CmsStatus::Invalid
+        };
+        let judged_unix = sig
+            .trusted_time
+            .and_then(|t| t.duration_since(UNIX_EPOCH).ok())
+            .and_then(|d| i64::try_from(d.as_secs()).ok())
+            .unwrap_or(verified_unix);
+        let chain_base = match sig.chain_trusted {
             Some(true) => ChainStatus::Valid,
             Some(false) => ChainStatus::Invalid,
             None => ChainStatus::Unavailable,
         };
-        let status = if sig.valid {
-            (IntegrityStatus::Valid, CmsStatus::Valid)
-        } else {
-            (IntegrityStatus::Invalid, CmsStatus::Invalid)
-        };
+        let chain = refine_chain(chain_base, cert_der.as_deref(), judged_unix);
         signers.push(SignerVerification {
             signer_index,
             subject_name: sig.signer.clone().unwrap_or_default(),
             // Extracted from the signature's CMS via its ByteRange;
             // see module docs.
-            fingerprint_sha256_hex: signer_fingerprint_from_pdf(pdf_bytes, sig.byte_range),
+            fingerprint_sha256_hex: cert_der
+                .as_ref()
+                .map_or_else(String::new, |der| hex_lower(&sha256_digest(der))),
+            certificate_der_hex: cert_der
+                .as_ref()
+                .map_or_else(String::new, |der| hex_lower(der)),
             trust: TrustLevel::SelfAsserted,
-            integrity: status.0,
-            cms: status.1,
+            integrity,
+            cms,
             chain,
             revocation: RevocationStatus::NotChecked,
             timestamp: TimestampStatus::NotPresent,
@@ -291,9 +515,22 @@ fn map_report(
 }
 
 /// Production `PAdES` engine (`pdf_signer` adapter).
-#[derive(Debug, Clone, Copy, Default)]
+#[derive(Clone, Default)]
 pub struct PdfSignerEngine {
     pub limits: PdfLimits,
+    /// Optional trusted-root store for chain validation during
+    /// verification. Signing never uses it (see
+    /// [`PdfSignerEngine::verify_bytes`]).
+    pub roots: Option<pdf_signer::TrustStore>,
+}
+
+impl fmt::Debug for PdfSignerEngine {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.debug_struct("PdfSignerEngine")
+            .field("limits", &self.limits)
+            .field("roots_configured", &self.roots.is_some())
+            .finish()
+    }
 }
 
 impl PdfSignerEngine {
@@ -307,8 +544,35 @@ impl PdfSignerEngine {
         std::fs::read(path).map_err(|_| PdfAdapterError::ReadFailed(path.display().to_string()))
     }
 
-    fn verify_bytes(bytes: &[u8]) -> Result<pdf_signer::SignatureReport, String> {
+    /// Engine with certificate-chain validation against the trusted
+    /// roots in a PEM bundle. Verification paths use it; signing
+    /// re-verifies without roots so a self-signed signer is never
+    /// rejected at signing time for lacking a chain.
+    ///
+    /// # Errors
+    /// [`PdfAdapterError::InvalidTrustRoots`] when the PEM cannot be
+    /// parsed.
+    pub fn with_pem_roots(pem: &[u8]) -> Result<Self, PdfAdapterError> {
+        let roots = pdf_signer::TrustStore::from_pem(pem)
+            .map_err(|err| PdfAdapterError::InvalidTrustRoots(err.to_string()))?;
+        Ok(Self {
+            limits: PdfLimits::default(),
+            roots: Some(roots),
+        })
+    }
+
+    fn verify_bytes_plain(bytes: &[u8]) -> Result<pdf_signer::SignatureReport, String> {
         pdf_signer::verify_pdf_bytes(bytes).map_err(|err| err.to_string())
+    }
+
+    /// Verify honoring this engine's trust roots when configured.
+    fn verify_bytes(&self, bytes: &[u8]) -> Result<pdf_signer::SignatureReport, String> {
+        match &self.roots {
+            Some(roots) => {
+                pdf_signer::verify_pdf_bytes_with_roots(bytes, roots).map_err(|err| err.to_string())
+            }
+            None => Self::verify_bytes_plain(bytes),
+        }
     }
 }
 
@@ -383,7 +647,7 @@ impl PdfSignatureEngine for PdfSignerEngine {
             .map_err(|err| SigningError::Rejected(format!("signing engine: {err}")))?;
 
         // Fail closed: never publish output that does not re-verify.
-        let report = Self::verify_bytes(&signed_bytes)
+        let report = Self::verify_bytes_plain(&signed_bytes)
             .map_err(|msg| SigningError::Rejected(format!("post-sign verification: {msg}")))?;
         if !report.all_valid() {
             return Err(SigningError::Rejected(
@@ -426,7 +690,7 @@ impl PdfSignatureEngine for PdfSignerEngine {
             PdfAdapterError::TooLarge(_) => VerifyError::LimitsExceeded,
             other => VerifyError::Rejected(other.to_string()),
         })?;
-        let report = Self::verify_bytes(&bytes).map_err(VerifyError::Rejected)?;
+        let report = self.verify_bytes(&bytes).map_err(VerifyError::Rejected)?;
         Ok(map_report(
             &report,
             &bytes,
@@ -456,6 +720,7 @@ mod tests {
                 max_file_bytes: 8,
                 ..PdfLimits::default()
             },
+            roots: None,
         };
         assert_eq!(
             engine.verify_pdf(Path::new("does-not-matter.pdf")),
@@ -550,7 +815,7 @@ mod tests {
     }
 
     #[test]
-    fn fingerprint_from_pdf_gap_matches_signer_certificate() {
+    fn certificate_from_pdf_gap_matches_signer_certificate() {
         let cert_a = fake_cert(&[0x11], b"IssuerA");
         let cert_b = fake_cert(&[0x22], b"IssuerB");
         let sid = seq(&[issuer_name(b"IssuerB"), integer(&[0x22])]);
@@ -565,14 +830,150 @@ mod tests {
         pdf.extend_from_slice(b">\n");
         let start2 = i64::try_from(pdf.len()).unwrap();
         pdf.extend_from_slice(b"trailer");
-        let fingerprint = signer_fingerprint_from_pdf(&pdf, [start1, len1, start2, 7]);
+        let extracted = signer_certificate_der_from_pdf(&pdf, [start1, len1, start2, 7]);
+        assert_eq!(extracted, Some(cert_b_expected.clone()));
+        let fingerprint = extracted
+            .map(|der| hex_lower(&sha256_digest(&der)))
+            .unwrap();
         assert_eq!(fingerprint, hex_lower(&sha256_digest(&cert_b_expected)));
     }
 
     #[test]
-    fn fingerprint_extraction_fails_closed_to_empty() {
-        assert_eq!(signer_fingerprint_from_pdf(b"not a pdf", [0, 0, 3, 0]), "");
-        assert_eq!(signer_fingerprint_from_pdf(b"%PDF-<>", [0, 5, 6, 0]), "");
-        assert_eq!(signer_fingerprint_from_pdf(b"%PDF-<zz>", [-1, 5, 6, 0]), "");
+    fn certificate_extraction_fails_closed_to_none() {
+        assert_eq!(
+            signer_certificate_der_from_pdf(b"not a pdf", [0, 0, 3, 0]),
+            None
+        );
+        assert_eq!(
+            signer_certificate_der_from_pdf(b"%PDF-<>", [0, 5, 6, 0]),
+            None
+        );
+        assert_eq!(
+            signer_certificate_der_from_pdf(b"%PDF-<zz>", [-1, 5, 6, 0]),
+            None
+        );
+    }
+
+    /// CMS whose single `SignerInfo` carries the given `messageDigest`
+    /// under SHA-256 (test fixture builder).
+    fn cms_with_message_digest(digest: &[u8]) -> Vec<u8> {
+        let sid = seq(&[issuer_name(b"Issuer"), integer(&[0x22])]);
+        let digest_alg = seq(&[oid(OID_SHA256)]);
+        let md_attr = seq(&[oid(OID_MESSAGE_DIGEST), set(&[tlv(0x04, digest)])]);
+        let signer_info = seq(&[
+            integer(&[1]),
+            sid,
+            digest_alg,
+            tlv(0xa0, &md_attr),
+            seq(&[oid(OID_SHA256)]),
+            tlv(0x04, &[0xaa; 16]),
+        ]);
+        let signed_data = seq(&[
+            integer(&[3]),
+            set(&[seq(&[oid(OID_SHA256)])]),
+            seq(&[oid(&[0x2a, 0x86, 0x48, 0x86, 0xf7, 0x0d, 0x01, 0x07, 0x01])]),
+            tlv(0xa0, &fake_cert(&[0x22], b"Issuer")),
+            set(&[signer_info]),
+        ]);
+        seq(&[
+            oid(&[0x2a, 0x86, 0x48, 0x86, 0xf7, 0x0d, 0x01, 0x07, 0x02]),
+            tlv(0xa0, &signed_data),
+        ])
+    }
+
+    #[test]
+    fn integrity_from_cms_matches_and_detects_mismatch() {
+        let content = b"signed content bytes";
+        let digest = sha256_digest(content);
+        let cms = cms_with_message_digest(&digest);
+        let pdf = content.to_vec();
+        let range = [0, i64::try_from(content.len()).unwrap(), 0, 0];
+        assert_eq!(integrity_from_cms(&pdf, range, &cms), Some(true));
+
+        let mut tampered = pdf.clone();
+        tampered[0] = b'X';
+        assert_eq!(integrity_from_cms(&tampered, range, &cms), Some(false));
+        // Wrong digest attribute is a mismatch, not a parse failure.
+        let wrong = cms_with_message_digest(&[0u8; 32]);
+        assert_eq!(integrity_from_cms(&pdf, range, &wrong), Some(false));
+        // Out-of-bounds range cannot be established.
+        assert_eq!(integrity_from_cms(&pdf, [0, 9999, 0, 0], &cms), None);
+        // Non-CMS input cannot be established.
+        assert_eq!(integrity_from_cms(&pdf, range, b"not cms"), None);
+    }
+
+    #[test]
+    fn der_time_parsing_utc_and_generalized() {
+        // 2025-01-01T12:00:00Z == 1_735_732_800
+        assert_eq!(parse_der_time(0x17, b"250101120000Z"), Some(1_735_732_800));
+        assert_eq!(
+            parse_der_time(0x18, b"20250101120000Z"),
+            Some(1_735_732_800)
+        );
+        // Fractional seconds are ignored.
+        assert_eq!(
+            parse_der_time(0x18, b"20250101120000.5Z"),
+            Some(1_735_732_800)
+        );
+        // 19xx UTCTime pivot and leap day.
+        assert_eq!(parse_der_time(0x17, b"991231235959Z"), Some(946_684_799));
+        assert_eq!(parse_der_time(0x18, b"20000229000000Z"), Some(951_782_400));
+        // Offsets and garbage are rejected, never guessed.
+        assert_eq!(parse_der_time(0x17, b"250101120000+0500"), None);
+        assert_eq!(parse_der_time(0x17, b"garbage"), None);
+        assert_eq!(parse_der_time(0x17, b"251301120000Z"), None);
+        assert_eq!(parse_der_time(0x04, b"250101120000Z"), None);
+    }
+
+    #[test]
+    fn certificate_validity_window_is_located() {
+        let validity = seq(&[tlv(0x17, b"250101000000Z"), tlv(0x17, b"260101000000Z")]);
+        let tbs = seq(&[
+            tlv(0xa0, &[0x02, 0x01, 0x00]),
+            integer(&[0x11]),
+            seq(&[oid(OID_SHA256)]),
+            issuer_name(b"Issuer"),
+            validity,
+        ]);
+        let cert = seq(&[tbs, seq(&[oid(OID_SHA256)]), tlv(0x03, &[0x00, 0xaa])]);
+        assert_eq!(
+            certificate_validity_unix(&cert),
+            Some((1_735_689_600, 1_767_225_600))
+        );
+        assert_eq!(certificate_validity_unix(b"not a cert"), None);
+    }
+
+    #[test]
+    fn refine_chain_marks_expired_and_not_yet_valid() {
+        let validity = seq(&[tlv(0x17, b"250101000000Z"), tlv(0x17, b"260101000000Z")]);
+        let tbs = seq(&[integer(&[0x11]), validity]);
+        let cert = seq(&[tbs]);
+        // Judged inside the window: verdict unchanged.
+        assert_eq!(
+            refine_chain(ChainStatus::Unavailable, Some(&cert), 1_750_000_000),
+            ChainStatus::Unavailable
+        );
+        assert_eq!(
+            refine_chain(ChainStatus::Expired, Some(&cert), 1_800_000_000),
+            ChainStatus::Expired
+        );
+        assert_eq!(
+            refine_chain(ChainStatus::Unavailable, Some(&cert), 1_800_000_000),
+            ChainStatus::Expired
+        );
+        assert_eq!(
+            refine_chain(ChainStatus::Unavailable, Some(&cert), 1_600_000_000),
+            ChainStatus::NotYetValid
+        );
+        // A valid chain verdict is never downgraded by the window.
+        assert_eq!(
+            refine_chain(ChainStatus::Valid, Some(&cert), 1_800_000_000),
+            ChainStatus::Valid
+        );
+        // Unparseable certificate: verdict unchanged.
+        assert_eq!(
+            refine_chain(ChainStatus::Unavailable, Some(b"junk"), 1_800_000_000),
+            ChainStatus::Unavailable
+        );
     }
 }

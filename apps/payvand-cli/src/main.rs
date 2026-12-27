@@ -34,7 +34,7 @@ Usage:
   payvand-cli trust list --db <path>
   payvand-cli trust revoke --db <path> --fingerprint <64-hex>
   payvand-cli evidence export --pdf <path> --out <path.zip>
-      [--db <path> [--document <id>]]   (signing build)
+      [--db <path> [--document <id>]] [--roots <pem>]   (signing build)
   payvand-cli manifest --document-id <id> --title <title> --pdf-sha256 <64-hex>
       [--signer-fingerprint <64-hex> ...] [--has-timestamp]
   payvand-cli fingerprint --hex <64-hex>
@@ -54,7 +54,10 @@ Usage:
       [--timestamp-url <url>]   (RFC 3161 signature timestamp, PAdES B-T)
       [--db <path> --document <id>]   (sequential signing: refuses a
       duplicate signer, tracks the signing plan in the document store)
-  payvand-cli verify --pdf <path> [--db <path>]   (--db enables local trust promotion)
+  payvand-cli verify --pdf <path> [--db <path>] [--roots <pem>]
+      [--expect-sha256 <64-hex>]   (--db enables local trust promotion;
+      --roots validates certificate chains; --expect-sha256 refuses
+      when the file hash differs from the recorded one)
 
 Notes:
   Passwords are read ONLY from an environment variable (never from
@@ -495,12 +498,27 @@ fn cmd_sign(args: &[String]) -> Result<String, String> {
     }
 }
 
+/// Verification engine honoring an optional `--roots <pem>` trust
+/// bundle. Signing paths never use roots (see the PDF adapter).
+#[cfg(feature = "signing")]
+fn engine_with_roots(args: &[String]) -> Result<payvand_pdf::adapter::PdfSignerEngine, String> {
+    match flag_value(args, "--roots") {
+        Some(path) => {
+            let pem =
+                std::fs::read(&path).map_err(|_| format!("cannot read trust roots PEM: {path}"))?;
+            payvand_pdf::adapter::PdfSignerEngine::with_pem_roots(&pem)
+                .map_err(|err| err.to_string())
+        }
+        None => Ok(payvand_pdf::adapter::PdfSignerEngine::default()),
+    }
+}
+
 #[cfg(feature = "signing")]
 fn cmd_verify(args: &[String]) -> Result<String, String> {
     use payvand_application::PdfSignatureEngine as _;
     use std::fmt::Write as _;
     let pdf_path = PathBuf::from(require(args, "--pdf")?);
-    let engine = payvand_pdf::adapter::PdfSignerEngine::default();
+    let engine = engine_with_roots(args)?;
     let report = match flag_value(args, "--db") {
         Some(db) => {
             let trust_store =
@@ -516,6 +534,19 @@ fn cmd_verify(args: &[String]) -> Result<String, String> {
             .verify_pdf(&pdf_path)
             .map_err(|err| err.to_string())?,
     };
+    if let Some(expected) = flag_value(args, "--expect-sha256") {
+        let normalized = expected.trim().to_ascii_lowercase();
+        let valid = normalized.len() == 64 && normalized.bytes().all(|b| b.is_ascii_hexdigit());
+        if !valid {
+            return Err("--expect-sha256 must be 64 hex characters".to_owned());
+        }
+        if normalized != report.document_sha256_hex {
+            return Err(format!(
+                "document SHA-256 mismatch (expected {normalized}, actual {}); the file is not the one that was recorded",
+                report.document_sha256_hex
+            ));
+        }
+    }
     let mut out = format!(
         "SHA-256 سند: {}\nنتیجه کلی: {}",
         report.document_sha256_hex,
@@ -651,7 +682,7 @@ fn documents_import(args: &[String]) -> Result<String, String> {
 fn evidence_export(args: &[String]) -> Result<String, String> {
     let pdf_path = PathBuf::from(require(args, "--pdf")?);
     let out_path = PathBuf::from(require(args, "--out")?);
-    let engine = payvand_pdf::adapter::PdfSignerEngine::default();
+    let engine = engine_with_roots(args)?;
     let db = flag_value(args, "--db");
     let document_store;
     let document = match (&db, flag_value(args, "--document")) {

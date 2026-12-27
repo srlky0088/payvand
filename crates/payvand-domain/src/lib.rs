@@ -633,6 +633,10 @@ pub struct SignerVerification {
     pub signer_index: u32,
     pub subject_name: String,
     pub fingerprint_sha256_hex: String,
+    /// DER encoding of the signer certificate, lowercase hex; empty
+    /// when the certificate could not be extracted from the PDF.
+    /// Public material only (never a key).
+    pub certificate_der_hex: String,
     pub trust: TrustLevel,
     pub integrity: IntegrityStatus,
     pub cms: CmsStatus,
@@ -733,6 +737,7 @@ mod tests {
             signer_index: 0,
             subject_name: "تست".to_owned(),
             fingerprint_sha256_hex: "00".repeat(32),
+            certificate_der_hex: String::new(),
             trust: TrustLevel::SelfAsserted,
             integrity: IntegrityStatus::Valid,
             cms: CmsStatus::Valid,
