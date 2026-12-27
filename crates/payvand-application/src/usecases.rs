@@ -510,14 +510,14 @@ impl AppendSignature<'_> {
                     .ok_or_else(|| AppendSignatureError::DocumentNotFound(id.to_owned()))?,
             );
         }
-        let signed = SignDocument {
+        let signed_pdf = SignDocument {
             engine: self.engine,
         }
         .execute(request, confirmation, signer)?;
         let mut document_status = None;
         if let Some(linked) = &mut document {
             let status =
-                assess_document_status(&linked.signing_plan(), &signed.report_after_signing);
+                assess_document_status(&linked.signing_plan(), &signed_pdf.report_after_signing);
             document_status = Some(status);
             if persist_status {
                 linked.status = status;
@@ -530,7 +530,7 @@ impl AppendSignature<'_> {
             }
         }
         Ok(AppendSignatureOutcome {
-            signed,
+            signed: signed_pdf,
             existing_signers: before.signers.len(),
             document_status,
         })
@@ -958,6 +958,7 @@ mod tests {
             signer_name: None,
             sign_location: None,
             visible_appearance: false,
+            timestamp_url: None,
         }
     }
 
