@@ -199,7 +199,7 @@ fn documents_list(args: &[String]) -> Result<String, String> {
             document.status.key(),
         );
     }
-    out.trim_end().to_owned()
+    Ok(out.trim_end().to_owned())
 }
 
 fn documents_show(args: &[String]) -> Result<String, String> {
@@ -420,7 +420,7 @@ fn templates_list() -> String {
             template.title
         );
     }
-    Ok(out.trim_end().to_owned())
+    out.trim_end().to_owned()
 }
 
 fn trust_level_from_flag(value: &str) -> Result<TrustLevel, String> {

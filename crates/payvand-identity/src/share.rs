@@ -57,13 +57,8 @@ pub fn identity_qr_rgba(payload: &str, scale: u32) -> Option<(u32, u32, Vec<u8>)
             if !qr.get_module(module_x, module_y) {
                 continue;
             }
-            let (Ok(module_x_usize), Ok(module_y_usize)) =
-                (usize::try_from(module_x), usize::try_from(module_y))
-            else {
-                continue;
-            };
-            let x0 = (module_x_usize + QR_QUIET_MODULES) * scale_usize;
-            let y0 = (module_y_usize + QR_QUIET_MODULES) * scale_usize;
+            let x0 = (usize::try_from(module_x).ok()? + QR_QUIET_MODULES) * scale_usize;
+            let y0 = (usize::try_from(module_y).ok()? + QR_QUIET_MODULES) * scale_usize;
             for dy in 0..scale_usize {
                 for dx in 0..scale_usize {
                     let index = ((y0 + dy) * dim_usize + (x0 + dx)) * 4;
@@ -116,6 +111,6 @@ mod tests {
         assert_eq!(rgba.len(), (width * height * 4) as usize);
         // Quiet zone corner is white; the image contains dark pixels.
         assert_eq!(&rgba[0..4], &[255, 255, 255, 255]);
-        assert!(rgba.array_chunks::<4>().any(|pixel| pixel[0] == 0));
+        assert!(rgba.windows(4).step_by(4).any(|pixel| pixel[0] == 0));
     }
 }
