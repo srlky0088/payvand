@@ -9,10 +9,11 @@
 //! Geometry: A4 portrait, right-aligned lines (each line's shaped
 //! width is measured and its text matrix placed so the line ends at
 //! the right margin), 14 pt type on 20 pt leading, 37 lines per
-//! page. The shaper returns glyphs in visual order; we emit them in
-//! logical order (see `crate::logical`) so the text layer extracts
-//! as the original string while glyphs stay at their shaped
-//! positions. CI cross-checks this with Poppler `pdftotext`.
+//! page. The shaper may return glyphs in either order; alignment
+//! (see `crate::logical`) emits them in logical order so the text
+//! layer extracts as the original string while glyphs stay at
+//! their shaped positions. CI cross-checks this with Poppler
+//! `pdftotext`.
 
 use crate::layout_document;
 use crate::logical::{
@@ -112,7 +113,7 @@ fn page_ops(
 /// Resolve the glyph-selection fixes for the bundled font:
 /// dedicated invisible glyphs for ZWNJ/ZWJ (found by identity
 /// text), the lam-alef ligature component ids by glyph name
-/// (lam advance measured at the text size), and an invisible
+/// (alef advance measured at the text size), and an invisible
 /// paint-only glyph for duplicate glyphs.
 fn text_fixes(font: &ParsedFont, identity: &HashMap<u16, String>) -> TextFixes {
     // Dedicated invisible glyphs for ZWNJ/ZWJ (see
@@ -131,7 +132,7 @@ fn text_fixes(font: &ParsedFont, identity: &HashMap<u16, String>) -> TextFixes {
         (Some(lig), Some(lam), Some(alef)) => {
             // Advances are ~10^3 units, exact in f32.
             #[allow(clippy::cast_precision_loss)]
-            let advance_pt = glyph_pdf_width(font, lam) as f32 / 1000.0 * FONT_SIZE_PT;
+            let advance_pt = glyph_pdf_width(font, alef) as f32 / 1000.0 * FONT_SIZE_PT;
             Some((lig, lam, alef, advance_pt))
         }
         _ => None,

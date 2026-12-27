@@ -572,7 +572,7 @@ pub fn glyph_id_by_name(font_bytes: &[u8], name: &str) -> Option<u16> {
 pub struct TextFixes {
     /// `(zwnj_gid, zwj_gid)` for `insert_join_controls`.
     pub join_gids: (Option<u16>, Option<u16>),
-    /// `(ligature_gid, lam_initial_gid, alef_final_gid, lam_advance_pt)`
+    /// `(ligature_gid, lam_initial_gid, alef_final_gid, alef_advance_pt)`
     /// for `resolve_ligature_direction`.
     pub lam_alef: Option<(u16, u16, u16, f32)>,
     /// Invisible glyph used to repaint duplicate glyphs (see
@@ -583,44 +583,42 @@ pub struct TextFixes {
 
 /// The lam-alef ligature glyph paints the visual pair lam+alef,
 /// whose logical string is either "لا" or "ال" depending on the
-/// word — but `/ToUnicode` allows each glyph id only one string,
-/// so one direction always extracts wrong (and some readers
-/// reverse multi-char glyph texts in RTL runs anyway). Replace
-/// every lam-alef ligature glyph with its two component glyphs
-/// (lam initial + alef final, advances summing to ~the ligature
-/// advance), which carry single-valued texts everywhere.
+/// word — but `/ToUnicode` allows each glyph id only one string
+/// document-wide, so one direction always extracts wrong.
+///
+/// Keep the ligature glyph itself for the "ال" direction (its
+/// text extracts verbatim at the ligature's position, and the
+/// original joined shape paints correctly). For the "لا"
+/// direction, replace the ligature with its two component
+/// glyphs in visual order (alef component left, lam component
+/// right by the alef advance — the ligature's own shape): RTL
+/// extraction reverses the run, reading lam+alef, and both
+/// components carry single-valued texts everywhere.
 #[must_use]
 pub fn resolve_ligature_direction(
     glyphs: Vec<PlacedGlyph>,
     lam_alef: Option<(u16, u16, u16, f32)>,
 ) -> Vec<PlacedGlyph> {
-    let Some((ligature_gid, lam_gid, alef_gid, lam_advance_pt)) = lam_alef else {
+    let Some((ligature_gid, lam_gid, alef_gid, alef_advance_pt)) = lam_alef else {
         return glyphs;
     };
     let mut out: Vec<PlacedGlyph> = Vec::with_capacity(glyphs.len() + 4);
     for glyph in glyphs {
-        let lam_part = PlacedGlyph {
-            font: glyph.font,
-            gid: lam_gid,
-            x: glyph.x,
-            y: glyph.y,
-            text: "\u{0644}".to_owned(),
-        };
-        let alef_part = || PlacedGlyph {
-            font: glyph.font,
-            gid: alef_gid,
-            x: glyph.x + lam_advance_pt,
-            y: glyph.y,
-            text: "\u{0627}".to_owned(),
-        };
-        if glyph.gid == ligature_gid && glyph.text == "\u{0627}\u{0644}" {
-            // Logical order in the stream: alef, then lam.
-            out.push(alef_part());
-            out.push(lam_part);
-        } else if glyph.gid == ligature_gid && glyph.text == "\u{0644}\u{0627}" {
-            // Logical order in the stream: lam, then alef.
-            out.push(lam_part);
-            out.push(alef_part());
+        if glyph.gid == ligature_gid && glyph.text == "\u{0644}\u{0627}" {
+            out.push(PlacedGlyph {
+                font: glyph.font,
+                gid: alef_gid,
+                x: glyph.x,
+                y: glyph.y,
+                text: "\u{0627}".to_owned(),
+            });
+            out.push(PlacedGlyph {
+                font: glyph.font,
+                gid: lam_gid,
+                x: glyph.x + alef_advance_pt,
+                y: glyph.y,
+                text: "\u{0644}".to_owned(),
+            });
         } else {
             out.push(glyph);
         }
@@ -712,7 +710,17 @@ pub fn logical_order(
     }
     match align_and_reorder(line, glyphs.clone(), identity, paint_only_gid) {
         Some(aligned) => aligned,
-        None => fallback_glyphs(glyphs, identity),
+        None => {
+            // The shaper may return glyphs in logical rather
+            // than visual order (azul does for RTL lines);
+            // alignment walks visual order, so retry reversed.
+            let mut reversed = glyphs.clone();
+            reversed.reverse();
+            match align_and_reorder(line, reversed, identity, paint_only_gid) {
+                Some(aligned) => aligned,
+                None => fallback_glyphs(glyphs, identity),
+            }
+        }
     }
 }
 
@@ -1450,21 +1458,21 @@ mod tests {
     }
 
     #[test]
-    fn lam_alef_both_directions_split_into_components() {
-        // Both «ال» and «لا» on the ligature glyph split into
-        // lam-initial + alef-final components.
+    fn lam_alef_la_splits_and_al_keeps_ligature() {
+        // «لا» on the ligature glyph splits into components in
+        // visual order (alef left, lam right); «ال» keeps the
+        // ligature glyph with its text.
         let glyphs = vec![
             glyph(1301, 10.0, "\u{0627}\u{0644}"),
             glyph(1301, 30.0, "\u{0644}\u{0627}"),
         ];
         let fix = Some((1301, 1262, 1173, 8.0));
         let out = resolve_ligature_direction(glyphs, fix);
-        assert_eq!(gids(&out), vec![1173, 1262, 1262, 1173]);
-        assert_eq!(joined_text(&out), "\u{0627}\u{0644}\u{0644}\u{0627}");
-        assert_eq!(out[0].x, 18.0);
-        assert_eq!(out[1].x, 10.0);
-        assert_eq!(out[2].x, 30.0);
-        assert_eq!(out[3].x, 38.0);
+        assert_eq!(gids(&out), vec![1301, 1173, 1262]);
+        assert_eq!(joined_text(&out), "\u{0627}\u{0644}\u{0627}\u{0644}");
+        assert_eq!(out[0].x, 10.0);
+        assert_eq!(out[1].x, 30.0);
+        assert_eq!(out[2].x, 38.0);
     }
 
     #[test]
