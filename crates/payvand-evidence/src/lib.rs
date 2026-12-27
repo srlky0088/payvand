@@ -70,7 +70,7 @@ impl EvidenceManifest {
             return Err(EvidenceError::InvalidPdfHash);
         }
         let mut normalized_fingerprints = Vec::with_capacity(signer_fingerprints_sha256_hex.len());
-        for fingerprint in &signer_fingerprints_sha256_hex {
+        for fingerprint in signer_fingerprints_sha256_hex {
             if fingerprint.is_empty() {
                 // The pdf_signer adapter cannot expose signer
                 // certificates; an empty fingerprint means the
@@ -104,7 +104,7 @@ impl EvidenceManifest {
         report: &VerificationReport,
         created_unix: i64,
     ) -> Result<Self, EvidenceError> {
-        let fingerprints = report
+        let fingerprints: Vec<String> = report
             .signers
             .iter()
             .map(|signer| signer.fingerprint_sha256_hex.clone())
