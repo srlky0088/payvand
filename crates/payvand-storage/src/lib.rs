@@ -24,8 +24,8 @@ pub use sqlite::SqliteTrustStore;
 use json::JsonValue;
 use payvand_application::{DocumentStore, TrustStore};
 use payvand_domain::{
-    Document, DocumentKind, DocumentStatus, Participant, ParticipantRole, TrustedContact,
-    TrustLevel,
+    Document, DocumentKind, DocumentStatus, Participant, ParticipantRole, TrustLevel,
+    TrustedContact,
 };
 use std::cell::RefCell;
 use std::path::{Path, PathBuf};

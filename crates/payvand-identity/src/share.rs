@@ -93,7 +93,10 @@ mod tests {
     fn malformed_inputs_are_rejected() {
         assert_eq!(identity_share_payload("xyz"), None);
         assert_eq!(identity_share_payload(&"ab".repeat(31)), None);
-        assert_eq!(parse_identity_share_payload("payvand-identity:v1:xyz"), None);
+        assert_eq!(
+            parse_identity_share_payload("payvand-identity:v1:xyz"),
+            None
+        );
         assert_eq!(parse_identity_share_payload("other:v1:abc"), None);
         assert_eq!(parse_identity_share_payload(""), None);
     }

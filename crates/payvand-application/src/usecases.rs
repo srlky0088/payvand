@@ -671,10 +671,12 @@ mod tests {
         RevokeTrustedContact { store: &store }
             .execute(&"AB".repeat(32))
             .unwrap();
-        assert!(ListTrustedContacts { store: &store }
-            .execute()
-            .unwrap()
-            .is_empty());
+        assert!(
+            ListTrustedContacts { store: &store }
+                .execute()
+                .unwrap()
+                .is_empty()
+        );
     }
 
     struct FakeDocumentStore {
@@ -688,12 +690,7 @@ mod tests {
         }
 
         fn load_document(&self, id: &str) -> Result<Option<Document>, String> {
-            Ok(self
-                .documents
-                .borrow()
-                .iter()
-                .find(|d| d.id == id)
-                .cloned())
+            Ok(self.documents.borrow().iter().find(|d| d.id == id).cloned())
         }
 
         fn list_documents(&self) -> Result<Vec<Document>, String> {
@@ -727,7 +724,10 @@ mod tests {
         .unwrap();
         assert_eq!(document.status, DocumentStatus::PartiallySigned);
         assert_eq!(document.title, "signed");
-        assert_eq!(document.source_path.as_deref(), Some(path.to_string_lossy().as_ref()));
+        assert_eq!(
+            document.source_path.as_deref(),
+            Some(path.to_string_lossy().as_ref())
+        );
         let _ = std::fs::remove_file(&path);
     }
 
@@ -743,7 +743,11 @@ mod tests {
         };
         let zip = export.execute(&path, None, 1_700_000_003).unwrap();
         assert_eq!(&zip[0..4], b"PK\x03\x04");
-        for needle in [&b"document.pdf"[..], &b"manifest.json"[..], &b"report.json"[..]] {
+        for needle in [
+            &b"document.pdf"[..],
+            &b"manifest.json"[..],
+            &b"report.json"[..],
+        ] {
             assert!(
                 zip.windows(needle.len()).any(|w| w == needle),
                 "zip missing entry"

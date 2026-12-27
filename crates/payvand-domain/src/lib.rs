@@ -208,9 +208,7 @@ impl DocumentStatus {
     #[must_use]
     pub fn after_signing(self) -> Self {
         match self {
-            Self::Draft | Self::ReadyForSignature | Self::PartiallySigned => {
-                Self::PartiallySigned
-            }
+            Self::Draft | Self::ReadyForSignature | Self::PartiallySigned => Self::PartiallySigned,
             other => other,
         }
     }
@@ -453,7 +451,9 @@ pub fn builtin_templates() -> &'static [DocumentTemplate] {
 /// Look up a built-in template by stable id.
 #[must_use]
 pub fn template_by_id(id: &str) -> Option<&'static DocumentTemplate> {
-    builtin_templates().iter().find(|template| template.id == id)
+    builtin_templates()
+        .iter()
+        .find(|template| template.id == id)
 }
 
 // ---------------------------------------------------------------------------
