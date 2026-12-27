@@ -109,6 +109,87 @@ fn wire_navigate(ui: &AppWindow, identity_cache: &SharedIdentityCache) {
 }
 
 #[cfg(feature = "gui")]
+fn gui_publish_titles(ui: &AppWindow, titles: &Rc<RefCell<Vec<String>>>) {
+    let all = titles.borrow();
+    let count = i32::try_from(all.len()).unwrap_or(i32::MAX);
+    let shared: Vec<slint::SharedString> = all
+        .iter()
+        .map(|s| slint::SharedString::from(s.as_str()))
+        .collect();
+    ui.set_document_titles(slint::ModelRc::new(slint::VecModel::from(shared)));
+    ui.set_document_count(count);
+}
+
+#[cfg(feature = "gui")]
+fn gui_attach_financial(ui: &AppWindow, doc: &mut payvand_domain::Document) {
+    let amount = ui.get_new_doc_amount().to_string();
+    let currency = ui.get_new_doc_currency().to_string();
+    let terms_text = ui.get_new_doc_terms().to_string();
+    if let Ok(financial) = payvand_domain::FinancialTerms::new(amount, currency, terms_text) {
+        doc.financial = Some(financial);
+    }
+}
+
+/// Persist a just-created document in the SQLite store (signing
+/// builds). Returns `(persist_failed, titles_refreshed)`; the caller
+/// falls back to pushing the local title only when both are false.
+#[cfg(all(feature = "gui", feature = "signing"))]
+fn gui_persist_document(
+    ui: &AppWindow,
+    titles: &Rc<RefCell<Vec<String>>>,
+    doc: &payvand_domain::Document,
+) -> (bool, bool) {
+    use payvand_application::DocumentStore as _;
+    let store = match payvand_storage::SqliteDocumentStore::open(gui_db_path()) {
+        Ok(store) => store,
+        Err(err) => {
+            ui.set_verification_summary(format!("خطا در ذخیره سند در پایگاه‌داده: {err}").into());
+            return (true, false);
+        }
+    };
+    let editing_id = ui.get_editing_doc_id().to_string();
+    let was_editing = !editing_id.trim().is_empty();
+    let persisted: Result<payvand_domain::Document, String> = if was_editing {
+        payvand_application::ReviseDocument { store: &store }
+            .execute(
+                &editing_id,
+                &doc.title,
+                &doc.subject,
+                &doc.body,
+                doc.financial.clone(),
+                SystemClock.now_unix(),
+            )
+            .map_err(|err| err.to_string())
+    } else {
+        store.save_document(doc).map(|()| doc.clone())
+    };
+    match persisted {
+        Ok(saved_doc) => {
+            ui.set_editing_doc_id("".into());
+            let mut titles_refreshed = false;
+            if let Ok(documents) = store.list_documents() {
+                *titles.borrow_mut() = documents.into_iter().map(|d| d.title).collect();
+                gui_publish_titles(ui, titles);
+                titles_refreshed = true;
+            }
+            ui.set_verification_summary(
+                if was_editing {
+                    format!("نسخه جدید ذخیره شد: {}", saved_doc.id)
+                } else {
+                    "سند ذخیره شد".to_owned()
+                }
+                .into(),
+            );
+            (false, titles_refreshed)
+        }
+        Err(err) => {
+            ui.set_verification_summary(format!("خطا در ذخیره سند در پایگاه‌داده: {err}").into());
+            (true, false)
+        }
+    }
+}
+
+#[cfg(feature = "gui")]
 fn wire_create_document(ui: &AppWindow, titles: &Rc<RefCell<Vec<String>>>) {
     let ui_handle = ui.as_weak();
     let titles = Rc::clone(titles);
@@ -127,81 +208,16 @@ fn wire_create_document(ui: &AppWindow, titles: &Rc<RefCell<Vec<String>>>) {
         );
         match document {
             Ok(mut doc) => {
-                let amount = ui.get_new_doc_amount().to_string();
-                let currency = ui.get_new_doc_currency().to_string();
-                let terms_text = ui.get_new_doc_terms().to_string();
-                if let Ok(financial) =
-                    payvand_domain::FinancialTerms::new(amount, currency, terms_text)
-                {
-                    doc.financial = Some(financial);
-                }
+                gui_attach_financial(&ui, &mut doc);
                 #[allow(unused_mut)]
                 let mut persist_failed = false;
                 #[cfg(feature = "signing")]
                 let mut titles_refreshed = false;
                 #[cfg(feature = "signing")]
                 {
-                    use payvand_application::DocumentStore as _;
-                    match payvand_storage::SqliteDocumentStore::open(gui_db_path()) {
-                        Ok(store) => {
-                            let editing_id = ui.get_editing_doc_id().to_string();
-                            let was_editing = !editing_id.trim().is_empty();
-                            let persisted: Result<payvand_domain::Document, String> = if was_editing
-                            {
-                                payvand_application::ReviseDocument { store: &store }
-                                    .execute(
-                                        &editing_id,
-                                        &doc.title,
-                                        &doc.subject,
-                                        &doc.body,
-                                        doc.financial.clone(),
-                                        SystemClock.now_unix(),
-                                    )
-                                    .map_err(|err| err.to_string())
-                            } else {
-                                store.save_document(&doc).map(|()| doc.clone())
-                            };
-                            match persisted {
-                                Ok(saved_doc) => {
-                                    ui.set_editing_doc_id("".into());
-                                    if let Ok(documents) = store.list_documents() {
-                                        let mut all = titles.borrow_mut();
-                                        *all = documents.into_iter().map(|d| d.title).collect();
-                                        let count = i32::try_from(all.len()).unwrap_or(i32::MAX);
-                                        let shared: Vec<slint::SharedString> = all
-                                            .iter()
-                                            .map(|s| slint::SharedString::from(s.as_str()))
-                                            .collect();
-                                        ui.set_document_titles(slint::ModelRc::new(
-                                            slint::VecModel::from(shared),
-                                        ));
-                                        ui.set_document_count(count);
-                                        titles_refreshed = true;
-                                    }
-                                    ui.set_verification_summary(
-                                        if was_editing {
-                                            format!("نسخه جدید ذخیره شد: {}", saved_doc.id)
-                                        } else {
-                                            "سند ذخیره شد".to_owned()
-                                        }
-                                        .into(),
-                                    );
-                                }
-                                Err(err) => {
-                                    persist_failed = true;
-                                    ui.set_verification_summary(
-                                        format!("خطا در ذخیره سند در پایگاه‌داده: {err}").into(),
-                                    );
-                                }
-                            }
-                        }
-                        Err(err) => {
-                            persist_failed = true;
-                            ui.set_verification_summary(
-                                format!("خطا در ذخیره سند در پایگاه‌داده: {err}").into(),
-                            );
-                        }
-                    }
+                    let (failed, refreshed) = gui_persist_document(&ui, &titles, &doc);
+                    persist_failed = failed;
+                    titles_refreshed = refreshed;
                 }
                 #[allow(unused_mut)]
                 let mut should_push = !persist_failed;
@@ -210,15 +226,8 @@ fn wire_create_document(ui: &AppWindow, titles: &Rc<RefCell<Vec<String>>>) {
                     should_push = should_push && !titles_refreshed;
                 }
                 if should_push {
-                    let mut all = titles.borrow_mut();
-                    all.push(doc.title.clone());
-                    let count = i32::try_from(all.len()).unwrap_or(i32::MAX);
-                    let shared: Vec<slint::SharedString> = all
-                        .iter()
-                        .map(|s| slint::SharedString::from(s.as_str()))
-                        .collect();
-                    ui.set_document_titles(slint::ModelRc::new(slint::VecModel::from(shared)));
-                    ui.set_document_count(count);
+                    titles.borrow_mut().push(doc.title.clone());
+                    gui_publish_titles(&ui, &titles);
                 }
                 #[cfg(feature = "signing")]
                 if should_push {
