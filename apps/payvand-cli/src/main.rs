@@ -453,49 +453,45 @@ fn cmd_sign(args: &[String]) -> Result<String, String> {
         confirmed_identity_id: identity_id,
     };
     let engine = payvand_pdf::adapter::PdfSignerEngine::default();
-    match flag_value(args, "--document") {
-        Some(document_id) => {
-            let db_path = PathBuf::from(require(args, "--db")?);
-            let store = payvand_storage::JsonFileDocumentStore::new(&db_path);
-            let outcome = payvand_application::AppendSignature {
-                engine: &engine,
-                store: Some(&store),
-            }
-            .execute(
-                Some(&document_id),
-                true,
-                &request,
-                &confirmation,
-                &imported.signer,
-            )
+    if let Some(document_id) = flag_value(args, "--document") {
+        let db_path = PathBuf::from(require(args, "--db")?);
+        let store = payvand_storage::JsonFileDocumentStore::new(&db_path);
+        let outcome = payvand_application::AppendSignature {
+            engine: &engine,
+            store: Some(&store),
+        }
+        .execute(
+            Some(&document_id),
+            true,
+            &request,
+            &confirmation,
+            &imported.signer,
+        )
+        .map_err(|err| err.to_string())?;
+        let signed = &outcome.signed;
+        let existing = i64::try_from(outcome.existing_signers).unwrap_or(i64::MAX);
+        Ok(format!(
+            "امضا شد: {}\nSHA-256 خروجی: {}\nاثر انگشت امضاکننده: {}\nنتیجه کلی: {}\nامضاکنندگان پیشین: {}\nوضعیت سند: {}",
+            out_path.display(),
+            signed.output_sha256_hex,
+            signed.signer_fingerprint_sha256_hex,
+            payvand_localization::overall_label(signed.report_after_signing.overall_status()),
+            payvand_localization::format_int_fa(existing),
+            outcome
+                .document_status
+                .map_or("—", payvand_localization::status_label),
+        ))
+    } else {
+        let signed = payvand_application::SignDocument { engine: &engine }
+            .execute(&request, &confirmation, &imported.signer)
             .map_err(|err| err.to_string())?;
-            let signed = &outcome.signed;
-            let existing = i64::try_from(outcome.existing_signers).unwrap_or(i64::MAX);
-            Ok(format!(
-                "امضا شد: {}\nSHA-256 خروجی: {}\nاثر انگشت امضاکننده: {}\nنتیجه کلی: {}\nامضاکنندگان پیشین: {}\nوضعیت سند: {}",
-                out_path.display(),
-                signed.output_sha256_hex,
-                signed.signer_fingerprint_sha256_hex,
-                payvand_localization::overall_label(signed.report_after_signing.overall_status()),
-                payvand_localization::format_int_fa(existing),
-                outcome
-                    .document_status
-                    .map(|status| payvand_localization::status_label(status))
-                    .unwrap_or("—"),
-            ))
-        }
-        None => {
-            let signed = payvand_application::SignDocument { engine: &engine }
-                .execute(&request, &confirmation, &imported.signer)
-                .map_err(|err| err.to_string())?;
-            Ok(format!(
-                "امضا شد: {}\nSHA-256 خروجی: {}\nاثر انگشت امضاکننده: {}\nنتیجه کلی: {}",
-                out_path.display(),
-                signed.output_sha256_hex,
-                signed.signer_fingerprint_sha256_hex,
-                payvand_localization::overall_label(signed.report_after_signing.overall_status())
-            ))
-        }
+        Ok(format!(
+            "امضا شد: {}\nSHA-256 خروجی: {}\nاثر انگشت امضاکننده: {}\nنتیجه کلی: {}",
+            out_path.display(),
+            signed.output_sha256_hex,
+            signed.signer_fingerprint_sha256_hex,
+            payvand_localization::overall_label(signed.report_after_signing.overall_status())
+        ))
     }
 }
 
