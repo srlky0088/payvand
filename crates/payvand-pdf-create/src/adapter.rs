@@ -22,7 +22,7 @@ use crate::logical::{
 use payvand_domain::Document;
 use printpdf::{
     AzulParsedFont, FontId, LineShaper, Mm, Op, ParsedFont, PdfDocument, PdfPage, PdfSaveOptions,
-    Pt, TextItem, TextMatrix, glyph_pdf_width, show_placed_glyphs,
+    Pt, TextMatrix, glyph_pdf_width, show_placed_glyphs,
 };
 use std::collections::HashMap;
 use std::fmt;
@@ -189,6 +189,7 @@ pub fn render_pdf(document: &Document) -> Result<Vec<u8>, PdfCreateError> {
 mod tests {
     use super::*;
     use payvand_domain::{DocumentKind, Participant, ParticipantRole};
+    use printpdf::TextItem;
 
     fn sample_document() -> Document {
         let participant = Participant::new("p1", "علی رضایی", ParticipantRole::Signer).unwrap();
@@ -264,8 +265,9 @@ mod tests {
                             };
                             match seen.get(&cp.gid) {
                                 Some(previous) if previous != text => {
+                                    let gid = cp.gid;
                                     conflict.get_or_insert_with(|| {
-                                        format!("gid {} carries {previous:?} and {text:?}", cp.gid)
+                                        format!("gid {gid} carries {previous:?} and {text:?}")
                                     });
                                 }
                                 _ => {
