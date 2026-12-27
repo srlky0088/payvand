@@ -474,8 +474,19 @@ impl ImportExternalPdf<'_> {
         id: impl Into<String>,
         created_unix: i64,
     ) -> Result<Document, ImportExternalPdfError> {
-        std::fs::read(path)
-            .map_err(|err| ImportExternalPdfError::Read(format!("cannot read PDF: {err}")))?;
+        // Existence/shape check only: the bytes are verified (under
+        // the engine's size limits) by `verify_pdf` below. Reading
+        // the whole file here just to discard it would load an
+        // unbounded file into memory before any limit applies.
+        let metadata = std::fs::metadata(path).map_err(|err| {
+            ImportExternalPdfError::Read(format!("cannot read PDF: {err}"))
+        })?;
+        if !metadata.is_file() {
+            return Err(ImportExternalPdfError::Read(format!(
+                "not a regular file: {}",
+                path.display()
+            )));
+        }
         let title = path
             .file_stem()
             .map(|stem| stem.to_string_lossy().into_owned())
@@ -528,6 +539,27 @@ impl From<VerifyDocumentError> for ExportEvidenceError {
     }
 }
 
+/// Hard cap for reading a PDF into memory during evidence export;
+/// mirrors the engine adapter's default file-size limit so an
+/// oversized file is refused before verification work starts.
+const MAX_EVIDENCE_PDF_BYTES: u64 = 25 * 1024 * 1024;
+
+/// Read a regular file under [`MAX_EVIDENCE_PDF_BYTES`].
+fn read_pdf_capped(path: &Path) -> Result<Vec<u8>, String> {
+    use std::io::Read as _;
+    let mut file = std::fs::File::open(path).map_err(|err| err.to_string())?;
+    let mut bytes = Vec::new();
+    file.take(MAX_EVIDENCE_PDF_BYTES + 1)
+        .read_to_end(&mut bytes)
+        .map_err(|err| err.to_string())?;
+    if u64::try_from(bytes.len()).unwrap_or(u64::MAX) > MAX_EVIDENCE_PDF_BYTES {
+        return Err(format!(
+            "PDF exceeds the {MAX_EVIDENCE_PDF_BYTES}-byte evidence limit"
+        ));
+    }
+    Ok(bytes)
+}
+
 /// Export a public evidence bundle (SPEC section 7): the signed PDF,
 /// canonical manifest, full verification report, and per-signer
 /// public summaries, packed as a deterministic ZIP. The bundle
@@ -547,13 +579,23 @@ impl ExportEvidenceBundle<'_> {
         document: Option<&Document>,
         created_unix: i64,
     ) -> Result<Vec<u8>, ExportEvidenceError> {
-        let pdf_bytes = std::fs::read(pdf_path)
+        let pdf_bytes = read_pdf_capped(pdf_path)
             .map_err(|err| ExportEvidenceError::Read(format!("cannot read PDF: {err}")))?;
         let report = VerifyDocument {
             engine: self.engine,
             trust_store: self.trust_store,
         }
         .execute(pdf_path)?;
+        // The bundle embeds the bytes read above; refuse to ship a
+        // bundle whose document.pdf does not match the verified
+        // report (the file changed between the two reads).
+        let bundled_hash =
+            payvand_crypto::hex_lower(&payvand_crypto::sha256_digest(&pdf_bytes));
+        if bundled_hash != report.document_sha256_hex {
+            return Err(ExportEvidenceError::Read(
+                "PDF changed while the evidence bundle was being built".to_owned(),
+            ));
+        }
         let manifest = if let Some(document) = document {
             payvand_evidence::EvidenceManifest::from_document_and_report(
                 document,
@@ -664,8 +706,16 @@ mod tests {
                 report_after_signing: self.report.clone(),
             })
         }
-        fn verify_pdf(&self, _path: &Path) -> Result<VerificationReport, VerifyError> {
-            Ok(self.report.clone())
+        fn verify_pdf(&self, path: &Path) -> Result<VerificationReport, VerifyError> {
+            // Report the hash of the actual file bytes, like the
+            // real engine, so evidence-export hash checks run
+            // against realistic data.
+            let mut report = self.report.clone();
+            if let Ok(bytes) = std::fs::read(path) {
+                report.document_sha256_hex =
+                    payvand_crypto::hex_lower(&payvand_crypto::sha256_digest(&bytes));
+            }
+            Ok(report)
         }
     }
 
@@ -925,6 +975,36 @@ mod tests {
         }
         let again = export.execute(&path, None, 1_700_000_003).unwrap();
         assert_eq!(zip, again);
+        let _ = std::fs::remove_file(&path);
+    }
+
+    #[test]
+    fn evidence_bundle_refuses_when_bundled_bytes_mismatch_report() {
+        // An engine whose report hash does not match the file bytes
+        // (file changed between reads) must not produce a bundle.
+        struct FixedHashEngine;
+        impl PdfSignatureEngine for FixedHashEngine {
+            fn sign_pdf(
+                &self,
+                _request: &SignPdfRequest,
+                _signer: &dyn DocumentSigner,
+            ) -> Result<SignedPdf, SigningError> {
+                Err(SigningError::Rejected("unused".to_owned()))
+            }
+            fn verify_pdf(&self, _path: &Path) -> Result<VerificationReport, VerifyError> {
+                Ok(good_report())
+            }
+        }
+        let engine = FixedHashEngine;
+        let path = temp_pdf("bundle-mismatch.pdf");
+        let export = ExportEvidenceBundle {
+            engine: &engine,
+            trust_store: None,
+        };
+        assert!(matches!(
+            export.execute(&path, None, 1_700_000_004),
+            Err(ExportEvidenceError::Read(_))
+        ));
         let _ = std::fs::remove_file(&path);
     }
 
