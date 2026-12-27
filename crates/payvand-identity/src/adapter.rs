@@ -305,7 +305,7 @@ fn content_info_parts<'a>(ci: &DerTlv<'a>) -> Option<(&'a [u8], DerTlv<'a>)> {
     Some((oid.content, explicit))
 }
 
-/// Inner sequence content of a `data` ContentInfo value: `[0]`
+/// Inner sequence content of a `data` `ContentInfo` value: `[0]`
 /// `EXPLICIT` `OCTET STRING` wrapping exactly one `DER` sequence.
 fn data_sequence_content<'a>(explicit: &DerTlv<'a>) -> Option<&'a [u8]> {
     let inner = der_children(explicit.content)?;

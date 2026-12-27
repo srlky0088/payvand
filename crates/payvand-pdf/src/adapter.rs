@@ -165,8 +165,9 @@ fn cms_signer_certificate_der(cms_der: &[u8]) -> Option<Vec<u8>> {
     }
     let sd_parts = der_children(signed_data.content)?;
     let certificates = sd_parts.iter().find(|part| part.tag == 0xa0)?;
-    let certs: Vec<&DerTlv<'_>> = der_children(certificates.content)?
-        .into_iter()
+    let cert_elements = der_children(certificates.content)?;
+    let certs: Vec<&DerTlv<'_>> = cert_elements
+        .iter()
         .filter(|element| element.tag == 0x30)
         .collect();
     let signer_infos = sd_parts.iter().rev().find(|part| part.tag == 0x31)?;
