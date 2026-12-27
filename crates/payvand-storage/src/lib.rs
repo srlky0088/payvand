@@ -4,7 +4,10 @@
 //! JSON file store with atomic replace (write temp file in the same
 //! directory, then rename; owner-only permissions on Unix). This keeps
 //! the workspace buildable and testable offline with the standard
-//! library only. The production SQLite store (`rusqlite`, bundled
+//! library only. JSON stores are single-writer by design: concurrent
+//! processes can lose updates (each save is read-modify-write), so
+//! multi-process deployments should use the SQLite store, whose
+//! engine handles locking. The production SQLite store (`rusqlite`, bundled
 //! engine, behind the opt-in `sqlite` feature) implements the same
 //! [`DocumentStore`] port since Phase 1; the JSON format here remains
 //! the portable on-disk shape and carries
@@ -192,12 +195,26 @@ pub fn document_from_json(value: &JsonValue) -> Option<Document> {
             .get("financial_note")
             .and_then(JsonValue::as_str)
             .map(ToOwned::to_owned),
+        // Tolerant reader: a missing/malformed financial object
+        // (older files, hand edits) degrades to "no financial
+        // section" instead of dropping the whole document; the
+        // domain constructor re-applies the all-blank rule.
         financial: value.get("financial").and_then(|financial| {
-            Some(FinancialTerms {
-                amount: financial.get("amount")?.as_str()?.to_owned(),
-                currency: financial.get("currency")?.as_str()?.to_owned(),
-                terms: financial.get("terms")?.as_str()?.to_owned(),
-            })
+            FinancialTerms::new(
+                financial
+                    .get("amount")
+                    .and_then(JsonValue::as_str)
+                    .unwrap_or_default(),
+                financial
+                    .get("currency")
+                    .and_then(JsonValue::as_str)
+                    .unwrap_or_default(),
+                financial
+                    .get("terms")
+                    .and_then(JsonValue::as_str)
+                    .unwrap_or_default(),
+            )
+            .ok()
         }),
         status: value
             .get("status")
@@ -304,10 +321,12 @@ impl JsonFileDocumentStore {
             .unwrap_or_else(|| Path::new("."));
         std::fs::create_dir_all(parent)
             .map_err(|err| format!("cannot create metadata directory: {err}"))?;
-        let tmp_path = parent.join(".payvand-metadata.tmp");
+        let tmp_path = parent.join(format!(".payvand-metadata.{}.tmp", std::process::id()));
         write_with_owner_only_permissions(&tmp_path, &text)?;
-        std::fs::rename(&tmp_path, &self.path)
-            .map_err(|err| format!("cannot replace metadata store: {err}"))?;
+        if let Err(err) = std::fs::rename(&tmp_path, &self.path) {
+            let _ = std::fs::remove_file(&tmp_path);
+            return Err(format!("cannot replace metadata store: {err}"));
+        }
         Ok(())
     }
 }
@@ -326,6 +345,10 @@ fn write_with_owner_only_permissions(path: &Path, text: &str) -> Result<(), Stri
             .map_err(|err| format!("cannot create metadata store: {err}"))?;
         file.write_all(text.as_bytes())
             .map_err(|err| format!("cannot write metadata store: {err}"))?;
+        // `mode(0o600)` only applies at creation; enforce owner-only
+        // access even if a stale temp file with wider permissions
+        // was reused.
+        let _ = std::fs::set_permissions(path, std::fs::Permissions::from_mode(0o600));
         Ok(())
     }
     #[cfg(not(unix))]
@@ -493,10 +516,12 @@ impl JsonFileTrustStore {
             .unwrap_or_else(|| Path::new("."));
         std::fs::create_dir_all(parent)
             .map_err(|err| format!("cannot create trust store directory: {err}"))?;
-        let tmp_path = parent.join(".payvand-trust.tmp");
+        let tmp_path = parent.join(format!(".payvand-trust.{}.tmp", std::process::id()));
         write_with_owner_only_permissions(&tmp_path, &text)?;
-        std::fs::rename(&tmp_path, &self.path)
-            .map_err(|err| format!("cannot replace trust store: {err}"))?;
+        if let Err(err) = std::fs::rename(&tmp_path, &self.path) {
+            let _ = std::fs::remove_file(&tmp_path);
+            return Err(format!("cannot replace trust store: {err}"));
+        }
         Ok(())
     }
 }
@@ -673,10 +698,12 @@ impl JsonFileIdentityRegistry {
             .unwrap_or_else(|| Path::new("."));
         std::fs::create_dir_all(parent)
             .map_err(|err| format!("cannot create identity registry directory: {err}"))?;
-        let tmp_path = parent.join(".payvand-identities.tmp");
+        let tmp_path = parent.join(format!(".payvand-identities.{}.tmp", std::process::id()));
         write_with_owner_only_permissions(&tmp_path, &text)?;
-        std::fs::rename(&tmp_path, &self.path)
-            .map_err(|err| format!("cannot replace identity registry: {err}"))?;
+        if let Err(err) = std::fs::rename(&tmp_path, &self.path) {
+            let _ = std::fs::remove_file(&tmp_path);
+            return Err(format!("cannot replace identity registry: {err}"));
+        }
         Ok(())
     }
 }
@@ -805,6 +832,42 @@ mod tests {
         let json = document_to_json(&document).to_json_string();
         let parsed = json::parse(&json).unwrap();
         assert_eq!(document_from_json(&parsed), Some(document));
+    }
+
+    #[test]
+    fn document_json_tolerates_malformed_financial_section() {
+        // A malformed financial object degrades to None instead of
+        // dropping the whole document.
+        let mut value = document_to_json(&sample_document());
+        let JsonValue::Object(pairs) = &mut value else {
+            panic!("document JSON must be an object");
+        };
+        pairs.retain(|(key, _)| key != "financial");
+        pairs.push((
+            "financial".to_owned(),
+            JsonValue::Object(vec![(
+                "amount".to_owned(),
+                JsonValue::Number(42),
+            )]),
+        ));
+        let parsed = document_from_json(&value).expect("document survives");
+        assert_eq!(parsed.financial, None);
+
+        // All-blank stored values also degrade to None.
+        let mut blanks = document_to_json(&sample_document());
+        let JsonValue::Object(blanks_pairs) = &mut blanks else {
+            panic!("document JSON must be an object");
+        };
+        blanks_pairs.retain(|(key, _)| key != "financial");
+        blanks_pairs.push((
+            "financial".to_owned(),
+            JsonValue::Object(vec![
+                ("amount".to_owned(), JsonValue::Str("  ".to_owned())),
+                ("currency".to_owned(), JsonValue::Str(String::new())),
+                ("terms".to_owned(), JsonValue::Str(String::new())),
+            ]),
+        ));
+        assert_eq!(document_from_json(&blanks).map(|d| d.financial), Some(None));
     }
 
     fn sample_identity() -> RegisteredIdentity {
