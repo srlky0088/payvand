@@ -53,7 +53,14 @@ jobs:
               exit 1
             fi
           done
-      - run: cargo test --workspace --locked
+      - name: Run cargo test --workspace --locked (diagnose)
+        run: |
+          if ! cargo test --workspace --locked > /tmp/workspace-test.log 2>&1; then
+            echo "::error::WORKSPACE TESTS FAILED: $(grep -E 'FAILED|panicked|failures:|assertion|left:|right:' /tmp/workspace-test.log | head -30 | tr '\n' ' ' | head -c 3000)"
+            tail -30 /tmp/workspace-test.log
+            exit 1
+          fi
+          tail -5 /tmp/workspace-test.log
       - name: Phase 0 adapter tests (real PKCS#12, PAdES, printpdf, CLI signing)
         env:
           PAYVAND_PHASE0_ARTIFACTS: ${{ github.workspace }}/phase0-artifacts
