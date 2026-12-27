@@ -4,7 +4,10 @@
 //! JSON file store with atomic replace (write temp file in the same
 //! directory, then rename; owner-only permissions on Unix). This keeps
 //! the workspace buildable and testable offline with the standard
-//! library only. The production SQLite store (`rusqlite`, bundled
+//! library only. JSON stores are single-writer by design: concurrent
+//! processes can lose updates (each save is read-modify-write), so
+//! multi-process deployments should use the SQLite store, whose
+//! engine handles locking. The production SQLite store (`rusqlite`, bundled
 //! engine, behind the opt-in `sqlite` feature) implements the same
 //! [`DocumentStore`] port since Phase 1; the JSON format here remains
 //! the portable on-disk shape and carries
@@ -22,10 +25,10 @@ pub use sqlite::SqliteDocumentStore;
 pub use sqlite::SqliteTrustStore;
 
 use json::JsonValue;
-use payvand_application::{DocumentStore, TrustStore};
+use payvand_application::{DocumentStore, IdentityRegistryStore, TrustStore};
 use payvand_domain::{
-    Document, DocumentKind, DocumentStatus, Participant, ParticipantRole, TrustLevel,
-    TrustedContact,
+    Document, DocumentKind, DocumentStatus, FinancialTerms, Participant, ParticipantRole,
+    RegisteredIdentity, TrustLevel, TrustedContact,
 };
 use std::cell::RefCell;
 use std::path::{Path, PathBuf};
@@ -112,6 +115,17 @@ pub fn document_to_json(document: &Document) -> JsonValue {
                 None => JsonValue::Null,
             },
         ),
+        (
+            "financial",
+            match &document.financial {
+                Some(terms) => gently_object(vec![
+                    ("amount", JsonValue::Str(terms.amount.clone())),
+                    ("currency", JsonValue::Str(terms.currency.clone())),
+                    ("terms", JsonValue::Str(terms.terms.clone())),
+                ]),
+                None => JsonValue::Null,
+            },
+        ),
         ("id", JsonValue::Str(document.id.clone())),
         ("kind", kind_to_json(&document.kind)),
         ("language", JsonValue::Str(document.language.clone())),
@@ -181,6 +195,27 @@ pub fn document_from_json(value: &JsonValue) -> Option<Document> {
             .get("financial_note")
             .and_then(JsonValue::as_str)
             .map(ToOwned::to_owned),
+        // Tolerant reader: a missing/malformed financial object
+        // (older files, hand edits) degrades to "no financial
+        // section" instead of dropping the whole document; the
+        // domain constructor re-applies the all-blank rule.
+        financial: value.get("financial").and_then(|financial| {
+            FinancialTerms::new(
+                financial
+                    .get("amount")
+                    .and_then(JsonValue::as_str)
+                    .unwrap_or_default(),
+                financial
+                    .get("currency")
+                    .and_then(JsonValue::as_str)
+                    .unwrap_or_default(),
+                financial
+                    .get("terms")
+                    .and_then(JsonValue::as_str)
+                    .unwrap_or_default(),
+            )
+            .ok()
+        }),
         status: value
             .get("status")
             .and_then(JsonValue::as_str)
@@ -286,10 +321,12 @@ impl JsonFileDocumentStore {
             .unwrap_or_else(|| Path::new("."));
         std::fs::create_dir_all(parent)
             .map_err(|err| format!("cannot create metadata directory: {err}"))?;
-        let tmp_path = parent.join(".payvand-metadata.tmp");
+        let tmp_path = parent.join(format!(".payvand-metadata.{}.tmp", std::process::id()));
         write_with_owner_only_permissions(&tmp_path, &text)?;
-        std::fs::rename(&tmp_path, &self.path)
-            .map_err(|err| format!("cannot replace metadata store: {err}"))?;
+        if let Err(err) = std::fs::rename(&tmp_path, &self.path) {
+            let _ = std::fs::remove_file(&tmp_path);
+            return Err(format!("cannot replace metadata store: {err}"));
+        }
         Ok(())
     }
 }
@@ -299,6 +336,7 @@ fn write_with_owner_only_permissions(path: &Path, text: &str) -> Result<(), Stri
     {
         use std::io::Write;
         use std::os::unix::fs::OpenOptionsExt;
+        use std::os::unix::fs::PermissionsExt as _;
         let mut file = std::fs::OpenOptions::new()
             .write(true)
             .create(true)
@@ -308,6 +346,10 @@ fn write_with_owner_only_permissions(path: &Path, text: &str) -> Result<(), Stri
             .map_err(|err| format!("cannot create metadata store: {err}"))?;
         file.write_all(text.as_bytes())
             .map_err(|err| format!("cannot write metadata store: {err}"))?;
+        // `mode(0o600)` only applies at creation; enforce owner-only
+        // access even if a stale temp file with wider permissions
+        // was reused.
+        let _ = std::fs::set_permissions(path, std::fs::Permissions::from_mode(0o600));
         Ok(())
     }
     #[cfg(not(unix))]
@@ -475,10 +517,12 @@ impl JsonFileTrustStore {
             .unwrap_or_else(|| Path::new("."));
         std::fs::create_dir_all(parent)
             .map_err(|err| format!("cannot create trust store directory: {err}"))?;
-        let tmp_path = parent.join(".payvand-trust.tmp");
+        let tmp_path = parent.join(format!(".payvand-trust.{}.tmp", std::process::id()));
         write_with_owner_only_permissions(&tmp_path, &text)?;
-        std::fs::rename(&tmp_path, &self.path)
-            .map_err(|err| format!("cannot replace trust store: {err}"))?;
+        if let Err(err) = std::fs::rename(&tmp_path, &self.path) {
+            let _ = std::fs::remove_file(&tmp_path);
+            return Err(format!("cannot replace trust store: {err}"));
+        }
         Ok(())
     }
 }
@@ -517,6 +561,177 @@ impl TrustStore for JsonFileTrustStore {
                 .eq_ignore_ascii_case(fingerprint_sha256_hex)
         });
         self.write_all(&contacts)
+    }
+}
+
+// ---------------------------------------------------------------------------
+// RegisteredIdentity <-> JSON
+// ---------------------------------------------------------------------------
+
+pub(crate) fn identity_to_json(identity: &RegisteredIdentity) -> JsonValue {
+    gently_object(vec![
+        ("created_unix", JsonValue::Number(identity.created_unix)),
+        (
+            "fingerprint_sha256_hex",
+            JsonValue::Str(identity.fingerprint_sha256_hex.clone()),
+        ),
+        ("id", JsonValue::Str(identity.id.clone())),
+        ("p12_path", JsonValue::Str(identity.p12_path.clone())),
+        (
+            "subject_name",
+            JsonValue::Str(identity.subject_name.clone()),
+        ),
+    ])
+}
+
+pub(crate) fn identity_from_json(value: &JsonValue) -> Option<RegisteredIdentity> {
+    RegisteredIdentity::new(
+        value.get("id")?.as_str()?.to_owned(),
+        value.get("subject_name")?.as_str()?.to_owned(),
+        value.get("fingerprint_sha256_hex")?.as_str()?.to_owned(),
+        value.get("p12_path")?.as_str()?.to_owned(),
+        value.get("created_unix")?.as_i64()?,
+    )
+    .ok()
+}
+
+/// Process-local identity registry for tests and demos.
+#[derive(Debug, Default)]
+pub struct InMemoryIdentityRegistry {
+    identities: RefCell<Vec<RegisteredIdentity>>,
+}
+
+impl InMemoryIdentityRegistry {
+    #[must_use]
+    pub fn new() -> Self {
+        Self::default()
+    }
+}
+
+impl IdentityRegistryStore for InMemoryIdentityRegistry {
+    fn save_identity(&self, identity: &RegisteredIdentity) -> Result<(), String> {
+        let mut identities = self.identities.borrow_mut();
+        if let Some(existing) = identities
+            .iter_mut()
+            .find(|existing| existing.id == identity.id)
+        {
+            *existing = identity.clone();
+        } else {
+            identities.push(identity.clone());
+        }
+        Ok(())
+    }
+
+    fn load_identity(&self, id: &str) -> Result<Option<RegisteredIdentity>, String> {
+        Ok(self
+            .identities
+            .borrow()
+            .iter()
+            .find(|i| i.id == id)
+            .cloned())
+    }
+
+    fn list_identities(&self) -> Result<Vec<RegisteredIdentity>, String> {
+        Ok(self.identities.borrow().clone())
+    }
+
+    fn delete_identity(&self, id: &str) -> Result<(), String> {
+        self.identities.borrow_mut().retain(|i| i.id != id);
+        Ok(())
+    }
+}
+
+/// JSON file identity registry: `{"version":1,"identities":[...]}`,
+/// written atomically with owner-only permissions. Public metadata
+/// only — never key material or passwords.
+#[derive(Debug, Clone)]
+pub struct JsonFileIdentityRegistry {
+    path: PathBuf,
+}
+
+impl JsonFileIdentityRegistry {
+    #[must_use]
+    pub fn new(path: impl Into<PathBuf>) -> Self {
+        Self { path: path.into() }
+    }
+
+    #[must_use]
+    pub fn path(&self) -> &Path {
+        &self.path
+    }
+
+    fn read_all(&self) -> Result<Vec<RegisteredIdentity>, String> {
+        if !self.path.exists() {
+            return Ok(Vec::new());
+        }
+        let text = std::fs::read_to_string(&self.path)
+            .map_err(|err| format!("cannot read identity registry: {err}"))?;
+        if text.trim().is_empty() {
+            return Ok(Vec::new());
+        }
+        let parsed = json::parse(&text).ok_or("identity registry is not valid JSON")?;
+        let identities = parsed
+            .get("identities")
+            .and_then(JsonValue::as_array)
+            .ok_or("identity registry has no identities array")?;
+        identities
+            .iter()
+            .map(|item| {
+                identity_from_json(item)
+                    .ok_or_else(|| "identity registry has a malformed identity".to_owned())
+            })
+            .collect()
+    }
+
+    fn write_all(&self, identities: &[RegisteredIdentity]) -> Result<(), String> {
+        let root = gently_object(vec![
+            (
+                "identities",
+                JsonValue::Array(identities.iter().map(identity_to_json).collect()),
+            ),
+            ("version", JsonValue::Number(STORE_VERSION)),
+        ]);
+        let text = root.to_json_string();
+        let parent = self
+            .path
+            .parent()
+            .filter(|parent| !parent.as_os_str().is_empty())
+            .unwrap_or_else(|| Path::new("."));
+        std::fs::create_dir_all(parent)
+            .map_err(|err| format!("cannot create identity registry directory: {err}"))?;
+        let tmp_path = parent.join(format!(".payvand-identities.{}.tmp", std::process::id()));
+        write_with_owner_only_permissions(&tmp_path, &text)?;
+        if let Err(err) = std::fs::rename(&tmp_path, &self.path) {
+            let _ = std::fs::remove_file(&tmp_path);
+            return Err(format!("cannot replace identity registry: {err}"));
+        }
+        Ok(())
+    }
+}
+
+impl IdentityRegistryStore for JsonFileIdentityRegistry {
+    fn save_identity(&self, identity: &RegisteredIdentity) -> Result<(), String> {
+        let mut identities = self.read_all()?;
+        if let Some(existing) = identities.iter_mut().find(|i| i.id == identity.id) {
+            *existing = identity.clone();
+        } else {
+            identities.push(identity.clone());
+        }
+        self.write_all(&identities)
+    }
+
+    fn load_identity(&self, id: &str) -> Result<Option<RegisteredIdentity>, String> {
+        Ok(self.read_all()?.into_iter().find(|i| i.id == id))
+    }
+
+    fn list_identities(&self) -> Result<Vec<RegisteredIdentity>, String> {
+        self.read_all()
+    }
+
+    fn delete_identity(&self, id: &str) -> Result<(), String> {
+        let mut identities = self.read_all()?;
+        identities.retain(|i| i.id != id);
+        self.write_all(&identities)
     }
 }
 
@@ -608,6 +823,89 @@ mod tests {
         let json = document_to_json(&document).to_json_string();
         let parsed = json::parse(&json).unwrap();
         assert_eq!(document_from_json(&parsed), Some(document));
+    }
+
+    #[test]
+    fn document_json_roundtrips_financial_terms() {
+        let mut document = sample_document();
+        document.financial =
+            Some(FinancialTerms::new("۵۰٬۰۰۰ تومان", "IRR", "تسویه نقدی").unwrap());
+        let json = document_to_json(&document).to_json_string();
+        let parsed = json::parse(&json).unwrap();
+        assert_eq!(document_from_json(&parsed), Some(document));
+    }
+
+    #[test]
+    fn document_json_tolerates_malformed_financial_section() {
+        // A malformed financial object degrades to None instead of
+        // dropping the whole document.
+        let mut value = document_to_json(&sample_document());
+        let JsonValue::Object(pairs) = &mut value else {
+            panic!("document JSON must be an object");
+        };
+        pairs.retain(|(key, _)| key != "financial");
+        pairs.push((
+            "financial".to_owned(),
+            JsonValue::Object(vec![("amount".to_owned(), JsonValue::Number(42))]),
+        ));
+        let parsed = document_from_json(&value).expect("document survives");
+        assert_eq!(parsed.financial, None);
+
+        // All-blank stored values also degrade to None.
+        let mut blanks = document_to_json(&sample_document());
+        let JsonValue::Object(blanks_pairs) = &mut blanks else {
+            panic!("document JSON must be an object");
+        };
+        blanks_pairs.retain(|(key, _)| key != "financial");
+        blanks_pairs.push((
+            "financial".to_owned(),
+            JsonValue::Object(vec![
+                ("amount".to_owned(), JsonValue::Str("  ".to_owned())),
+                ("currency".to_owned(), JsonValue::Str(String::new())),
+                ("terms".to_owned(), JsonValue::Str(String::new())),
+            ]),
+        ));
+        assert_eq!(document_from_json(&blanks).map(|d| d.financial), Some(None));
+    }
+
+    fn sample_identity() -> RegisteredIdentity {
+        RegisteredIdentity::new(
+            "signer-1",
+            "علی رضایی",
+            "AB".repeat(32),
+            "/home/user/keys/signer-1.p12",
+            1_700_000_000,
+        )
+        .unwrap()
+    }
+
+    #[test]
+    fn identity_registry_crud_in_memory_and_json_file() {
+        let identity = sample_identity();
+        let memory = InMemoryIdentityRegistry::new();
+        memory.save_identity(&identity).unwrap();
+        assert_eq!(
+            memory.load_identity("signer-1").unwrap(),
+            Some(identity.clone())
+        );
+        assert_eq!(memory.list_identities().unwrap().len(), 1);
+        memory.delete_identity("signer-1").unwrap();
+        assert_eq!(memory.load_identity("signer-1").unwrap(), None);
+
+        let dir =
+            std::env::temp_dir().join(format!("payvand-identity-test-{}", std::process::id()));
+        let path = dir.join("identities.json");
+        let _ = std::fs::remove_dir_all(&dir);
+        let store = JsonFileIdentityRegistry::new(&path);
+        store.save_identity(&identity).unwrap();
+        assert_eq!(
+            JsonFileIdentityRegistry::new(&path)
+                .load_identity("signer-1")
+                .unwrap(),
+            Some(identity)
+        );
+        assert!(!dir.join(".payvand-identities.tmp").exists());
+        let _ = std::fs::remove_dir_all(&dir);
     }
 
     #[test]

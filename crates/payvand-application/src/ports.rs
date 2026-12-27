@@ -3,7 +3,7 @@
 //! The PDF engine receives a [`DocumentSigner`] abstraction and a
 //! certificate — never a raw key path or UI password (ARCHITECTURE §4).
 
-use payvand_domain::{Document, TrustedContact, VerificationReport};
+use payvand_domain::{Document, RegisteredIdentity, TrustedContact, VerificationReport};
 use std::fmt;
 use std::path::{Path, PathBuf};
 
@@ -128,6 +128,12 @@ pub struct SignPdfRequest {
     pub signer_identity_id: String,
     /// Visible signature appearance text (never contains secrets).
     pub visible_appearance_text: Option<String>,
+    /// Optional human `/Name` recorded in the signature dictionary.
+    pub signer_name: Option<String>,
+    /// Optional `/Location` recorded in the signature dictionary.
+    pub sign_location: Option<String>,
+    /// Draw a visible signature appearance box on page 1.
+    pub visible_appearance: bool,
 }
 
 /// Result of a successful signature append.
@@ -209,4 +215,31 @@ pub trait TrustStore {
     /// # Errors
     /// Implementation-defined message.
     fn delete_contact(&self, fingerprint_sha256_hex: &str) -> Result<(), String>;
+}
+
+/// Local identity registry (SPEC section 6.1): public metadata for
+/// multiple locally registered identities. Implementations persist
+/// metadata only; referenced `.p12` files stay user-controlled and
+/// no key material or password is ever stored through this port.
+pub trait IdentityRegistryStore {
+    /// Insert or replace the identity with the same id.
+    ///
+    /// # Errors
+    /// Implementation-defined message; must not contain secrets.
+    fn save_identity(&self, identity: &RegisteredIdentity) -> Result<(), String>;
+
+    /// # Errors
+    /// Implementation-defined message.
+    fn load_identity(&self, id: &str) -> Result<Option<RegisteredIdentity>, String>;
+
+    /// # Errors
+    /// Implementation-defined message.
+    fn list_identities(&self) -> Result<Vec<RegisteredIdentity>, String>;
+
+    /// Remove the registry entry for `id`, if present. Never
+    /// touches the referenced `.p12` file.
+    ///
+    /// # Errors
+    /// Implementation-defined message.
+    fn delete_identity(&self, id: &str) -> Result<(), String>;
 }

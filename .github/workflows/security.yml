@@ -40,12 +40,20 @@ jobs:
       # * RUSTSEC-2026-0187 lopdf stack overflow on deeply nested PDF
       #   objects: accepted Phase 0 DoS risk on the verify path
       #   (crash only, no signature bypass); Phase 1 isolates parsing.
+      # * RUSTSEC-2026-0724 zbus unknown-header-field DoS (issued
+      #   2026-12-27; patched in zbus 6): transitive only via the
+      #   Slint winit/accessibility stack and the ashpd portal
+      #   client behind rfd. Payvand runs no D-Bus service and
+      #   accepts no D-Bus calls, so the worst case is a local peer
+      #   cutting off our own portal/atspi connection (UI hang; no
+      #   data loss, no signature bypass). Revisit when Slint/ashpd
+      #   adopt zbus 6; this advisory also fails on main.
       # "Unmaintained" notices (bincode, chrono, pin-utils, ttf-parser,
       # zbus...) are informational and do not fail this job.
       - name: cargo audit (diagnose)
         run: |
           set +e
-          CARGO_TERM_COLOR=never cargo audit --ignore RUSTSEC-2026-0387 --ignore RUSTSEC-2023-0071 --ignore RUSTSEC-2026-0620 --ignore RUSTSEC-2026-0187 > /tmp/audit.out 2> /tmp/audit.err
+          CARGO_TERM_COLOR=never cargo audit --ignore RUSTSEC-2026-0387 --ignore RUSTSEC-2023-0071 --ignore RUSTSEC-2026-0620 --ignore RUSTSEC-2026-0187 --ignore RUSTSEC-2026-0724 > /tmp/audit.out 2> /tmp/audit.err
           STATUS=$?
           if [ $STATUS -ne 0 ]; then
             echo "::error::CARGO AUDIT FAILED (exit $STATUS): $(grep -E '^(Crate|Version|ID|Title):' /tmp/audit.out | head -40 | tr '\n' ' ' | head -c 3500)"

@@ -72,10 +72,14 @@ impl EvidenceManifest {
         let mut normalized_fingerprints = Vec::with_capacity(signer_fingerprints_sha256_hex.len());
         for fingerprint in signer_fingerprints_sha256_hex {
             if fingerprint.is_empty() {
-                // The pdf_signer adapter cannot expose signer
-                // certificates; an empty fingerprint means the
-                // signer is unknown, not malformed data. Unknown
-                // signers are omitted from the canonical manifest.
+                // An empty fingerprint means the signer identity
+                // could not be extracted (engine limitation), not
+                // malformed data. The entry is kept (as an empty
+                // string) so the canonical manifest lists exactly
+                // the same signers, in the same order, as
+                // signers.json — dropping it would silently change
+                // the signer count between bundle files.
+                normalized_fingerprints.push(String::new());
                 continue;
             }
             if !is_sha256_hex(fingerprint) {
@@ -369,13 +373,13 @@ mod tests {
     }
 
     #[test]
-    fn empty_signer_fingerprint_means_unknown_and_is_dropped() {
+    fn empty_signer_fingerprint_means_unknown_and_is_kept() {
+        // An unextractable fingerprint stays as an empty entry so
+        // the manifest's signer list matches signers.json in count
+        // and order.
         let manifest =
             EvidenceManifest::new("d", "t", "ab".repeat(32), &[String::new()], false, 0).unwrap();
-        assert_eq!(
-            manifest.signer_fingerprints_sha256_hex,
-            Vec::<String>::new()
-        );
+        assert_eq!(manifest.signer_fingerprints_sha256_hex, vec![String::new()]);
         let mixed = EvidenceManifest::new(
             "d",
             "t",
@@ -385,7 +389,10 @@ mod tests {
             0,
         )
         .unwrap();
-        assert_eq!(mixed.signer_fingerprints_sha256_hex, vec!["cd".repeat(32)]);
+        assert_eq!(
+            mixed.signer_fingerprints_sha256_hex,
+            vec![String::new(), "cd".repeat(32)]
+        );
     }
 
     #[test]

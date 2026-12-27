@@ -108,6 +108,9 @@ fn pades_single_and_second_signer_round_trip() {
                 expected_pdf_sha256_hex: unsigned_hash.clone(),
                 signer_identity_id: "signer-1".to_owned(),
                 visible_appearance_text: None,
+                signer_name: None,
+                sign_location: None,
+                visible_appearance: false,
             },
             &signer1,
         )
@@ -139,7 +142,10 @@ fn pades_single_and_second_signer_round_trip() {
                 output_path: signed2_path.clone(),
                 expected_pdf_sha256_hex: first.output_sha256_hex.clone(),
                 signer_identity_id: "signer-2".to_owned(),
-                visible_appearance_text: None,
+                visible_appearance_text: Some("Second signer".to_owned()),
+                signer_name: Some("Signer Two".to_owned()),
+                sign_location: None,
+                visible_appearance: true,
             },
             &signer2,
         )
@@ -205,6 +211,9 @@ fn wrong_expected_hash_refuses_signing() {
             expected_pdf_sha256_hex: "00".repeat(32),
             signer_identity_id: "signer-h".to_owned(),
             visible_appearance_text: None,
+            signer_name: None,
+            sign_location: None,
+            visible_appearance: false,
         },
         &signer,
     );

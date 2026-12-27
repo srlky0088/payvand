@@ -124,6 +124,31 @@ pub fn layout_document(document: &Document, max_chars: usize) -> LaidOutDocument
         lines.push(String::new());
     }
 
+    if let Some(financial) = &document.financial {
+        let has_amount = !financial.amount.trim().is_empty();
+        let has_currency = !financial.currency.trim().is_empty();
+        let has_terms = !financial.terms.trim().is_empty();
+        if has_amount || has_currency || has_terms {
+            lines.push("بخش مالی:".to_owned());
+            if has_amount || has_currency {
+                let mut amount_line = "مبلغ:".to_owned();
+                if has_amount {
+                    amount_line.push(' ');
+                    amount_line.push_str(&financial.amount);
+                }
+                if has_currency {
+                    amount_line.push(' ');
+                    amount_line.push_str(&financial.currency);
+                }
+                lines.extend(wrap_paragraph(&amount_line, max_chars));
+            }
+            if has_terms {
+                lines.extend(wrap_paragraph(&financial.terms, max_chars));
+            }
+            lines.push(String::new());
+        }
+    }
+
     lines.extend(wrap_paragraph(&document.body, max_chars));
     LaidOutDocument { lines }
 }
@@ -180,5 +205,40 @@ mod tests {
     fn mixed_latin_segment_is_preserved() {
         let lines = wrap_paragraph("شناسه قرارداد ABC-123 ثبت شد", 40);
         assert!(lines[0].contains("ABC-123"));
+    }
+
+    #[test]
+    fn financial_section_is_laid_out_when_present() {
+        let mut doc = Document::new(
+            "d-fin",
+            "قرارداد نمونه",
+            "",
+            DocumentKind::Agreement,
+            "متن بدنه",
+            Vec::new(),
+            1_700_000_000,
+        )
+        .unwrap();
+        let without = layout_document(&doc, 72);
+        assert!(!without.lines.iter().any(|l| l.contains("بخش مالی")));
+
+        doc.financial =
+            Some(payvand_domain::FinancialTerms::new("۵۰٬۰۰۰", "تومان", "تسویه نقدی").unwrap());
+        let laid_out = layout_document(&doc, 72);
+        assert!(laid_out.lines.iter().any(|l| l == "بخش مالی:"));
+        assert!(
+            laid_out
+                .lines
+                .iter()
+                .any(|l| l.contains("۵۰٬۰۰۰") && l.contains("تومان"))
+        );
+        assert!(laid_out.lines.iter().any(|l| l.contains("تسویه نقدی")));
+
+        // Currency-only terms are valid domain data and must not be
+        // silently dropped from the rendered document.
+        doc.financial = Some(payvand_domain::FinancialTerms::new("", "تومان", "").unwrap());
+        let currency_only = layout_document(&doc, 72);
+        assert!(currency_only.lines.iter().any(|l| l == "بخش مالی:"));
+        assert!(currency_only.lines.iter().any(|l| l.contains("تومان")));
     }
 }

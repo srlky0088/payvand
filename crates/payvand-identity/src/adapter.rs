@@ -30,6 +30,9 @@ pub enum IdentityAdapterError {
     InvalidPasswordEncoding,
     /// Wrong password, MAC failure, or malformed archive.
     WrongPasswordOrCorrupt,
+    /// The archive does not use modern `PBES2` encryption and the
+    /// caller did not give explicit legacy consent.
+    LegacyEncryptionRequiresConsent,
     GenerationFailed,
     KeyParsingFailed,
 }
@@ -42,6 +45,9 @@ impl fmt::Display for IdentityAdapterError {
             Self::PasswordTooShort => "password is too short for a new identity",
             Self::InvalidPasswordEncoding => "password must be valid UTF-8 text",
             Self::WrongPasswordOrCorrupt => "PKCS#12 password is wrong or the file is damaged",
+            Self::LegacyEncryptionRequiresConsent => {
+                "PKCS#12 archive uses legacy or unknown encryption; explicit consent is required"
+            }
             Self::GenerationFailed => "identity generation failed",
             Self::KeyParsingFailed => "private key in PKCS#12 could not be parsed",
         };
@@ -158,49 +164,239 @@ pub struct ImportedIdentity {
     pub encryption_class: Pkcs12EncryptionClass,
 }
 
-// DER `TLV` encodings of the relevant algorithm OIDs (value bytes only,
-// matched as substrings; see module docs for the heuristic's limits).
-const OID_PBES2: &[u8] = &[
-    0x06, 0x09, 0x2a, 0x86, 0x48, 0x86, 0xf7, 0x0d, 0x01, 0x05, 0x0d,
+// OID value bytes (content octets only) used by the structural
+// classifier below.
+const OID_CONTENT_DATA: &[u8] = &[0x2a, 0x86, 0x48, 0x86, 0xf7, 0x0d, 0x01, 0x07, 0x01];
+const OID_CONTENT_ENCRYPTED_DATA: &[u8] = &[0x2a, 0x86, 0x48, 0x86, 0xf7, 0x0d, 0x01, 0x07, 0x06];
+const OID_CONTENT_PBES2: &[u8] = &[0x2a, 0x86, 0x48, 0x86, 0xf7, 0x0d, 0x01, 0x05, 0x0d];
+const OID_BAG_KEY: &[u8] = &[
+    0x2a, 0x86, 0x48, 0x86, 0xf7, 0x0d, 0x01, 0x0c, 0x0a, 0x01, 0x01,
 ];
-const OID_PBE_SHA1_3DES: &[u8] = &[
-    0x06, 0x08, 0x2a, 0x86, 0x48, 0x86, 0xf7, 0x0d, 0x01, 0x0c, 0x01, 0x03,
+const OID_BAG_SHROUDED_KEY: &[u8] = &[
+    0x2a, 0x86, 0x48, 0x86, 0xf7, 0x0d, 0x01, 0x0c, 0x0a, 0x01, 0x02,
 ];
-const OID_PBE_SHA1_RC2_128: &[u8] = &[
-    0x06, 0x08, 0x2a, 0x86, 0x48, 0x86, 0xf7, 0x0d, 0x01, 0x0c, 0x01, 0x05,
-];
-const OID_PBE_SHA1_RC2_40: &[u8] = &[
-    0x06, 0x08, 0x2a, 0x86, 0x48, 0x86, 0xf7, 0x0d, 0x01, 0x0c, 0x01, 0x06,
-];
-// `PBES1` prefix `1.2.840.113549.1.5.x` (MD5/SHA1 + DES/RC2 schemes).
-const OID_PBES1_PREFIX: &[u8] = &[0x06, 0x08, 0x2a, 0x86, 0x48, 0x86, 0xf7, 0x0d, 0x01, 0x05];
 
-fn contains_subslice(haystack: &[u8], needle: &[u8]) -> bool {
-    haystack
-        .windows(needle.len())
-        .any(|window| window == needle)
+/// One parsed DER `TLV` element.
+struct DerTlv<'a> {
+    tag: u8,
+    content: &'a [u8],
 }
 
-/// Classify a `PKCS#12` archive by the algorithm OIDs it carries.
-///
-/// Phase 0 heuristic: presence of the `PBES2` OID means modern
-/// `PBES2`; presence of legacy `PBE` OIDs (`SHA1`/3DES, `SHA1`/RC2,
-/// `PBES1` family) means legacy-weak; anything else is `Unknown`
-/// (which the import policy treats as consent-required). Structural
-/// ASN.1 classification replaces this heuristic in Phase 2.
+/// Read one DER `TLV` from the front of `data`; returns the element
+/// and the number of bytes consumed. Indefinite lengths and lengths
+/// beyond four octets are rejected (DER forbids both here).
+fn read_tlv(data: &[u8]) -> Option<(DerTlv<'_>, usize)> {
+    let (tag, rest) = data.split_first()?;
+    let (first_len, len_rest) = rest.split_first()?;
+    let (len, header_len): (usize, usize) = if *first_len & 0x80 == 0 {
+        (usize::from(*first_len), 2)
+    } else {
+        let count = usize::from(first_len & 0x7f);
+        if count == 0 || count > 4 {
+            return None;
+        }
+        let len_bytes = len_rest.get(..count)?;
+        let mut len: usize = 0;
+        for byte in len_bytes {
+            len = (len << 8) | usize::from(*byte);
+        }
+        (len, 2 + count)
+    };
+    let end = header_len.checked_add(len)?;
+    let raw = data.get(..end)?;
+    Some((
+        DerTlv {
+            tag: *tag,
+            content: raw.get(header_len..)?,
+        },
+        end,
+    ))
+}
+
+/// Split concatenated DER elements; trailing garbage is an error.
+fn der_children(content: &[u8]) -> Option<Vec<DerTlv<'_>>> {
+    let mut out = Vec::new();
+    let mut rest = content;
+    while !rest.is_empty() {
+        let (tlv, consumed) = read_tlv(rest)?;
+        out.push(tlv);
+        rest = rest.get(consumed..)?;
+    }
+    Some(out)
+}
+
+#[derive(Default)]
+struct EncryptionFlags {
+    modern: bool,
+    legacy: bool,
+}
+
+/// Record one key-encryption algorithm OID: only `PBES2` counts as
+/// modern; every other algorithm (legacy `PBE` families and anything
+/// unrecognized) counts as legacy for consent purposes.
+fn note_algorithm(oid_content: &[u8], flags: &mut EncryptionFlags) {
+    if oid_content == OID_CONTENT_PBES2 {
+        flags.modern = true;
+    } else {
+        flags.legacy = true;
+    }
+}
+
+/// Extract the algorithm OID from an `AlgorithmIdentifier` sequence.
+fn algorithm_oid<'a>(alg_id: &DerTlv<'a>) -> Option<&'a [u8]> {
+    if alg_id.tag != 0x30 {
+        return None;
+    }
+    let first = der_children(alg_id.content)?.into_iter().next()?;
+    (first.tag == 0x06).then_some(first.content)
+}
+
+/// Classify one `SafeBag`: a shrouded key bag contributes its
+/// algorithm; a plain (unencrypted) key bag is legacy; certificate
+/// and other bags carry no key-encryption decision.
+fn classify_safe_bag(bag: &DerTlv<'_>, flags: &mut EncryptionFlags) -> Option<()> {
+    if bag.tag != 0x30 {
+        return None;
+    }
+    let parts = der_children(bag.content)?;
+    let bag_id = parts.first()?;
+    if bag_id.tag != 0x06 {
+        return None;
+    }
+    if bag_id.content == OID_BAG_KEY {
+        flags.legacy = true;
+        return Some(());
+    }
+    if bag_id.content != OID_BAG_SHROUDED_KEY {
+        return Some(());
+    }
+    // Shrouded key bag: [0] EXPLICIT EncryptedPrivateKeyInfo.
+    let value = parts.get(1)?;
+    if value.tag != 0xa0 {
+        return None;
+    }
+    let inner = der_children(value.content)?;
+    let epki = inner.into_iter().next()?;
+    if epki.tag != 0x30 {
+        return None;
+    }
+    // EncryptedPrivateKeyInfo ::= SEQUENCE { algorithm, encryptedData }
+    // (no version field, unlike PrivateKeyInfo).
+    let epki_parts = der_children(epki.content)?;
+    let alg_id = epki_parts.first()?;
+    note_algorithm(algorithm_oid(alg_id)?, flags);
+    Some(())
+}
+
+/// Split a `ContentInfo` sequence into its content-type OID bytes
+/// and the `[0]` `EXPLICIT` value element.
+fn content_info_parts<'a>(ci: &DerTlv<'a>) -> Option<(&'a [u8], DerTlv<'a>)> {
+    if ci.tag != 0x30 {
+        return None;
+    }
+    let parts = der_children(ci.content)?;
+    let mut iter = parts.into_iter();
+    let oid = iter.next()?;
+    if oid.tag != 0x06 {
+        return None;
+    }
+    let explicit = iter.next()?;
+    if explicit.tag != 0xa0 {
+        return None;
+    }
+    Some((oid.content, explicit))
+}
+
+/// Inner sequence content of a `data` `ContentInfo` value: `[0]`
+/// `EXPLICIT` `OCTET STRING` wrapping exactly one `DER` sequence.
+fn data_sequence_content<'a>(explicit: &DerTlv<'a>) -> Option<&'a [u8]> {
+    let inner = der_children(explicit.content)?;
+    let octet_string = inner.into_iter().next()?;
+    if octet_string.tag != 0x04 {
+        return None;
+    }
+    let (sequence, consumed) = read_tlv(octet_string.content)?;
+    if sequence.tag != 0x30 || consumed != octet_string.content.len() {
+        return None;
+    }
+    Some(sequence.content)
+}
+
+/// Contribute the algorithm `OID` of an `encryptedData` `ContentInfo`.
+fn classify_encrypted_data(explicit: &DerTlv<'_>, flags: &mut EncryptionFlags) -> Option<()> {
+    let inner = der_children(explicit.content)?;
+    let encrypted_data = inner.into_iter().next()?;
+    if encrypted_data.tag != 0x30 {
+        return None;
+    }
+    let ed_parts = der_children(encrypted_data.content)?;
+    let enc_info = ed_parts.get(1)?;
+    if enc_info.tag != 0x30 {
+        return None;
+    }
+    let enc_parts = der_children(enc_info.content)?;
+    let alg_id = enc_parts.get(1)?;
+    note_algorithm(algorithm_oid(alg_id)?, flags);
+    Some(())
+}
+
+/// Classify one inner `ContentInfo` of an `AuthenticatedSafe`
+/// (its `data` payload is a `SafeContents` sequence of bags).
+fn classify_safe_contents_ci(ci: &DerTlv<'_>, flags: &mut EncryptionFlags) -> Option<()> {
+    let (oid, explicit) = content_info_parts(ci)?;
+    if oid == OID_CONTENT_DATA {
+        for bag in der_children(data_sequence_content(&explicit)?)? {
+            classify_safe_bag(&bag, flags)?;
+        }
+        Some(())
+    } else if oid == OID_CONTENT_ENCRYPTED_DATA {
+        classify_encrypted_data(&explicit, flags)
+    } else {
+        None
+    }
+}
+
+/// Classify the outer `ContentInfo` wrapping the
+/// `AuthenticatedSafe` (a sequence of inner `ContentInfo` values).
+fn classify_auth_safe_ci(ci: &DerTlv<'_>, flags: &mut EncryptionFlags) -> Option<()> {
+    let (oid, explicit) = content_info_parts(ci)?;
+    if oid == OID_CONTENT_DATA {
+        for element in der_children(data_sequence_content(&explicit)?)? {
+            classify_safe_contents_ci(&element, flags)?;
+        }
+        Some(())
+    } else if oid == OID_CONTENT_ENCRYPTED_DATA {
+        classify_encrypted_data(&explicit, flags)
+    } else {
+        None
+    }
+}
+
+/// Classify a `PKCS#12` archive structurally: walk the `PFX` →
+/// `AuthenticatedSafe` → `SafeContents`/`EncryptedData` tree and
+/// inspect the algorithm OID of every encrypted key bag. Any
+/// non-`PBES2` key encryption (legacy `PBE` families, unencrypted
+/// key bags, unrecognized algorithms) makes the archive legacy;
+/// `PBES2` everywhere makes it modern; anything unparseable or
+/// without key bags is `Unknown`. OID bytes appearing in unrelated
+/// payloads (for example a certificate) never influence the result.
 #[must_use]
 pub fn classify_p12(der: &[u8]) -> Pkcs12EncryptionClass {
-    if contains_subslice(der, OID_PBES2) {
-        return Pkcs12EncryptionClass::ModernPbes2;
-    }
-    let legacy = contains_subslice(der, OID_PBE_SHA1_3DES)
-        || contains_subslice(der, OID_PBE_SHA1_RC2_128)
-        || contains_subslice(der, OID_PBE_SHA1_RC2_40)
-        || contains_subslice(der, OID_PBES1_PREFIX);
-    if legacy {
-        Pkcs12EncryptionClass::LegacyWeak
-    } else {
-        Pkcs12EncryptionClass::Unknown
+    let classify = || -> Option<EncryptionFlags> {
+        let (root, _) = read_tlv(der)?;
+        if root.tag != 0x30 {
+            return None;
+        }
+        let parts = der_children(root.content)?;
+        let auth_safe_ci = parts.get(1)?;
+        let mut flags = EncryptionFlags::default();
+        classify_auth_safe_ci(auth_safe_ci, &mut flags)?;
+        Some(flags)
+    };
+    match classify() {
+        Some(flags) if flags.legacy => Pkcs12EncryptionClass::LegacyWeak,
+        Some(flags) if flags.modern => Pkcs12EncryptionClass::ModernPbes2,
+        _ => Pkcs12EncryptionClass::Unknown,
     }
 }
 
@@ -250,18 +446,43 @@ pub fn create_identity(
 
 /// Import and unlock an existing `PKCS#12` archive. The MAC is verified
 /// by the parser; a wrong password or damaged file fails closed.
+/// Archives that are not modern-`PBES2` are refused; use
+/// [`import_pkcs12_with_consent`] after explicit user consent.
 ///
 /// # Errors
 /// [`IdentityAdapterError::WrongPasswordOrCorrupt`] on any parse or MAC
-/// failure, [`IdentityAdapterError::EmptyPassword`] for empty input.
+/// failure, [`IdentityAdapterError::EmptyPassword`] for empty input,
+/// [`IdentityAdapterError::LegacyEncryptionRequiresConsent`] for
+/// legacy/unknown encryption.
 pub fn import_pkcs12(
     id: &str,
     pkcs12_der: &[u8],
     password: &SecretPassword,
     created_unix: i64,
 ) -> Result<ImportedIdentity, IdentityAdapterError> {
+    import_pkcs12_with_consent(id, pkcs12_der, password, created_unix, false)
+}
+
+/// Import with an explicit legacy-consent flag (CLI `--consent-legacy`).
+/// Without consent, non-modern archives are refused before any parsing
+/// of key material beyond the structural classification.
+///
+/// # Errors
+/// Same errors as [`import_pkcs12`], except that with consent a legacy
+/// archive proceeds to parsing (and may still fail closed there).
+pub fn import_pkcs12_with_consent(
+    id: &str,
+    pkcs12_der: &[u8],
+    password: &SecretPassword,
+    created_unix: i64,
+    legacy_consented: bool,
+) -> Result<ImportedIdentity, IdentityAdapterError> {
     if password.is_empty() {
         return Err(IdentityAdapterError::EmptyPassword);
+    }
+    let encryption_class = classify_p12(pkcs12_der);
+    if !legacy_consented && encryption_class != Pkcs12EncryptionClass::ModernPbes2 {
+        return Err(IdentityAdapterError::LegacyEncryptionRequiresConsent);
     }
     let password_text = password_str(password)?;
     let parsed = crate::p12::parse_p12(pkcs12_der, password_text)
@@ -282,7 +503,6 @@ pub fn import_pkcs12(
         trust: TrustLevel::SelfAsserted,
         created_unix,
     };
-    let encryption_class = classify_p12(pkcs12_der);
     Ok(ImportedIdentity {
         summary,
         signer,
@@ -294,17 +514,129 @@ pub fn import_pkcs12(
 mod adapter_tests {
     use super::*;
 
+    // Minimal DER builders for structural classifier tests.
+    fn tlv(tag: u8, content: &[u8]) -> Vec<u8> {
+        let mut out = vec![tag];
+        let len = content.len();
+        if len < 0x80 {
+            out.push(u8::try_from(len).unwrap());
+        } else if len < 0x100 {
+            out.push(0x81);
+            out.push(u8::try_from(len).unwrap());
+        } else {
+            out.push(0x82);
+            out.push(u8::try_from(len >> 8).unwrap());
+            out.push(u8::try_from(len & 0xff).unwrap());
+        }
+        out.extend_from_slice(content);
+        out
+    }
+
+    fn seq(parts: &[Vec<u8>]) -> Vec<u8> {
+        tlv(0x30, &parts.concat())
+    }
+
+    fn oid(content: &[u8]) -> Vec<u8> {
+        tlv(0x06, content)
+    }
+
+    fn octet(content: &[u8]) -> Vec<u8> {
+        tlv(0x04, content)
+    }
+
+    fn explicit0(inner: &[u8]) -> Vec<u8> {
+        tlv(0xa0, inner)
+    }
+
+    fn integer0() -> Vec<u8> {
+        tlv(0x02, &[0])
+    }
+
+    const OID_LEGACY_PBE: &[u8] = &[0x2a, 0x86, 0x48, 0x86, 0xf7, 0x0d, 0x01, 0x0c, 0x05, 0x01];
+
+    fn shrouded_bag(alg_oid_content: &[u8]) -> Vec<u8> {
+        // Bag value: EncryptedPrivateKeyInfo ::= SEQUENCE {
+        //   algorithm AlgorithmIdentifier, encryptedData OCTET STRING }
+        seq(&[
+            oid(OID_BAG_SHROUDED_KEY),
+            explicit0(&seq(&[
+                seq(&[oid(alg_oid_content), tlv(0x05, &[])]),
+                octet(&[1, 2, 3]),
+            ])),
+        ])
+    }
+
+    fn cert_bag_with_payload(payload: &[u8]) -> Vec<u8> {
+        seq(&[
+            oid(&[
+                0x2a, 0x86, 0x48, 0x86, 0xf7, 0x0d, 0x01, 0x0c, 0x0a, 0x01, 0x03,
+            ]),
+            explicit0(&seq(&[
+                oid(&[0x2a, 0x86, 0x48, 0x86, 0xf7, 0x0d, 0x01, 0x09, 0x16, 0x01]),
+                explicit0(&octet(payload)),
+            ])),
+        ])
+    }
+
+    fn data_content_info(sequence_der: &[u8]) -> Vec<u8> {
+        seq(&[oid(OID_CONTENT_DATA), explicit0(&octet(sequence_der))])
+    }
+
+    fn synthetic_pfx(bags: &[Vec<u8>]) -> Vec<u8> {
+        let inner_ci = data_content_info(&seq(bags));
+        let outer_ci = data_content_info(&seq(&[inner_ci]));
+        seq(&[integer0(), outer_ci])
+    }
+
     #[test]
-    fn classify_detects_pbes2_and_legacy_oids() {
-        let mut modern = vec![0x30, 0x03];
-        modern.extend_from_slice(OID_PBES2);
+    fn classify_is_structural_not_substring() {
+        // Modern shrouded key bag classifies modern.
+        let modern = synthetic_pfx(&[shrouded_bag(OID_CONTENT_PBES2)]);
         assert_eq!(classify_p12(&modern), Pkcs12EncryptionClass::ModernPbes2);
 
-        let mut legacy = vec![0x30, 0x03];
-        legacy.extend_from_slice(OID_PBE_SHA1_3DES);
-        assert_eq!(classify_p12(&legacy), Pkcs12EncryptionClass::LegacyWeak);
+        // Legacy shrouded key bag stays legacy even when a cert bag
+        // carries the PBES2 OID as dead payload bytes (the old
+        // substring heuristic misclassified this as modern).
+        let pbes2_tlv = oid(OID_CONTENT_PBES2);
+        let smuggled = synthetic_pfx(&[
+            cert_bag_with_payload(&pbes2_tlv),
+            shrouded_bag(OID_LEGACY_PBE),
+        ]);
+        assert_eq!(classify_p12(&smuggled), Pkcs12EncryptionClass::LegacyWeak);
 
+        // A plain (unencrypted) key bag is legacy.
+        let plain_key_bag = seq(&[oid(OID_BAG_KEY), explicit0(&seq(&[integer0()]))]);
+        let plain = synthetic_pfx(&[plain_key_bag]);
+        assert_eq!(classify_p12(&plain), Pkcs12EncryptionClass::LegacyWeak);
+
+        // Garbage and empty input are unknown, never modern.
+        assert_eq!(classify_p12(&[]), Pkcs12EncryptionClass::Unknown);
         assert_eq!(classify_p12(&[0x30, 0x00]), Pkcs12EncryptionClass::Unknown);
+        assert_eq!(classify_p12(&modern[..8]), Pkcs12EncryptionClass::Unknown);
+    }
+
+    #[test]
+    fn classify_of_own_generated_archive_is_modern() {
+        let password = SecretPassword::from_text("a-long-enough-passphrase");
+        let created = create_identity("id-rt", "گردش تست", &password, 0).unwrap();
+        let der = created.signer.keystore_p12().unwrap();
+        assert_eq!(classify_p12(der), Pkcs12EncryptionClass::ModernPbes2);
+    }
+
+    #[test]
+    fn import_refuses_legacy_archive_without_consent() {
+        let password = SecretPassword::from_text("some-password-123");
+        let legacy = synthetic_pfx(&[shrouded_bag(OID_LEGACY_PBE)]);
+        assert_eq!(
+            import_pkcs12("id-x", &legacy, &password, 0).err(),
+            Some(IdentityAdapterError::LegacyEncryptionRequiresConsent)
+        );
+        // With consent the gate opens and the (synthetic) parse fails
+        // closed instead of yielding a signer.
+        assert_eq!(
+            import_pkcs12_with_consent("id-x", &legacy, &password, 0, true).err(),
+            Some(IdentityAdapterError::WrongPasswordOrCorrupt)
+        );
     }
 
     #[test]

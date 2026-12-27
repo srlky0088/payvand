@@ -10,12 +10,13 @@ pub mod ports;
 pub mod usecases;
 
 pub use ports::{
-    DocumentSigner, DocumentStore, PdfSignatureEngine, Sha256Hasher, SignPdfRequest, SignedPdf,
-    SignerError, SigningError, TrustStore, VerifyError,
+    DocumentSigner, DocumentStore, IdentityRegistryStore, PdfSignatureEngine, Sha256Hasher,
+    SignPdfRequest, SignedPdf, SignerError, SigningError, TrustStore, VerifyError,
 };
 pub use usecases::{
     ConfirmSigning, CreateDocument, CreateDocumentError, ExportEvidenceBundle, ExportEvidenceError,
-    ImportExternalPdf, ImportExternalPdfError, ListTrustedContacts, RevokeTrustedContact,
-    SignDocument, SignDocumentError, TrustContactByFingerprint, TrustStoreError, VerifyDocument,
-    VerifyDocumentError,
+    IdentityRegistryError, ImportExternalPdf, ImportExternalPdfError, ListIdentities,
+    ListTrustedContacts, RegisterIdentity, RemoveIdentity, ReviseDocument, ReviseDocumentError,
+    RevokeTrustedContact, SignDocument, SignDocumentError, TrustContactByFingerprint,
+    TrustStoreError, VerifyDocument, VerifyDocumentError,
 };

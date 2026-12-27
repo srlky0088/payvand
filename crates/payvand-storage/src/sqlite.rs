@@ -14,6 +14,8 @@ use std::path::{Path, PathBuf};
 use std::sync::Mutex;
 
 const SCHEMA: &str = "
+PRAGMA journal_mode = WAL;
+PRAGMA busy_timeout = 5000;
 PRAGMA user_version = 2;
 CREATE TABLE IF NOT EXISTS documents (
     id TEXT PRIMARY KEY,

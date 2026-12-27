@@ -7,6 +7,7 @@ authors.workspace = true
 description = "Payvand application use-cases and ports (no UI, PDF engine, or OS code)"
 
 [dependencies]
+payvand-crypto = { path = "../payvand-crypto", features = ["sha256"] }
 payvand-domain = { path = "../payvand-domain" }
 payvand-evidence = { path = "../payvand-evidence" }
 

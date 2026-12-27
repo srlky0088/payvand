@@ -35,7 +35,11 @@ jobs:
       - name: Rustfmt (diagnose)
         run: |
           if ! cargo fmt --all -- --check > /tmp/fmt.out 2>&1; then
-            echo "::error::FMT FAILED: $(head -c 60000 /tmp/fmt.out | tr '\n' ' ')"
+            python3 -c "
+          data = open('/tmp/fmt.out').read()
+          for i in range(0, len(data), 3000):
+              print('::error::FMT[' + str(i // 3000) + ']: ' + data[i:i + 3000].replace(chr(10), ' '))
+          "
             exit 1
           fi
       - name: Clippy workspace (diagnose)

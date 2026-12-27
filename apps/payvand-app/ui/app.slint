@@ -31,6 +31,9 @@ export component AppWindow inherits Window {
     callback add-trusted-contact(string, string); // fingerprint, name
     callback revoke-trusted-contact(string); // fingerprint
     callback export-evidence();
+    callback revise-document(string);
+    callback pick-registered-identity(int);
+    callback register-current-identity(string); // identity password (never logged)
 
     // --- Rust -> UI state ------------------------------------------------
     in property <int> selected-page: 0;
@@ -52,6 +55,14 @@ export component AppWindow inherits Window {
     in-out property <string> new-doc-title: "";
     in-out property <string> new-doc-subject: "";
     in-out property <string> new-doc-body: "";
+    in-out property <string> new-doc-amount: "";
+    in-out property <string> new-doc-currency: "";
+    in-out property <string> new-doc-terms: "";
+    in-out property <string> editing-doc-id: "";
+    in-out property <string> sign-reason: "";
+    in-out property <string> sign-location: "";
+    in-out property <bool> sign-visible: false;
+    in property <[string]> registered-identity-labels: [];
 
     HorizontalLayout {
         padding: 12px;
@@ -190,6 +201,7 @@ export component AppWindow inherits Window {
                     }
                     HorizontalLayout {
                         padding: 12px;
+                        spacing: 8px;
                         Text {
                             text: doc-title;
                             color: Theme.text-primary;
@@ -197,6 +209,13 @@ export component AppWindow inherits Window {
                             font-size: 14px;
                             horizontal-alignment: right;
                             vertical-alignment: center;
+                        }
+                        SecondaryButton {
+                            width: 110px;
+                            text: "نسخه جدید";
+                            clicked => {
+                                root.revise-document(doc-title);
+                            }
                         }
                     }
                 }
@@ -212,7 +231,7 @@ export component AppWindow inherits Window {
             // Page: new document (2)
             if root.selected-page == 2: VerticalLayout {
                 spacing: 10px;
-                SectionHeader { title: "سند جدید"; }
+                SectionHeader { title: root.editing-doc-id != "" ? "ویرایش سند — ذخیره، نسخه جدید می‌سازد" : "سند جدید"; }
                 Text { text: "قالب آماده (اختیاری)"; color: Theme.text-muted; font-family: Theme.font-family; font-size: 12px; horizontal-alignment: right; }
                 for title[idx] in root.template-titles: SecondaryButton {
                     width: 220px;
@@ -275,9 +294,66 @@ export component AppWindow inherits Window {
                         }
                     }
                 }
+                Text { text: "مبلغ (اختیاری)"; color: Theme.text-muted; font-family: Theme.font-family; font-size: 12px; horizontal-alignment: right; }
+                Rectangle {
+                    height: 38px;
+                    background: Theme.surface;
+                    border-radius: Theme.radius-control;
+                    border-width: 1px;
+                    border-color: Theme.border;
+                    HorizontalLayout {
+                        padding-left: 10px;
+                        padding-right: 10px;
+                        amount-input := TextInput {
+                            text <=> root.new-doc-amount;
+                            horizontal-alignment: right;
+                            color: Theme.text-primary;
+                            font-family: Theme.font-family;
+                            font-size: 14px;
+                        }
+                    }
+                }
+                Text { text: "ارز (اختیاری)"; color: Theme.text-muted; font-family: Theme.font-family; font-size: 12px; horizontal-alignment: right; }
+                Rectangle {
+                    height: 38px;
+                    background: Theme.surface;
+                    border-radius: Theme.radius-control;
+                    border-width: 1px;
+                    border-color: Theme.border;
+                    HorizontalLayout {
+                        padding-left: 10px;
+                        padding-right: 10px;
+                        currency-input := TextInput {
+                            text <=> root.new-doc-currency;
+                            horizontal-alignment: right;
+                            color: Theme.text-primary;
+                            font-family: Theme.font-family;
+                            font-size: 14px;
+                        }
+                    }
+                }
+                Text { text: "شرایط مالی (اختیاری)"; color: Theme.text-muted; font-family: Theme.font-family; font-size: 12px; horizontal-alignment: right; }
+                Rectangle {
+                    height: 38px;
+                    background: Theme.surface;
+                    border-radius: Theme.radius-control;
+                    border-width: 1px;
+                    border-color: Theme.border;
+                    HorizontalLayout {
+                        padding-left: 10px;
+                        padding-right: 10px;
+                        terms-input := TextInput {
+                            text <=> root.new-doc-terms;
+                            horizontal-alignment: right;
+                            color: Theme.text-primary;
+                            font-family: Theme.font-family;
+                            font-size: 14px;
+                        }
+                    }
+                }
                 PrimaryButton {
                     width: 180px;
-                    text: "ذخیره سند";
+                    text: root.editing-doc-id != "" ? "ذخیره نسخه جدید" : "ذخیره سند";
                     clicked => {
                         root.create-document(title-input.text, subject-input.text, body-input.text);
                     }
@@ -362,6 +438,51 @@ export component AppWindow inherits Window {
                         }
                     }
                 }
+                Text { text: "دلیل امضا (اختیاری)"; color: Theme.text-muted; font-family: Theme.font-family; font-size: 12px; horizontal-alignment: right; }
+                Rectangle {
+                    height: 38px;
+                    background: Theme.surface;
+                    border-radius: Theme.radius-control;
+                    border-width: 1px;
+                    border-color: Theme.border;
+                    HorizontalLayout {
+                        padding-left: 10px;
+                        padding-right: 10px;
+                        reason-input := TextInput {
+                            text <=> root.sign-reason;
+                            horizontal-alignment: right;
+                            color: Theme.text-primary;
+                            font-family: Theme.font-family;
+                            font-size: 14px;
+                        }
+                    }
+                }
+                Text { text: "محل امضا (اختیاری)"; color: Theme.text-muted; font-family: Theme.font-family; font-size: 12px; horizontal-alignment: right; }
+                Rectangle {
+                    height: 38px;
+                    background: Theme.surface;
+                    border-radius: Theme.radius-control;
+                    border-width: 1px;
+                    border-color: Theme.border;
+                    HorizontalLayout {
+                        padding-left: 10px;
+                        padding-right: 10px;
+                        location-input := TextInput {
+                            text <=> root.sign-location;
+                            horizontal-alignment: right;
+                            color: Theme.text-primary;
+                            font-family: Theme.font-family;
+                            font-size: 14px;
+                        }
+                    }
+                }
+                SecondaryButton {
+                    width: 260px;
+                    text: root.sign-visible ? "امضای قابل مشاهده: روشن" : "امضای قابل مشاهده: خاموش";
+                    clicked => {
+                        root.sign-visible = !root.sign-visible;
+                    }
+                }
                 PrimaryButton {
                     width: 200px;
                     text: "امضای سند";
@@ -418,6 +539,27 @@ export component AppWindow inherits Window {
                     text: "نمایش QR هویت";
                     clicked => {
                         root.show-identity-qr(qr-pw-input.text);
+                    }
+                }
+                Text { text: "هویت‌های ثبت‌شده در این دستگاه"; color: Theme.text-muted; font-family: Theme.font-family; font-size: 12px; horizontal-alignment: right; }
+                for label[idx] in root.registered-identity-labels: SecondaryButton {
+                    width: 300px;
+                    text: label;
+                    clicked => { root.pick-registered-identity(idx); }
+                }
+                if root.registered-identity-labels.length == 0: Text {
+                    text: "هنوز هویتی ثبت نشده است؛ ابتدا هویت را انتخاب کنید و با رمز آن ثبت کنید.";
+                    color: Theme.text-muted;
+                    font-family: Theme.font-family;
+                    font-size: 12px;
+                    horizontal-alignment: right;
+                    wrap: word-wrap;
+                }
+                SecondaryButton {
+                    width: 220px;
+                    text: "ثبت هویت انتخاب‌شده";
+                    clicked => {
+                        root.register-current-identity(qr-pw-input.text);
                     }
                 }
                 if root.identity-fingerprint != "": Text {

@@ -123,11 +123,16 @@ impl Parser {
         }
     }
 
-    fn parse_value(&mut self) -> Option<JsonValue> {
+    fn parse_value(&mut self, depth: usize) -> Option<JsonValue> {
+        // The metadata file is local and size-capped, but a corrupt
+        // or hostile file must not reach unbounded recursion.
+        if depth > MAX_JSON_DEPTH {
+            return None;
+        }
         self.skip_ws();
         match self.peek()? {
-            '{' => self.parse_object(),
-            '[' => self.parse_array(),
+            '{' => self.parse_object(depth),
+            '[' => self.parse_array(depth),
             '"' => self.parse_string().map(JsonValue::Str),
             't' => self.parse_literal("true", JsonValue::Bool(true)),
             'f' => self.parse_literal("false", JsonValue::Bool(false)),
@@ -146,7 +151,7 @@ impl Parser {
         Some(value)
     }
 
-    fn parse_object(&mut self) -> Option<JsonValue> {
+    fn parse_object(&mut self, depth: usize) -> Option<JsonValue> {
         self.expect('{')?;
         let mut pairs = Vec::new();
         self.skip_ws();
@@ -159,7 +164,7 @@ impl Parser {
             let key = self.parse_string()?;
             self.skip_ws();
             self.expect(':')?;
-            let value = self.parse_value()?;
+            let value = self.parse_value(depth + 1)?;
             pairs.push((key, value));
             self.skip_ws();
             match self.bump()? {
@@ -171,7 +176,7 @@ impl Parser {
         Some(JsonValue::Object(pairs))
     }
 
-    fn parse_array(&mut self) -> Option<JsonValue> {
+    fn parse_array(&mut self, depth: usize) -> Option<JsonValue> {
         self.expect('[')?;
         let mut items = Vec::new();
         self.skip_ws();
@@ -180,7 +185,7 @@ impl Parser {
             return Some(JsonValue::Array(items));
         }
         loop {
-            items.push(self.parse_value()?);
+            items.push(self.parse_value(depth + 1)?);
             self.skip_ws();
             match self.bump()? {
                 ',' => {}
@@ -209,10 +214,30 @@ impl Parser {
                     'f' => out.push('\u{c}'),
                     'u' => {
                         let code = self.parse_hex4()?;
-                        out.push(char::from_u32(code)?);
+                        if (0xD800..0xDC00).contains(&code) {
+                            // High surrogate: a `\uDC00`-`\uDFFF`
+                            // escape must follow (`char::from_u32`
+                            // rejects surrogates outright).
+                            if self.bump() != Some('\\') || self.bump() != Some('u') {
+                                return None;
+                            }
+                            let low = self.parse_hex4()?;
+                            if !(0xDC00..0xE000).contains(&low) {
+                                return None;
+                            }
+                            let combined = 0x1_0000 + ((code - 0xD800) << 10) + (low - 0xDC00);
+                            out.push(char::from_u32(combined)?);
+                        } else if (0xDC00..0xE000).contains(&code) {
+                            // Lone low surrogate.
+                            return None;
+                        } else {
+                            out.push(char::from_u32(code)?);
+                        }
                     }
                     _ => return None,
                 },
+                // Unescaped control characters are invalid JSON.
+                '\u{0}'..='\u{1f}' => return None,
                 other => out.push(other),
             }
         }
@@ -233,17 +258,31 @@ impl Parser {
         if self.peek() == Some('-') {
             self.pos += 1;
         }
-        while matches!(self.peek(), Some('0'..='9')) {
-            self.pos += 1;
+        match self.peek()? {
+            '0' => {
+                self.pos += 1;
+            }
+            '1'..='9' => {
+                while matches!(self.peek(), Some('0'..='9')) {
+                    self.pos += 1;
+                }
+            }
+            _ => return None,
         }
-        // Fractional/exponent numbers are outside the store's shape.
-        if matches!(self.peek(), Some('.' | 'e' | 'E')) {
+        // Leading zeros, fractional, and exponent numbers are
+        // outside the store's shape.
+        if matches!(self.peek(), Some('0'..='9' | '.' | 'e' | 'E')) {
             return None;
         }
         let text: String = self.chars[start..self.pos].iter().collect();
         text.parse::<i64>().ok().map(JsonValue::Number)
     }
 }
+
+/// Maximum container nesting accepted by the parser. Real store
+/// files nest only a few levels; this bound keeps a corrupt or
+/// hostile file from exhausting the stack via recursion.
+const MAX_JSON_DEPTH: usize = 128;
 
 /// Parse a complete JSON text. Trailing garbage is an error.
 #[must_use]
@@ -252,7 +291,7 @@ pub fn parse(text: &str) -> Option<JsonValue> {
         chars: text.chars().collect(),
         pos: 0,
     };
-    let value = parser.parse_value()?;
+    let value = parser.parse_value(0)?;
     parser.skip_ws();
     if parser.pos == parser.chars.len() {
         Some(value)
@@ -294,5 +333,35 @@ mod tests {
             parse("\"\\u0644\\u06cc\""),
             Some(JsonValue::Str("لی".to_owned()))
         );
+    }
+
+    #[test]
+    fn surrogate_pairs_combine_and_lone_surrogates_reject() {
+        // U+1F600 encoded as a UTF-16 surrogate pair.
+        assert_eq!(
+            parse("\"\\uD83D\\uDE00\""),
+            Some(JsonValue::Str("😀".to_owned()))
+        );
+        assert_eq!(parse("\"\\uD83D\""), None);
+        assert_eq!(parse("\"\\uD83D\\u0041\""), None);
+        assert_eq!(parse("\"\\uDE00\""), None);
+    }
+
+    #[test]
+    fn strictness_rejects_controls_leading_zeros_and_deep_nesting() {
+        // Raw control character inside a string.
+        assert_eq!(parse("\"a\u{1}b\""), None);
+        // Leading-zero number.
+        assert_eq!(parse("[01]"), None);
+        assert_eq!(
+            parse("[-0]"),
+            Some(JsonValue::Array(vec![JsonValue::Number(0)]))
+        );
+        // Deep nesting is rejected instead of recursing unboundedly.
+        let deep = format!("{}0{}", "[".repeat(300), "]".repeat(300));
+        assert_eq!(parse(&deep), None);
+        // Reasonable nesting still parses.
+        let shallow = format!("{}0{}", "[".repeat(20), "]".repeat(20));
+        assert!(parse(&shallow).is_some());
     }
 }

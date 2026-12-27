@@ -343,3 +343,164 @@ fn identity_share_import_and_evidence_export() {
 
     let _ = std::fs::remove_dir_all(&dir);
 }
+
+#[test]
+fn documents_revise_and_financial_section() {
+    let dir = std::env::temp_dir().join(format!("payvand-cli-revise-{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&dir);
+    std::fs::create_dir_all(&dir).unwrap();
+    let db = dir.join("metadata.json");
+    let db_str = db.to_str().unwrap().to_owned();
+
+    let (ok, out) = run_cli(&[
+        "documents",
+        "create",
+        "--db",
+        &db_str,
+        "--id",
+        "doc-fin",
+        "--title",
+        "قرارداد مالی",
+        "--kind",
+        "agreement",
+        "--body",
+        "متن قرارداد",
+        "--amount",
+        "۵۰٬۰۰۰",
+        "--currency",
+        "تومان",
+        "--terms",
+        "تسویه نقدی",
+    ]);
+    assert!(ok, "create with financial failed: {out}");
+
+    let (ok, out) = run_cli(&["documents", "show", "--db", &db_str, "--id", "doc-fin"]);
+    assert!(ok, "show failed: {out}");
+    assert!(out.contains("بخش مالی"), "show output: {out}");
+    assert!(out.contains("۵۰٬۰۰۰"), "show output: {out}");
+
+    let (ok, out) = run_cli(&[
+        "documents",
+        "revise",
+        "--db",
+        &db_str,
+        "--id",
+        "doc-fin",
+        "--title",
+        "قرارداد مالی (بازبینی‌شده)",
+    ]);
+    assert!(ok, "revise failed: {out}");
+    assert!(out.contains("بازبینی: 2"), "revise output: {out}");
+
+    let (ok, out) = run_cli(&["documents", "show", "--db", &db_str, "--id", "doc-fin"]);
+    assert!(ok, "show after revise failed: {out}");
+    assert!(out.contains("بازبینی‌شده"), "show output: {out}");
+    assert!(
+        out.contains("بخش مالی"),
+        "financial must survive revise: {out}"
+    );
+
+    let (ok, out) = run_cli(&[
+        "documents",
+        "revise",
+        "--db",
+        &db_str,
+        "--id",
+        "doc-fin",
+        "--clear-financial",
+    ]);
+    assert!(ok, "revise clear-financial failed: {out}");
+    assert!(out.contains("بازبینی: 3"), "revise output: {out}");
+
+    let (ok, out) = run_cli(&["documents", "show", "--db", &db_str, "--id", "doc-fin"]);
+    assert!(ok, "show after clear failed: {out}");
+    assert!(!out.contains("بخش مالی"), "financial cleared: {out}");
+
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
+#[cfg(feature = "signing")]
+#[test]
+fn identity_registry_and_visible_signing() {
+    let dir = std::env::temp_dir().join(format!("payvand-cli-phase3-{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&dir);
+    std::fs::create_dir_all(&dir).unwrap();
+    let p12 = dir.join("signer.p12");
+    let pdf = dir.join("doc.pdf");
+    let signed = dir.join("doc-visible.pdf");
+    let registry = dir.join("identities.json");
+    let registry_str = registry.to_str().unwrap().to_owned();
+    std::fs::write(&pdf, minimal_pdf()).unwrap();
+
+    let (ok, out) = run_cli_with_password(&[
+        "identity",
+        "create",
+        "--id",
+        "cli-3",
+        "--name",
+        "CLI Three",
+        "--out",
+        p12.to_str().unwrap(),
+    ]);
+    assert!(ok, "identity create failed: {out}");
+
+    let (ok, out) = run_cli_with_password(&[
+        "identity",
+        "register",
+        "--db",
+        &registry_str,
+        "--id",
+        "cli-3",
+        "--p12",
+        p12.to_str().unwrap(),
+    ]);
+    assert!(ok, "identity register failed: {out}");
+    assert!(out.contains("cli-3"), "register output: {out}");
+
+    let (ok, out) = run_cli(&["identity", "list", "--db", &registry_str]);
+    assert!(ok, "identity list failed: {out}");
+    assert!(out.contains("cli-3"), "list output: {out}");
+    assert!(out.contains("CLI Three"), "list output: {out}");
+
+    let (ok, out) = run_cli_with_password(&[
+        "sign",
+        "--pdf",
+        pdf.to_str().unwrap(),
+        "--out",
+        signed.to_str().unwrap(),
+        "--p12",
+        p12.to_str().unwrap(),
+        "--identity",
+        "cli-3",
+        "--confirm",
+        "--visible",
+        "--reason",
+        "Phase 3 visible signature test",
+        "--signer-name",
+        "CLI Three",
+    ]);
+    assert!(ok, "visible sign failed: {out}");
+
+    let (ok, out) = run_cli(&["verify", "--pdf", signed.to_str().unwrap()]);
+    assert!(ok, "verify visible-signed failed: {out}");
+    assert!(out.contains("نتیجه کلی"), "verify output: {out}");
+
+    let (ok, out) = run_cli(&[
+        "identity",
+        "unregister",
+        "--db",
+        &registry_str,
+        "--id",
+        "cli-3",
+    ]);
+    assert!(ok, "identity unregister failed: {out}");
+
+    let (ok, out) = run_cli(&["identity", "list", "--db", &registry_str]);
+    assert!(ok, "identity list after unregister failed: {out}");
+    assert!(
+        !out.contains("cli-3"),
+        "unregistered identity listed: {out}"
+    );
+
+    let _ = std::fs::remove_dir_all(&dir);
+}

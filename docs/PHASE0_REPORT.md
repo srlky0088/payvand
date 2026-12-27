@@ -169,3 +169,57 @@ technical architecture, UI/UX reference, decoded ZED Pay screenshots)
 was merged into this branch without copying any ZED Pay web code.
 The original remote branch should be deleted only after this merge is
 accepted upstream; `arena/686b5550-payvand` does not exist on origin.
+
+## 6. Post-Phase-3 audit (2026-12-27)
+
+Before merging Phase 3, Phases 0–3 were audited end to end and the
+following defects fixed (each with regression tests):
+
+- **PKCS#12 classification was a substring heuristic:** a legacy
+  archive carrying `PBES2` OID bytes in unrelated payload (e.g. a
+  certificate) classified as modern and bypassed the legacy-consent
+  gate; GUI/direct adapter imports had no gate at all.
+  Classification is now structural (walks PFX → AuthenticatedSafe →
+  SafeContents and judges each key bag's algorithm OID), and
+  `import_pkcs12` refuses non-`PBES2` archives unless explicit
+  consent is passed (`import_pkcs12_with_consent`, CLI
+  `--consent-legacy`).
+- **Verified signers had empty fingerprints:** `pdf_signer` 0.3.3
+  exposes no signer certificate, so fingerprint trust promotion
+  could never match. The adapter now extracts the signer
+  certificate from each signature's `/Contents` CMS via its
+  `/ByteRange` (issuer+serial match from the `SignerInfo`).
+- **Evidence manifest dropped unknown-fingerprint signers** while
+  `signers.json` listed them; entries are kept as empty strings so
+  bundle files agree on signer count and order.
+- **Unbounded reads:** external-PDF import read whole files just to
+  discard them ahead of the size-limited engine verification, and
+  evidence export read unbounded bytes and could bundle a
+  `document.pdf` differing from the verified report. Import now
+  checks metadata only; evidence reads under the engine's default
+  cap and refuses when the bundled bytes' SHA-256 differs from the
+  report.
+- **CLI:** `sign` bypassed the `SignDocument` use-case (no
+  confirmation check, failed re-verification still exited 0);
+  `identity create` overwrote existing key files; `documents
+  create/import` silently upserted over existing ids; `--trust ca`
+  claimed CA validation that never ran (removed).
+- **GUI:** overview counters were never set (always zero) and the
+  library started empty despite a populated store; verification
+  kept stale signer lines for zero-signer reports; staging temp
+  files and document ids were predictable/colliding; "open
+  document" only echoed the title.
+- **Storage:** the JSON parser lacked surrogate-pair handling,
+  depth bounds, and strictness (control chars, leading zeros);
+  JSON temp files shared one fixed name and permissions were not
+  enforced on reused temp files; SQLite now runs in WAL mode with
+  a busy timeout.
+- **PDF creation:** currency-only financial sections were silently
+  dropped from rendered documents.
+
+Remaining documented limitations are unchanged: release artifacts
+are unsigned (no code-signing credentials), the visible signature
+appearance uses the engine's WinAnsi font (Persian text still lands
+in the signature dictionary), the identity registry is JSON-backed
+(no SQLite registry yet), and trust elevation beyond fingerprint
+matching awaits a real CA path.
