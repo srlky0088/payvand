@@ -10,6 +10,8 @@
 
 #[cfg(feature = "printpdf")]
 pub mod adapter;
+#[cfg(feature = "printpdf")]
+mod logical;
 
 use payvand_domain::Document;
 use payvand_localization::{ZWNJ, kind_label, role_label};

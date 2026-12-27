@@ -1,11 +1,11 @@
-# cargo-deny configuration. License list is provisional until docs/LICENSING.md
-# verification is completed for every direct and transitive dependency.
+# cargo-deny configuration. Project license decided 2026-12-26: GPL-3.0-only
+# (see docs/LICENSING.md); this list still gates every dependency.
 # Advisory scanning runs in the separate cargo-audit job (security.yml);
 # this file covers licenses, bans, and sources.
 
 [licenses]
-# GPL-3.0-or-later is the provisional project license (ADR-0009) and is
-# included so workspace crates pass; revisit before first distribution.
+# GPL-3.0-or-later stays allowed for dependencies published under it
+# (e.g. pdf_signer); workspace crates themselves are GPL-3.0-only.
 allow = [
     "GPL-3.0-or-later",
     # Slint is tri-licensed (GPL-3.0-only / royalty-free / software);

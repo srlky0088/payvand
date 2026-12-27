@@ -128,9 +128,14 @@ and the branch was merged to `main` as `e2221a5`:
 4. Record **measured** per-target GUI binary sizes, RSS and startup
    times from CI logs into §2 (only uploaded zip sizes are known so
    far).
-5. Confirm the project `LICENSE` with the owner (provisional
-   GPL-3.0-or-later per ADR-0009; Slint taken as GPL-3.0-only) before
-   any binary distribution; add `THIRD-PARTY-NOTICES.md`.
+5. ~~Confirm the project `LICENSE` with the owner before binary
+   distribution; add `THIRD-PARTY-NOTICES.md`.~~ **Done
+   2026-12-26:** the owner delegated the decision; the project is
+   **GPL-3.0-only** (combined-work terms govern because Slint is
+   taken under GPL-3.0-only). `LICENSE`, the workspace `license`
+   fields, `THIRD-PARTY-NOTICES.md` and `docs/LICENSING.md` record
+   it; `deny.toml` was re-commentated accordingly (GPL-3.0-or-later
+   remains allowed for dependencies such as `pdf_signer`).
 6. Code signing / notarization for Windows/macOS release artifacts
    once credentials exist; until then artifacts stay unsigned and
    must be described as such.

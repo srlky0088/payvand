@@ -122,12 +122,16 @@ jobs:
           python3 -c "
           import sys
           text = open('/tmp/persian.txt', encoding='utf-8').read()
-          # printpdf emits glyphs in visual (display) order: pdftotext returns
-          # the logical string reversed. Verify glyphs/word order by reversing.
-          if 'قرارداد' not in text[::-1] and 'قرارداد' not in text:
-              print('::error::pdftotext: Persian glyphs missing even reversed: ' + text[:300].replace(chr(10), ' '))
+          # Glyphs are emitted in logical (storage) order at their shaped
+          # positions, so extraction must read as the original strings:
+          # the title phrase and a ZWNJ body phrase, in order.
+          if 'قرارداد همکاری' not in text:
+              print('::error::pdftotext: logical-order title missing: ' + text[:300].replace(chr(10), ' '))
               sys.exit(1)
-          print('pdftotext Persian glyphs present (visual order)')
+          if 'لازم‌الاتباع' not in text:
+              print('::error::pdftotext: logical-order ZWNJ phrase missing: ' + text[:300].replace(chr(10), ' '))
+              sys.exit(1)
+          print('pdftotext logical-order Persian text present')
           " || FAIL=1
           [ $FAIL -eq 0 ] && echo "Independent Poppler checks PASSED" || exit 1
       - name: Release build (GUI + signing CLI) with size/startup measurement
