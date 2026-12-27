@@ -870,6 +870,6 @@ mod tests {
             0,
         )
         .unwrap();
-        assert!(no_signers.signing_plan().is_empty());
+        assert_eq!(no_signers.signing_plan(), Vec::<String>::new());
     }
 }

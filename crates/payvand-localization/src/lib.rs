@@ -232,7 +232,7 @@ mod tests {
             DocumentStatus::Superseded,
             DocumentStatus::Archived,
         ] {
-            assert!(!status_label(status).is_empty(), "missing label");
+            assert_ne!(status_label(status), "", "missing label");
             assert!(!status_label(status).contains('\u{fffd}'));
         }
         assert_eq!(status_label(DocumentStatus::FullySigned), "امضاشدهٔ کامل");
