@@ -129,50 +129,7 @@ jobs:
               print('::error::pdftotext: logical-order title missing: ' + text[:300].replace(chr(10), ' '))
               sys.exit(1)
           if 'لازم‌الاتباع' not in text:
-              probe = 'noprobe'
-              try:
-                  import re, zlib, os
-                  pdf = os.path.join(os.environ.get('GITHUB_WORKSPACE', '.'), 'phase0-artifacts', 'persian.pdf')
-                  data = open(pdf, 'rb').read()
-                  streams = []
-                  for m in re.finditer(rb'stream\r?\n(.*?)endstream', data, re.S):
-                      try:
-                          streams.append(zlib.decompress(m.group(1)))
-                      except Exception:
-                          pass
-                  cmap = {}
-                  for d in streams:
-                      for sec in re.findall(rb'beginbfchar(.*?)endbfchar', d, re.S):
-                          for code, uni in re.findall(rb'<([0-9A-Fa-f]+)>\s*<([0-9A-Fa-f]+)>', sec):
-                              cmap[int(code, 16)] = bytes.fromhex(uni.decode()).decode('utf-16-be')
-                      for sec in re.findall(rb'beginbfrange(.*?)endbfrange', d, re.S):
-                          for lo, hi, st in re.findall(rb'<([0-9A-Fa-f]+)>\s*<([0-9A-Fa-f]+)>\s*<([0-9A-Fa-f]+)>', sec):
-                              lo, hi = int(lo, 16), int(hi, 16)
-                              base = bytes.fromhex(st.decode()).decode('utf-16-be')
-                              if len(base) == 1 and hi - lo < 512:
-                                  for k in range(hi - lo + 1):
-                                      cmap.setdefault(lo + k, chr(ord(base) + k))
-                  seg = 'noseg'
-                  for d in streams:
-                      seq = []
-                      for hx in re.findall(rb'<([0-9A-Fa-f\s]{4,})>', d):
-                          raw = bytes.fromhex(re.sub(rb'\s', b'', hx).decode())
-                          for i in range(0, len(raw) - 1, 2):
-                              c = int.from_bytes(raw[i:i+2], 'big')
-                              seq.append((c, cmap.get(c, '?')))
-                      us = [u for _, u in seq]
-                      for i, u in enumerate(us):
-                          if u == '\u200c' and '\u062a' in us[i+1:i+7]:
-                              seg = ' '.join(str(c) + ':' + uu.encode('utf-16-be').hex() for c, uu in seq[max(0, i-8):i+10])
-                              break
-                      if seg != 'noseg':
-                          break
-                  multi = ' '.join(str(c) + '=' + u.encode('utf-16-be').hex() for c, u in sorted(cmap.items()) if len(u) > 1)[:300]
-                  alefs = ','.join(str(c) for c, u in sorted(cmap.items()) if u == '\u0627')
-                  probe = 'SEG[' + seg + '] MULTI[' + multi + '] ALEFCODES[' + alefs + ']'
-              except Exception as e:
-                  probe = 'PROBEERR ' + repr(e)[:200]
-              print('::error::pdftotext: ZWNJ phrase missing | ' + probe + ' | ' + text[:150].replace(chr(10), ' '))
+              print('::error::pdftotext: logical-order ZWNJ phrase missing: ' + text[:300].replace(chr(10), ' '))
               sys.exit(1)
           print('pdftotext logical-order Persian text present')
           " || FAIL=1
