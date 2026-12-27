@@ -164,13 +164,21 @@ jobs:
               print('::error::evidence zip corrupt entry: ' + bad)
               sys.exit(1)
           names = sorted(z.namelist())
-          if names != ['document.pdf', 'manifest.json', 'report.json', 'signers.json']:
+          if names != ['certificates/signer-0.der', 'document.pdf', 'manifest.json', 'report.json', 'signers.json']:
               print('::error::evidence entries mismatch: ' + str(names))
               sys.exit(1)
           manifest = json.loads(z.read('manifest.json'))
           pdf_hash = hashlib.sha256(open(sys.argv[1], 'rb').read()).hexdigest()
           if manifest.get('pdf_sha256_hex') != pdf_hash:
               print('::error::evidence manifest hash mismatch')
+              sys.exit(1)
+          cert_hash = hashlib.sha256(z.read('certificates/signer-0.der')).hexdigest()
+          fingerprints = manifest.get('signer_fingerprints_sha256_hex') or []
+          if not fingerprints or fingerprints[0] != cert_hash:
+              print('::error::evidence embedded certificate does not match manifest fingerprint')
+              sys.exit(1)
+          if manifest.get('overall_status') != 'incomplete':
+              print('::error::evidence manifest must record the overall status (self-signed, no roots: incomplete)')
               sys.exit(1)
           print('evidence bundle ok: ' + str(names))
           " "$A/signed1.pdf" || FAIL=1
@@ -425,6 +433,11 @@ jobs:
           timeout 60 pdfsig doc-s2.pdf > pdfsig2.txt 2>&1 < /dev/null || true
           [ "$(grep -c 'Signature is Valid' pdfsig2.txt)" = "2" ] || { echo "::error::ARCH sequential: pdfsig expected 2 valid signatures: $(head -c 900 pdfsig2.txt | tr '\n' ' ')"; exit 1; }
           grep -q "Second Signer" verify2.txt || { echo "::error::ARCH sequential: second signer missing from verify output: $(cat verify2.txt | tr '\n' ' ' | head -c 900)"; exit 1; }
+          payvand-cli verify --pdf doc-s2.pdf --expect-sha256 "$(sha256sum doc-s2.pdf | cut -d' ' -f1)" > /dev/null || { echo "::error::ARCH sequential: expect-sha256 with correct hash failed"; exit 1; }
+          if payvand-cli verify --pdf doc-s2.pdf --expect-sha256 "0000000000000000000000000000000000000000000000000000000000000000" > /dev/null 2>&1; then
+            echo "::error::ARCH sequential: expect-sha256 mismatch was NOT refused"
+            exit 1
+          fi
           if timeout 60 payvand-cli sign --pdf doc-s2.pdf --out doc-s3.pdf --p12 signer.p12 --identity arch-1 --db docs.json --document arch-doc --confirm > sign3.txt 2>&1 < /dev/null; then
             echo "::error::ARCH sequential: duplicate signer was NOT refused"
             exit 1
