@@ -551,7 +551,10 @@ pub(crate) fn identity_to_json(identity: &RegisteredIdentity) -> JsonValue {
         ),
         ("id", JsonValue::Str(identity.id.clone())),
         ("p12_path", JsonValue::Str(identity.p12_path.clone())),
-        ("subject_name", JsonValue::Str(identity.subject_name.clone())),
+        (
+            "subject_name",
+            JsonValue::Str(identity.subject_name.clone()),
+        ),
     ])
 }
 
@@ -594,7 +597,12 @@ impl IdentityRegistryStore for InMemoryIdentityRegistry {
     }
 
     fn load_identity(&self, id: &str) -> Result<Option<RegisteredIdentity>, String> {
-        Ok(self.identities.borrow().iter().find(|i| i.id == id).cloned())
+        Ok(self
+            .identities
+            .borrow()
+            .iter()
+            .find(|i| i.id == id)
+            .cloned())
     }
 
     fn list_identities(&self) -> Result<Vec<RegisteredIdentity>, String> {
@@ -792,9 +800,8 @@ mod tests {
     #[test]
     fn document_json_roundtrips_financial_terms() {
         let mut document = sample_document();
-        document.financial = Some(
-            FinancialTerms::new("۵۰٬۰۰۰ تومان", "IRR", "تسویه نقدی").unwrap(),
-        );
+        document.financial =
+            Some(FinancialTerms::new("۵۰٬۰۰۰ تومان", "IRR", "تسویه نقدی").unwrap());
         let json = document_to_json(&document).to_json_string();
         let parsed = json::parse(&json).unwrap();
         assert_eq!(document_from_json(&parsed), Some(document));
@@ -816,7 +823,10 @@ mod tests {
         let identity = sample_identity();
         let memory = InMemoryIdentityRegistry::new();
         memory.save_identity(&identity).unwrap();
-        assert_eq!(memory.load_identity("signer-1").unwrap(), Some(identity.clone()));
+        assert_eq!(
+            memory.load_identity("signer-1").unwrap(),
+            Some(identity.clone())
+        );
         assert_eq!(memory.list_identities().unwrap().len(), 1);
         memory.delete_identity("signer-1").unwrap();
         assert_eq!(memory.load_identity("signer-1").unwrap(), None);

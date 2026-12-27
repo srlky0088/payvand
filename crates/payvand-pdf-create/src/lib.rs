@@ -217,9 +217,8 @@ mod tests {
         let without = layout_document(&doc, 72);
         assert!(!without.lines.iter().any(|l| l.contains("بخش مالی")));
 
-        doc.financial = Some(
-            payvand_domain::FinancialTerms::new("۵۰٬۰۰۰", "تومان", "تسویه نقدی").unwrap(),
-        );
+        doc.financial =
+            Some(payvand_domain::FinancialTerms::new("۵۰٬۰۰۰", "تومان", "تسویه نقدی").unwrap());
         let laid_out = layout_document(&doc, 72);
         assert!(laid_out.lines.iter().any(|l| l == "بخش مالی:"));
         assert!(

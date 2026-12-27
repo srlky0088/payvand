@@ -445,7 +445,7 @@ fn wire_identity_picker(
                         |n| n.to_string_lossy().into_owned(),
                     );
                     ui.set_picked_identity_name(name.into());
-                    *picked_for_pick.borrow_mut() = Some(path);
+                    *picked_identity.borrow_mut() = Some(path);
                     ui.set_action_status("هویت انتخاب شد".into());
                 }
                 Ok(None) => ui.set_action_status("انتخاب هویت لغو شد".into()),
@@ -843,7 +843,7 @@ fn wire_export_evidence(ui: &AppWindow) {
     });
 }
 
-#[cfg(feature = "gui")]
+#[cfg(all(feature = "gui", feature = "signing"))]
 fn gui_registry_path() -> std::path::PathBuf {
     let data_dir = std::env::var_os("PAYVAND_DATA_DIR").map_or_else(
         || std::path::PathBuf::from(".payvand"),
@@ -881,7 +881,7 @@ fn wire_identity_registry(
 ) {
     refresh_registered_identities(ui, cache);
     let ui_handle = ui.as_weak();
-    let picked_for_pick = Rc::clone(picked_identity);
+    let picked_for_registry = Rc::clone(picked_identity);
     let cache_pick = Rc::clone(cache);
     ui.on_pick_registered_identity(move |index| {
         let Some(ui) = ui_handle.upgrade() else {
@@ -899,7 +899,7 @@ fn wire_identity_registry(
             || identity.id.clone(),
             |name| name.to_string_lossy().into_owned(),
         );
-        *picked_identity.borrow_mut() = Some(path);
+        *picked_for_registry.borrow_mut() = Some(path);
         ui.set_picked_identity_name(file_name.into());
         ui.set_action_status("هویت ثبت‌شده انتخاب شد".into());
     });

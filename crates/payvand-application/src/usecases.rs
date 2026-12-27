@@ -976,10 +976,7 @@ mod tests {
             documents: std::cell::RefCell::new(Vec::new()),
         };
         store
-            .save_document(&sample_stored_document(
-                DocumentStatus::PartiallySigned,
-                2,
-            ))
+            .save_document(&sample_stored_document(DocumentStatus::PartiallySigned, 2))
             .unwrap();
         let revised = ReviseDocument { store: &store }
             .execute("doc-1", "نسخه تازه", "", "متن تازه", None, 1_700_000_200)
@@ -1019,10 +1016,7 @@ mod tests {
     }
 
     impl crate::ports::IdentityRegistryStore for FakeIdentityRegistry {
-        fn save_identity(
-            &self,
-            identity: &RegisteredIdentity,
-        ) -> Result<(), String> {
+        fn save_identity(&self, identity: &RegisteredIdentity) -> Result<(), String> {
             self.identities.borrow_mut().push(identity.clone());
             Ok(())
         }

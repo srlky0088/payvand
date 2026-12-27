@@ -75,12 +75,37 @@ mod rfd_picker;
 pub use rfd_picker::RfdFilePicker;
 
 /// Mobile fallback: `rfd` ships no Android/iOS dialog backend, so
-/// the picker surface exists but reports unavailable honestly.
+/// the picker surface exists but reports unavailable honestly. A real
+/// unit struct (not a type alias) so value-position construction
+/// `RfdFilePicker` works exactly like the desktop backend.
 #[cfg(all(
     feature = "native-picker",
     any(target_os = "android", target_os = "ios")
 ))]
-pub type RfdFilePicker = UnavailableFilePicker;
+#[derive(Debug, Default)]
+pub struct RfdFilePicker;
+
+#[cfg(all(
+    feature = "native-picker",
+    any(target_os = "android", target_os = "ios")
+))]
+impl NativeFilePicker for RfdFilePicker {
+    fn open_pdf(&self) -> Result<Option<PathBuf>, PlatformError> {
+        UnavailableFilePicker.open_pdf()
+    }
+
+    fn open_identity_file(&self) -> Result<Option<PathBuf>, PlatformError> {
+        UnavailableFilePicker.open_identity_file()
+    }
+
+    fn save_pdf(
+        &self,
+        _suggested_name: &str,
+        _source: &Path,
+    ) -> Result<Option<PathBuf>, PlatformError> {
+        UnavailableFilePicker.save_pdf(_suggested_name, _source)
+    }
+}
 
 /// Build without native dialogs wired in. Fails honestly instead of
 /// pretending a picker opened.

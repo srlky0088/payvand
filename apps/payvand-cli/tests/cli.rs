@@ -395,7 +395,10 @@ fn documents_revise_and_financial_section() {
     let (ok, out) = run_cli(&["documents", "show", "--db", &db_str, "--id", "doc-fin"]);
     assert!(ok, "show after revise failed: {out}");
     assert!(out.contains("بازبینی‌شده"), "show output: {out}");
-    assert!(out.contains("بخش مالی"), "financial must survive revise: {out}");
+    assert!(
+        out.contains("بخش مالی"),
+        "financial must survive revise: {out}"
+    );
 
     let (ok, out) = run_cli(&[
         "documents",
@@ -494,7 +497,10 @@ fn identity_registry_and_visible_signing() {
 
     let (ok, out) = run_cli(&["identity", "list", "--db", &registry_str]);
     assert!(ok, "identity list after unregister failed: {out}");
-    assert!(!out.contains("cli-3"), "unregistered identity listed: {out}");
+    assert!(
+        !out.contains("cli-3"),
+        "unregistered identity listed: {out}"
+    );
 
     let _ = std::fs::remove_dir_all(&dir);
 }

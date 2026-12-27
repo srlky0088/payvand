@@ -183,9 +183,8 @@ fn documents_create(args: &[String]) -> Result<String, String> {
     let currency = flag_value(args, "--currency").unwrap_or_default();
     let terms = flag_value(args, "--terms").unwrap_or_default();
     if !amount.trim().is_empty() || !currency.trim().is_empty() || !terms.trim().is_empty() {
-        document.financial = Some(
-            FinancialTerms::new(amount, currency, terms).map_err(|err| err.to_string())?,
-        );
+        document.financial =
+            Some(FinancialTerms::new(amount, currency, terms).map_err(|err| err.to_string())?);
     }
 
     let store = payvand_storage::JsonFileDocumentStore::new(&db_path);
@@ -624,13 +623,9 @@ fn identity_register(args: &[String]) -> Result<String, String> {
     let password = password_from_env(args)?;
     let der = std::fs::read(&p12_path)
         .map_err(|_| format!("cannot read PKCS#12 file: {}", p12_path.display()))?;
-    let imported = payvand_identity::adapter::import_pkcs12(
-        &id,
-        &der,
-        &password,
-        SystemClock.now_unix(),
-    )
-    .map_err(|err| err.to_string())?;
+    let imported =
+        payvand_identity::adapter::import_pkcs12(&id, &der, &password, SystemClock.now_unix())
+            .map_err(|err| err.to_string())?;
     let registry = payvand_storage::JsonFileIdentityRegistry::new(&db_path);
     let identity = payvand_application::RegisterIdentity { store: &registry }
         .execute(
