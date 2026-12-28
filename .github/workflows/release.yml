@@ -290,13 +290,14 @@ jobs:
             echo "::warning::INSTALL1 rc=$INSTALL_RC :: $(echo "$INSTALL_OUT" | tr '\n' '|')"
             if ! echo "$INSTALL_OUT" | grep -q Success; then sleep 8; INSTALL_RC=0; INSTALL_OUT=$(adb install /tmp/payvand-test.apk 2>&1) || INSTALL_RC=$?; echo "::warning::INSTALL2 rc=$INSTALL_RC :: $(echo "$INSTALL_OUT" | tr '\n' '|')"; fi
             echo "::warning::PMPATH :: $(adb shell pm path org.payvand.app 2>&1 | tr '\n' ' ' || true)"
+            adb logcat -c || true
             START_OUT=$(adb shell am start -n org.payvand.app/android.app.NativeActivity 2>&1 || true)
             echo "::warning::AMSTART :: $(echo "$START_OUT" | tr '\n' '|')"
-            APID=""
-            for i in $(seq 1 24); do APID=$(adb shell pidof org.payvand.app || true); [ -n "$APID" ] && break; sleep 0.5; done
-            echo "::warning::APIDFOUND :: $APID"
-            if [ -n "$APID" ]; then adb root > /dev/null 2>&1 || true; sleep 2; echo "::error::BACKTRACE :: $(adb shell debuggerd -b $APID 2>&1 | head -n 80 | tr '\n' '|' | tail -c 3400)"; echo "::error::PIDLOGS :: $(adb logcat -d 2>/dev/null | grep -w $APID | tail -n 40 | tr '\n' '|' | tail -c 3200)"; fi
-            sleep 9
+            APID=""; POLL=""
+            for i in $(seq 1 40); do P=$(adb shell pidof org.payvand.app || true); POLL="$POLL ${P:-.}"; if [ -n "$P" ]; then APID=$P; break; fi; sleep 0.25; done
+            echo "::warning::PIDPOLL :: $POLL -> APID=$APID"
+            if [ -n "$APID" ]; then adb root > /dev/null 2>&1 || true; sleep 1; echo "::error::BACKTRACE :: $(adb shell debuggerd -b $APID 2>&1 | sed -n '1,120p' | tr '\n' '|' | tail -c 3500)"; echo "::error::PIDLOGS :: $(adb logcat -d 2>/dev/null | grep -w $APID | tail -n 45 | tr '\n' '|' | tail -c 3400)"; fi
+            sleep 8
             PID=$(adb shell pidof org.payvand.app || true)
             echo "payvand pid: $PID"
             echo "::warning::FOCUSED :: $(adb shell dumpsys window windows 2>/dev/null | grep -iE 'mCurrentFocus|mFocusedApp' | head -n 4 | tr '\n' ' ')"
