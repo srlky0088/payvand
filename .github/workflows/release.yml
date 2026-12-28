@@ -236,9 +236,11 @@ jobs:
           sed -i 's/"aarch64-linux-android"/"x86_64-linux-android"/' apps/payvand-app/Cargo.toml
           cargo apk build --manifest-path apps/payvand-app/Cargo.toml --lib --target x86_64-linux-android --features gui,signing > /tmp/apk-build.log 2>&1 || { echo "::error::CARGO APK BUILD FAILED :: $(tail -c 2500 /tmp/apk-build.log | tr '\n' ' ')"; exit 1; }
           tail -5 /tmp/apk-build.log
-          APK=$(find target -name '*.apk' 2>/dev/null | head -n 1 || true)
-          if [ -z "$APK" ]; then APK=$(find apps/payvand-app/target -name '*.apk' 2>/dev/null | head -n 1 || true); fi
+          echo "::warning::APKDIR :: $(find target apps/payvand-app/target -name '*.apk' -exec ls -la {} \; 2>/dev/null | tr '\n' '|' | head -c 900)"
+          APK=$(find target apps/payvand-app/target -name '*.apk' ! -name '*unsigned*' 2>/dev/null | head -n 1 || true)
           test -n "$APK" || { echo "::error::APK NOT FOUND after cargo apk build :: $(ls target 2>/dev/null | head -n 20 | tr '\n' ' ')"; exit 1; }
+          BT=$(ls -d "$ANDROID_HOME"/build-tools/*/ 2>/dev/null | sort -V | tail -n 1)
+          echo "::warning::APKSIGCHK :: apk=$APK :: meta-inf: $(unzip -l "$APK" 2>/dev/null | grep -c META-INF) :: verify: $("$BT/apksigner" verify "$APK" 2>&1 | tr '\n' '|' | head -c 300)"
           cp "$APK" /tmp/payvand-test.apk
           ls -la /tmp/payvand-test.apk
       # reactivecircus/android-emulator-runner v2.38.0
