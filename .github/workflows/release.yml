@@ -145,7 +145,7 @@ jobs:
           WORK=$(mktemp -d)
           unzip -q "$APK" -d "$WORK"
           cp "$NDKLIB/libc++_shared.so" "$WORK/lib/arm64-v8a/"
-          (cd "$WORK" && zip -qr /tmp/payvand-libcxx.apk .)
+          (cd "$WORK" && zip -q0r /tmp/payvand-libcxx.apk .)
           "$BT/zipalign" -f -p 4 /tmp/payvand-libcxx.apk /tmp/payvand-aligned.apk
           "$BT/apksigner" sign --ks "$CARGO_APK_RELEASE_KEYSTORE" --ks-pass pass:android --key-pass pass:android /tmp/payvand-aligned.apk
           "$BT/apksigner" verify /tmp/payvand-aligned.apk
@@ -268,7 +268,7 @@ jobs:
           WORK=$(mktemp -d)
           unzip -q "$APK" -d "$WORK"
           cp "$NDKLIB/libc++_shared.so" "$WORK/lib/x86_64/"
-          (cd "$WORK" && zip -qr /tmp/payvand-libcxx.apk .)
+          (cd "$WORK" && zip -q0r /tmp/payvand-libcxx.apk .)
           "$BT/zipalign" -f -p 4 /tmp/payvand-libcxx.apk /tmp/payvand-aligned.apk || { echo "::error::ZIPALIGN FAILED"; exit 1; }
           "$BT/apksigner" sign --ks /tmp/smoke-debug.keystore --ks-pass pass:android --key-pass pass:android /tmp/payvand-aligned.apk || { echo "::error::APKSIGNER FAILED"; exit 1; }
           cp /tmp/payvand-aligned.apk /tmp/payvand-test.apk
@@ -293,8 +293,8 @@ jobs:
             adb logcat -c || true
             START_OUT=$(adb shell am start -n org.payvand.app/android.app.NativeActivity 2>&1 || true)
             echo "::warning::AMSTART :: $(echo "$START_OUT" | tr '\n' '|')"
-            APID=""; POLL=""
-            for i in $(seq 1 40); do P=$(adb shell pidof org.payvand.app || true); POLL="$POLL ${P:-.}"; if [ -n "$P" ]; then APID=$P; break; fi; sleep 0.25; done
+            APID=""; POLL=""; i=0
+            while [ $i -lt 40 ]; do P=$(adb shell pidof org.payvand.app || true); POLL="$POLL ${P:-.}"; if [ -n "$P" ]; then APID=$P; break; fi; i=$((i+1)); sleep 0.25; done
             echo "::warning::PIDPOLL :: $POLL -> APID=$APID"
             if [ -n "$APID" ]; then adb root > /dev/null 2>&1 || true; sleep 1; echo "::error::BACKTRACE :: $(adb shell debuggerd -b $APID 2>&1 | sed -n '1,120p' | tr '\n' '|' | tail -c 3500)"; echo "::error::PIDLOGS :: $(adb logcat -d 2>/dev/null | grep -w $APID | tail -n 45 | tr '\n' '|' | tail -c 3400)"; fi
             sleep 8
