@@ -186,8 +186,10 @@ jobs:
           su builder -c "cd /tmp/build && makepkg -s --noconfirm --needed" > /tmp/makepkg.log 2>&1 || { echo "::error::MAKEPKG FAILED (exit $?) :: $(tail -c 2500 /tmp/makepkg.log | tr '\n' ' ')"; exit 1; }
           tail -5 /tmp/makepkg.log
           mkdir -p release-assets
-          cp /tmp/build/payvand-*-x86_64.pkg.tar.zst release-assets/payvand-linux-arch-x86_64.pkg.tar.zst || { echo "::error::CP PKG FAILED :: ls-tmp-build: $(ls /tmp/build | tr '\\n' ' ')"; exit 1; }
-          cp /tmp/build/payvand.SRCINFO release-assets/ || { echo "::error::CP SRCINFO FAILED :: ls-tmp-build: $(ls /tmp/build | tr '\\n' ' ')"; exit 1; }
+          PKG=$(ls /tmp/build/*.pkg.tar.zst 2>/dev/null | head -n 1)
+          test -n "$PKG" || { echo "::error::PKG NOT FOUND :: ls-tmp-build: $(ls -la /tmp/build | tr '\n' '|' | head -c 600)"; exit 1; }
+          cp "$PKG" release-assets/payvand-linux-arch-x86_64.pkg.tar.zst || { echo "::error::CP PKG FAILED ($PKG)"; exit 1; }
+          cp /tmp/build/payvand.SRCINFO release-assets/ || { echo "::error::CP SRCINFO FAILED :: ls-tmp-build: $(ls /tmp/build | tr '\n' '|' | head -c 400)"; exit 1; }
           cd release-assets
           sha256sum payvand-linux-arch-x86_64.pkg.tar.zst > payvand-linux-arch-x86_64.pkg.tar.zst.sha256 || { echo "::error::SHA256SUM FAILED"; exit 1; }
           ls -la
@@ -237,7 +239,7 @@ jobs:
           cargo apk build --manifest-path apps/payvand-app/Cargo.toml --lib --target x86_64-linux-android --features gui,signing > /tmp/apk-build.log 2>&1 || { echo "::error::CARGO APK BUILD FAILED :: $(tail -c 2500 /tmp/apk-build.log | tr '\n' ' ')"; exit 1; }
           tail -5 /tmp/apk-build.log
           echo "::warning::APKDIR :: $(find target apps/payvand-app/target -name '*.apk' -exec ls -la {} \; 2>/dev/null | tr '\n' '|' | head -c 900)"
-          APK=$(find target apps/payvand-app/target -name '*.apk' ! -name '*unsigned*' 2>/dev/null | head -n 1 || true)
+          APK=$(find target apps/payvand-app/target -name '*.apk' ! -name '*unsigned*' ! -name '*unaligned*' 2>/dev/null | head -n 1 || true)
           test -n "$APK" || { echo "::error::APK NOT FOUND after cargo apk build :: $(ls target 2>/dev/null | head -n 20 | tr '\n' ' ')"; exit 1; }
           BT=$(ls -d "$ANDROID_HOME"/build-tools/*/ 2>/dev/null | sort -V | tail -n 1)
           echo "::warning::APKSIGCHK :: apk=$APK :: meta-inf: $(unzip -l "$APK" 2>/dev/null | grep -c META-INF) :: verify: $("$BT/apksigner" verify "$APK" 2>&1 | tr '\n' '|' | head -c 300)"
