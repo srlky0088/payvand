@@ -55,6 +55,20 @@ pub fn run_gui() -> Result<(), slint::PlatformError> {
         .map(|template| slint::SharedString::from(template.title))
         .collect();
     ui.set_template_titles(slint::ModelRc::new(slint::VecModel::from(template_titles)));
+    // Phase 6: document-kind selector options, Settings metadata.
+    let kind_options: Vec<slint::SharedString> = GUI_DOC_KINDS
+        .iter()
+        .map(|kind| slint::SharedString::from(payvand_localization::kind_label(kind)))
+        .collect();
+    ui.set_doc_kind_options(slint::ModelRc::new(slint::VecModel::from(kind_options)));
+    ui.set_app_version(env!("CARGO_PKG_VERSION").into());
+    #[cfg(feature = "signing")]
+    {
+        ui.set_build_flavor("کامل — امضا، بررسی اصالت و ذخیره‌سازی محلی فعال است".into());
+        ui.set_database_path(gui_db_path().display().to_string().into());
+    }
+    #[cfg(not(feature = "signing"))]
+    ui.set_build_flavor("پایه — بدون signing؛ امضا و بررسی اصالت غیرفعال‌اند".into());
     ui.set_signature_lines(slint::ModelRc::new(slint::VecModel::from(vec![
         slint::SharedString::from("هنوز سندی بررسی نشده است. از صفحه «بررسی اصالت» شروع کنید."),
     ])));
@@ -99,6 +113,7 @@ pub fn run_gui() -> Result<(), slint::PlatformError> {
     wire_sign_document(&ui);
     wire_toggle_theme(&ui);
     wire_search_changed(&ui, &titles);
+    wire_refresh_preview(&ui);
 
     ui.run()
 }
@@ -163,6 +178,105 @@ fn gui_publish_titles(ui: &AppWindow, titles: &Rc<RefCell<Vec<String>>>) {
         .collect();
     ui.set_document_titles(slint::ModelRc::new(slint::VecModel::from(shared)));
     ui.set_document_count(count);
+}
+
+/// Built-in document kinds offered in the new-document segmented
+/// control, in display order. Index 0 is `DocumentKind::Agreement`,
+/// the historical default, so existing flows are unchanged.
+#[cfg(any(feature = "gui", test))]
+const GUI_DOC_KINDS: [payvand_domain::DocumentKind; 7] = [
+    payvand_domain::DocumentKind::Agreement,
+    payvand_domain::DocumentKind::Commitment,
+    payvand_domain::DocumentKind::Request,
+    payvand_domain::DocumentKind::Consent,
+    payvand_domain::DocumentKind::Declaration,
+    payvand_domain::DocumentKind::Notice,
+    payvand_domain::DocumentKind::Minutes,
+];
+
+/// Map a segmented-control index to a document kind. Out-of-range
+/// indexes (including negatives from an unset control) fall back
+/// to Agreement rather than failing document creation.
+#[cfg(any(feature = "gui", test))]
+fn gui_kind_for_index(index: i32) -> payvand_domain::DocumentKind {
+    let index = usize::try_from(index).unwrap_or(0);
+    GUI_DOC_KINDS
+        .get(index)
+        .cloned()
+        .unwrap_or(payvand_domain::DocumentKind::Agreement)
+}
+
+/// Inverse of [`gui_kind_for_index`]; kinds outside the built-in
+/// list (e.g. custom names) map to the Agreement slot.
+#[cfg(any(feature = "gui", test))]
+fn gui_kind_index(kind: &payvand_domain::DocumentKind) -> i32 {
+    GUI_DOC_KINDS
+        .iter()
+        .position(|candidate| candidate.key() == kind.key())
+        .map_or(0, |position| i32::try_from(position).unwrap_or(0))
+}
+
+/// Maximum laid-out lines shown in the PDF preview pane; the pane
+/// is a confirmation aid, not a full document view.
+#[cfg(any(feature = "gui", test))]
+const GUI_PREVIEW_MAX_LINES: usize = 16;
+
+/// Keep only the first preview lines (see [`GUI_PREVIEW_MAX_LINES`]).
+#[cfg(any(feature = "gui", test))]
+fn gui_preview_take(mut lines: Vec<String>) -> Vec<String> {
+    lines.truncate(GUI_PREVIEW_MAX_LINES);
+    lines
+}
+
+/// Recompute the laid-out PDF text preview for the document being
+/// edited (signing builds use the real deterministic layout).
+#[cfg(all(feature = "gui", feature = "signing"))]
+fn gui_refresh_preview(ui: &AppWindow, body: &str) {
+    let title = ui.get_new_doc_title().to_string();
+    let title = if title.trim().is_empty() {
+        "پیش‌نمایش".to_owned()
+    } else {
+        title
+    };
+    let lines = match payvand_domain::Document::new(
+        "gui-preview",
+        title,
+        ui.get_new_doc_subject().to_string(),
+        gui_kind_for_index(ui.get_new_doc_kind()),
+        body,
+        Vec::new(),
+        SystemClock.now_unix(),
+    ) {
+        Ok(document) => payvand_pdf_create::layout_document(&document, 48).lines,
+        Err(_) => body.lines().map(str::to_owned).collect(),
+    };
+    let shared: Vec<slint::SharedString> = gui_preview_take(lines)
+        .into_iter()
+        .map(Into::into)
+        .collect();
+    ui.set_preview_lines(slint::ModelRc::new(slint::VecModel::from(shared)));
+}
+
+/// Preview fallback for builds without the PDF stack: raw body
+/// lines, capped the same way.
+#[cfg(all(feature = "gui", not(feature = "signing")))]
+fn gui_refresh_preview(ui: &AppWindow, body: &str) {
+    let shared: Vec<slint::SharedString> =
+        gui_preview_take(body.lines().map(str::to_owned).collect())
+            .into_iter()
+            .map(Into::into)
+            .collect();
+    ui.set_preview_lines(slint::ModelRc::new(slint::VecModel::from(shared)));
+}
+
+#[cfg(feature = "gui")]
+fn wire_refresh_preview(ui: &AppWindow) {
+    let ui_handle = ui.as_weak();
+    ui.on_refresh_preview(move |body| {
+        if let Some(ui) = ui_handle.upgrade() {
+            gui_refresh_preview(&ui, &body);
+        }
+    });
 }
 
 #[cfg(feature = "gui")]
@@ -253,7 +367,7 @@ fn wire_create_document(ui: &AppWindow, titles: &Rc<RefCell<Vec<String>>>) {
             format!("gui-{}-{}", stamp.0, stamp.1),
             title.to_string(),
             subject.to_string(),
-            payvand_domain::DocumentKind::Agreement,
+            gui_kind_for_index(ui.get_new_doc_kind()),
             body.to_string(),
             Vec::new(),
             SystemClock.now_unix(),
@@ -357,6 +471,7 @@ fn wire_revise_document(ui: &AppWindow) {
             ui.set_new_doc_terms("".into());
         }
         ui.set_editing_doc_id(document.id.as_str().into());
+        gui_refresh_preview(&ui, &document.body);
         ui.set_selected_page(2);
         ui.set_action_status("در حال ویرایش — ذخیره، نسخه جدید می‌سازد".into());
     });
@@ -404,6 +519,20 @@ fn gui_write_new(path: &std::path::Path, bytes: &[u8]) -> std::io::Result<()> {
         .create_new(true)
         .open(path)?;
     file.write_all(bytes)
+}
+
+/// Persian label for a per-signer overall verification status,
+/// derived with the same predicates the report aggregation uses:
+/// invalid dimension wins, then unknown, otherwise verified.
+#[cfg(all(feature = "gui", feature = "signing"))]
+fn gui_overall_status_fa(signer: &payvand_domain::SignerVerification) -> &'static str {
+    if signer.has_invalid_dimension() {
+        "نامعتبر"
+    } else if signer.has_unknown_dimension() {
+        "ناتمام"
+    } else {
+        "تأییدشده"
+    }
 }
 
 #[cfg(feature = "gui")]
@@ -460,9 +589,10 @@ fn wire_verify_document(ui: &AppWindow) {
                         .iter()
                         .map(|signer| {
                             format!(
-                                "{} — {}",
+                                "{} — {} — {}",
                                 signer.subject_name,
-                                payvand_localization::trust_label(signer.trust)
+                                payvand_localization::trust_label(signer.trust),
+                                gui_overall_status_fa(signer)
                             )
                             .into()
                         })
@@ -703,6 +833,8 @@ fn wire_apply_template(ui: &AppWindow) {
             ui.set_new_doc_title(template.title.into());
             ui.set_new_doc_subject(template.subject.into());
             ui.set_new_doc_body(template.body.into());
+            ui.set_new_doc_kind(gui_kind_index(&template.kind));
+            gui_refresh_preview(&ui, template.body);
         }
     });
 }
@@ -1137,5 +1269,29 @@ mod tests {
     #[test]
     fn headless_report_mentions_payvand() {
         assert!(headless_report().contains("Payvand"));
+    }
+
+    #[test]
+    fn gui_kind_index_round_trip() {
+        for (position, kind) in GUI_DOC_KINDS.iter().enumerate() {
+            let index = i32::try_from(position).unwrap_or(-1);
+            assert_eq!(gui_kind_for_index(index).key(), kind.key());
+            assert_eq!(gui_kind_index(kind), index);
+        }
+    }
+
+    #[test]
+    fn gui_kind_fallbacks_to_agreement() {
+        assert_eq!(gui_kind_for_index(-1).key(), "agreement");
+        assert_eq!(gui_kind_for_index(99).key(), "agreement");
+        let custom = payvand_domain::DocumentKind::Custom("سفارشی".to_owned());
+        assert_eq!(gui_kind_index(&custom), 0);
+    }
+
+    #[test]
+    fn gui_preview_take_caps_lines() {
+        let lines: Vec<String> = (0..40).map(|value| value.to_string()).collect();
+        assert_eq!(gui_preview_take(lines).len(), GUI_PREVIEW_MAX_LINES);
+        assert_eq!(gui_preview_take(Vec::new()), Vec::<String>::new());
     }
 }

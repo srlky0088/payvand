@@ -1,6 +1,13 @@
 // Reusable Payvand Slint components (presentation only).
 // All business logic lives in Rust use-cases; components expose
 // callbacks and properties. No polling, no looping animation.
+//
+// Keyboard contract (docs/UI_UX.md §7/§9): every interactive
+// control owns a zero-size FocusScope that activates on Space or
+// Enter and paints a Theme.focus-ring border while focused, so
+// navigation works for mouse, touch and keyboard users alike.
+// The FocusScope geometry is deliberately empty so it never
+// intercepts pointer events meant for the visible TouchArea.
 
 import { Theme } from "theme.slint";
 
@@ -11,6 +18,8 @@ export component PrimaryButton inherits Rectangle {
 
     height: 38px;
     border-radius: Theme.radius-control;
+    border-width: 2px;
+    border-color: fs.has-focus ? Theme.focus-ring : transparent;
     background: root.enabled ? Theme.accent : Theme.raised;
     accessible-role: button;
     accessible-label: root.text;
@@ -28,13 +37,28 @@ export component PrimaryButton inherits Rectangle {
         }
     }
 
+    fs := FocusScope {
+        x: 0px;
+        y: 0px;
+        width: 0px;
+        height: 0px;
+        enabled: root.enabled;
+        key-pressed(event) => {
+            if (root.enabled && (event.text == " " || event.text == "\n")) {
+                root.clicked();
+                return accept;
+            }
+            return reject;
+        }
+    }
+
     HorizontalLayout {
         alignment: center;
         padding-left: 16px;
         padding-right: 16px;
         Text {
             text: root.text;
-            color: Theme.on-accent;
+            color: root.enabled ? Theme.on-accent : Theme.text-muted;
             font-family: Theme.font-family;
             font-size: 14px;
             font-weight: 600;
@@ -47,18 +71,35 @@ export component PrimaryButton inherits Rectangle {
 export component SecondaryButton inherits Rectangle {
     callback clicked();
     in property <string> text;
+    in property <bool> enabled: true;
 
     height: 38px;
     border-radius: Theme.radius-control;
-    background: Theme.raised;
-    border-width: 1px;
-    border-color: Theme.border;
+    background: touch.pressed && root.enabled ? Theme.surface : Theme.raised;
+    border-width: fs.has-focus ? 2px : 1px;
+    border-color: fs.has-focus ? Theme.focus-ring : Theme.border;
     accessible-role: button;
     accessible-label: root.text;
 
-    TouchArea {
+    touch := TouchArea {
+        enabled: root.enabled;
         clicked => {
             root.clicked();
+        }
+    }
+
+    fs := FocusScope {
+        x: 0px;
+        y: 0px;
+        width: 0px;
+        height: 0px;
+        enabled: root.enabled;
+        key-pressed(event) => {
+            if (root.enabled && (event.text == " " || event.text == "\n")) {
+                root.clicked();
+                return accept;
+            }
+            return reject;
         }
     }
 
@@ -68,9 +109,59 @@ export component SecondaryButton inherits Rectangle {
         padding-right: 16px;
         Text {
             text: root.text;
-            color: Theme.text-primary;
+            color: root.enabled ? Theme.text-primary : Theme.text-muted;
             font-family: Theme.font-family;
             font-size: 14px;
+            horizontal-alignment: center;
+            vertical-alignment: center;
+        }
+    }
+}
+
+export component IconButton inherits Rectangle {
+    callback clicked();
+    in property <string> glyph;
+    in property <string> description;
+    in property <bool> enabled: true;
+
+    width: 40px;
+    height: 38px;
+    border-radius: Theme.radius-control;
+    background: touch.pressed && root.enabled ? Theme.surface : Theme.raised;
+    border-width: fs.has-focus ? 2px : 1px;
+    border-color: fs.has-focus ? Theme.focus-ring : Theme.border;
+    accessible-role: button;
+    accessible-label: root.description;
+
+    touch := TouchArea {
+        enabled: root.enabled;
+        clicked => {
+            root.clicked();
+        }
+    }
+
+    fs := FocusScope {
+        x: 0px;
+        y: 0px;
+        width: 0px;
+        height: 0px;
+        enabled: root.enabled;
+        key-pressed(event) => {
+            if (root.enabled && (event.text == " " || event.text == "\n")) {
+                root.clicked();
+                return accept;
+            }
+            return reject;
+        }
+    }
+
+    HorizontalLayout {
+        alignment: center;
+        Text {
+            text: root.glyph;
+            color: root.enabled ? Theme.text-primary : Theme.text-muted;
+            font-family: Theme.font-family;
+            font-size: 16px;
             horizontal-alignment: center;
             vertical-alignment: center;
         }
@@ -110,13 +201,29 @@ export component NavItem inherits Rectangle {
 
     height: 36px;
     border-radius: Theme.radius-control;
-    background: root.active ? Theme.raised : transparent;
+    background: touch.pressed ? Theme.raised : (root.active ? Theme.raised : transparent);
+    border-width: fs.has-focus ? 2px : 0px;
+    border-color: Theme.focus-ring;
     accessible-role: button;
     accessible-label: root.label;
 
-    TouchArea {
+    touch := TouchArea {
         clicked => {
             root.activated();
+        }
+    }
+
+    fs := FocusScope {
+        x: 0px;
+        y: 0px;
+        width: 0px;
+        height: 0px;
+        key-pressed(event) => {
+            if ((event.text == " " || event.text == "\n")) {
+                root.activated();
+                return accept;
+            }
+            return reject;
         }
     }
 
@@ -149,4 +256,771 @@ export component SectionHeader inherits Text {
     font-size: 16px;
     font-weight: 600;
     horizontal-alignment: right;
+}
+
+// Flat tonal card shell (docs/UI_UX.md §3/§4): surface fill, hairline
+// border, shared radius. Children are supplied by the caller.
+export component Card inherits Rectangle {
+    in property <color> card-background: Theme.surface;
+
+    background: root.card-background;
+    border-radius: Theme.radius-card;
+    border-width: 1px;
+    border-color: Theme.border;
+
+    @children
+}
+
+// Labeled single-line field with hint, error and focus states.
+// `text` is two-way bound to the inner TextInput; `edited` fires
+// on user edits only (never on programmatic sets from Rust).
+// `focus-requests` lets a parent (e.g. the search palette) move
+// keyboard focus here by incrementing a counter.
+export component TextField inherits Rectangle {
+    callback edited(string);
+    in property <string> label: "";
+    in property <string> placeholder: "";
+    in property <string> error-text: "";
+    in property <bool> password: false;
+    in property <bool> multiline: false;
+    in property <bool> field-enabled: true;
+    in property <length> field-height: 38px;
+    in-out property <int> focus-requests: 0;
+    in-out property <string> text <=> input.text;
+
+    background: transparent;
+
+    changed focus-requests => {
+        if (root.focus-requests > 0) {
+            input.focus();
+        }
+    }
+
+    VerticalLayout {
+        spacing: 4px;
+        Text {
+            text: root.label;
+            visible: root.label != "";
+            color: Theme.text-muted;
+            font-family: Theme.font-family;
+            font-size: 12px;
+            horizontal-alignment: right;
+        }
+        Rectangle {
+            height: root.field-height;
+            border-radius: Theme.radius-control;
+            background: Theme.surface;
+            border-width: input.has-focus ? 2px : 1px;
+            border-color: root.error-text != "" ? Theme.error : (input.has-focus ? Theme.focus-ring : Theme.border);
+
+            HorizontalLayout {
+                padding-left: 10px;
+                padding-right: 10px;
+                input := TextInput {
+                    input-type: root.password ? InputType.password : InputType.text;
+                    enabled: root.field-enabled;
+                    horizontal-alignment: right;
+                    vertical-alignment: root.multiline ? TextVerticalAlignment.top : TextVerticalAlignment.center;
+                    color: Theme.text-primary;
+                    font-family: Theme.font-family;
+                    font-size: 14px;
+                    accessible-role: text-input;
+                    accessible-label: root.label != "" ? root.label : root.placeholder;
+                    edited => {
+                        root.edited(input.text);
+                    }
+                }
+            }
+
+            Text {
+                x: 10px;
+                y: 0px;
+                width: parent.width - 20px;
+                height: parent.height;
+                text: root.placeholder;
+                visible: input.text == "" && root.placeholder != "";
+                color: Theme.text-muted;
+                font-family: Theme.font-family;
+                font-size: 12px;
+                horizontal-alignment: right;
+                vertical-alignment: center;
+            }
+        }
+        Text {
+            text: root.error-text;
+            visible: root.error-text != "";
+            color: Theme.error;
+            font-family: Theme.font-family;
+            font-size: 11px;
+            horizontal-alignment: right;
+        }
+    }
+}
+
+// Taller text-entry variant for document bodies (docs/UI_UX.md §7).
+export component MultilineField inherits TextField {
+    field-height: 150px;
+    multiline: true;
+}
+
+// Single-choice segmented selector (docs/UI_UX.md §6): document kind
+// on the new-document page. Selection is two-way bound; `picked`
+// fires on user taps/keys only.
+export component SegmentedControl inherits Rectangle {
+    callback picked(int);
+    in property <[string]> options: [];
+    in-out property <int> selected-index: 0;
+
+    height: 38px;
+    border-radius: Theme.radius-control;
+    background: Theme.surface;
+    border-width: 1px;
+    border-color: Theme.border;
+
+    HorizontalLayout {
+        padding: 3px;
+        spacing: 3px;
+        for option[idx] in root.options: Rectangle {
+            horizontal-stretch: 1;
+            border-radius: 6px;
+            background: root.selected-index == idx ? Theme.raised : transparent;
+            border-width: seg-fs.has-focus ? 2px : 1px;
+            border-color: seg-fs.has-focus ? Theme.focus-ring : (root.selected-index == idx ? Theme.accent-text : transparent);
+            accessible-role: button;
+            accessible-label: option;
+
+            TouchArea {
+                clicked => {
+                    root.selected-index = idx;
+                    root.picked(idx);
+                }
+            }
+
+            seg-fs := FocusScope {
+                x: 0px;
+                y: 0px;
+                width: 0px;
+                height: 0px;
+                key-pressed(event) => {
+                    if ((event.text == " " || event.text == "\n")) {
+                        root.selected-index = idx;
+                        root.picked(idx);
+                        return accept;
+                    }
+                    return reject;
+                }
+            }
+
+            HorizontalLayout {
+                alignment: center;
+                Text {
+                    text: option;
+                    color: root.selected-index == idx ? Theme.accent-text : Theme.text-muted;
+                    font-family: Theme.font-family;
+                    font-size: 13px;
+                    horizontal-alignment: center;
+                    vertical-alignment: center;
+                }
+            }
+        }
+    }
+}
+
+// One row in the document library: title opens the document, the
+// trailing button starts a new revision (docs/UI_UX.md §6).
+export component DocumentListItem inherits Rectangle {
+    callback opened();
+    callback revise-requested();
+    in property <string> title;
+
+    height: 56px;
+    border-radius: Theme.radius-card;
+    background: Theme.surface;
+    border-width: fs.has-focus ? 2px : 1px;
+    border-color: fs.has-focus ? Theme.focus-ring : Theme.border;
+    accessible-role: button;
+    accessible-label: root.title;
+
+    TouchArea {
+        clicked => {
+            root.opened();
+        }
+    }
+
+    fs := FocusScope {
+        x: 0px;
+        y: 0px;
+        width: 0px;
+        height: 0px;
+        key-pressed(event) => {
+            if ((event.text == " " || event.text == "\n")) {
+                root.opened();
+                return accept;
+            }
+            return reject;
+        }
+    }
+
+    HorizontalLayout {
+        padding-left: 12px;
+        padding-right: 12px;
+        padding-top: 6px;
+        padding-bottom: 6px;
+        spacing: 8px;
+        Text {
+            text: root.title;
+            horizontal-stretch: 1;
+            color: Theme.text-primary;
+            font-family: Theme.font-family;
+            font-size: 14px;
+            horizontal-alignment: right;
+            vertical-alignment: center;
+        }
+        SecondaryButton {
+            width: 110px;
+            text: "نسخه جدید";
+            clicked => {
+                root.revise-requested();
+            }
+        }
+    }
+}
+
+// Centered muted placeholder when a list has no content yet.
+export component EmptyState inherits Rectangle {
+    in property <string> message;
+
+    background: transparent;
+
+    VerticalLayout {
+        alignment: center;
+        padding-top: 16px;
+        padding-bottom: 16px;
+        padding-left: 12px;
+        padding-right: 12px;
+        Text {
+            text: root.message;
+            color: Theme.text-muted;
+            font-family: Theme.font-family;
+            font-size: 13px;
+            horizontal-alignment: center;
+            wrap: word-wrap;
+        }
+    }
+}
+
+// One independent signer/verifier outcome line (docs/UI_UX.md §6):
+// the heading already carries subject, trust and overall status
+// composed by Rust; this row only presents it.
+export component VerificationResultRow inherits Rectangle {
+    in property <string> heading;
+
+    background: Theme.surface;
+    border-radius: Theme.radius-card;
+    border-width: 1px;
+    border-color: Theme.border;
+
+    HorizontalLayout {
+        padding: 12px;
+        Text {
+            text: root.heading;
+            horizontal-stretch: 1;
+            color: Theme.text-primary;
+            font-family: Theme.font-family;
+            font-size: 13px;
+            horizontal-alignment: right;
+            vertical-alignment: center;
+            wrap: word-wrap;
+        }
+    }
+}
+
+// Stack of verification rows with an empty state.
+export component SignatureList inherits VerticalLayout {
+    in property <[string]> lines: [];
+    in property <string> empty-text: "";
+
+    spacing: 8px;
+
+    for line in root.lines: VerificationResultRow {
+        heading: line;
+    }
+    if root.lines.length == 0: EmptyState {
+        message: root.empty-text;
+    }
+}
+
+// Laid-out text preview pane. Rust supplies logical lines from the
+// deterministic PDF text layout; visual bidi/PDF rendering stays
+// with the PDF adapter (docs/UI_UX.md §8 pre-sign confirmation aid).
+export component PDFPreviewPane inherits Rectangle {
+    in property <string> title: "پیش‌نمایش";
+    in property <[string]> lines: [];
+
+    background: Theme.surface;
+    border-radius: Theme.radius-card;
+    border-width: 1px;
+    border-color: Theme.border;
+
+    VerticalLayout {
+        padding: 14px;
+        spacing: 6px;
+        Text {
+            text: root.title;
+            color: Theme.text-primary;
+            font-family: Theme.font-family;
+            font-size: 13px;
+            font-weight: 600;
+            horizontal-alignment: right;
+        }
+        if root.lines.length == 0: Text {
+            text: "متن سند را بنویسید تا چیدمان PDF در اینجا دیده شود.";
+            color: Theme.text-muted;
+            font-family: Theme.font-family;
+            font-size: 12px;
+            horizontal-alignment: right;
+            wrap: word-wrap;
+        }
+        for line in root.lines: Text {
+            text: line;
+            color: Theme.text-primary;
+            font-family: Theme.font-family;
+            font-size: 12px;
+            horizontal-alignment: right;
+        }
+    }
+}
+
+// Transient bottom notification. The parent increments
+// `show-count` whenever a new status message arrives; the toast
+// shows itself and hides after a fixed interval (no polling —
+// a one-shot Timer, removed from view afterwards).
+export component Toast inherits Rectangle {
+    in property <string> message: "";
+    in property <int> show-count: 0;
+
+    visible: false;
+    height: 46px;
+    border-radius: Theme.radius-card;
+    background: Theme.raised;
+    border-width: 1px;
+    border-color: Theme.border;
+
+    changed show-count => {
+        if (root.show-count > 0) {
+            root.visible = true;
+            hide-timer.start();
+        }
+    }
+
+    hide-timer := Timer {
+        interval: 4000ms;
+        running: false;
+        triggered => {
+            root.visible = false;
+        }
+    }
+
+    HorizontalLayout {
+        padding-left: 16px;
+        padding-right: 16px;
+        Text {
+            text: root.message;
+            horizontal-stretch: 1;
+            color: Theme.text-primary;
+            font-family: Theme.font-family;
+            font-size: 13px;
+            horizontal-alignment: center;
+            vertical-alignment: center;
+            wrap: word-wrap;
+        }
+    }
+}
+
+// Modal confirmation dialog (docs/UI_UX.md §7): scrim tap or Esc
+// cancels; the caller owns visibility and the pending action.
+export component Dialog inherits Rectangle {
+    callback confirmed();
+    callback cancelled();
+    in property <string> title: "";
+    in property <string> message: "";
+    in property <string> confirm-text: "تأیید";
+    in property <string> cancel-text: "انصراف";
+
+
+    Rectangle {
+        x: 0px;
+        y: 0px;
+        width: root.width;
+        height: root.height;
+        background: #80000000;
+        TouchArea {
+            clicked => {
+                root.cancelled();
+            }
+        }
+    }
+
+    FocusScope {
+        x: 0px;
+        y: 0px;
+        width: root.width;
+        height: root.height;
+        key-pressed(event) => {
+            if (event.text == "\u{001b}") {
+                root.cancelled();
+                return accept;
+            }
+            return reject;
+        }
+
+        VerticalLayout {
+            alignment: center;
+            HorizontalLayout {
+                alignment: center;
+                Rectangle {
+                    width: min(380px, root.width - 48px);
+                    background: Theme.surface;
+                    border-radius: Theme.radius-card;
+                    border-width: 1px;
+                    border-color: Theme.border;
+
+                    VerticalLayout {
+                        padding: 18px;
+                        spacing: 12px;
+                        Text {
+                            text: root.title;
+                            color: Theme.text-primary;
+                            font-family: Theme.font-family;
+                            font-size: 16px;
+                            font-weight: 600;
+                            horizontal-alignment: right;
+                        }
+                        Text {
+                            text: root.message;
+                            color: Theme.text-muted;
+                            font-family: Theme.font-family;
+                            font-size: 13px;
+                            horizontal-alignment: right;
+                            wrap: word-wrap;
+                        }
+                        HorizontalLayout {
+                            alignment: end;
+                            spacing: 10px;
+                            SecondaryButton {
+                                text: root.cancel-text;
+                                clicked => {
+                                    root.cancelled();
+                                }
+                            }
+                            PrimaryButton {
+                                text: root.confirm-text;
+                                clicked => {
+                                    root.confirmed();
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+        }
+    }
+}
+
+// Mobile "more" bottom sheet (docs/UI_UX.md §5): secondary
+// destinations that do not fit the four-slot bottom bar.
+export component BottomSheet inherits Rectangle {
+    callback selected(int);
+    in property <int> active-page: 0;
+
+    background: Theme.panel;
+    border-radius: Theme.radius-card;
+    border-width: 1px;
+    border-color: Theme.border;
+
+    VerticalLayout {
+        padding: 14px;
+        spacing: 6px;
+        Text {
+            text: "بیشتر";
+            color: Theme.text-primary;
+            font-family: Theme.font-family;
+            font-size: 15px;
+            font-weight: 600;
+            horizontal-alignment: right;
+        }
+        NavItem {
+            label: "امضاها";
+            active: root.active-page == 3;
+            activated => {
+                root.selected(3);
+            }
+        }
+        NavItem {
+            label: "بررسی اصالت";
+            active: root.active-page == 4;
+            activated => {
+                root.selected(4);
+            }
+        }
+        NavItem {
+            label: "هویت‌های من";
+            active: root.active-page == 5;
+            activated => {
+                root.selected(5);
+            }
+        }
+        NavItem {
+            label: "مخاطبان مورد اعتماد";
+            active: root.active-page == 6;
+            activated => {
+                root.selected(6);
+            }
+        }
+        NavItem {
+            label: "تنظیمات";
+            active: root.active-page == 7;
+            activated => {
+                root.selected(7);
+            }
+        }
+    }
+}
+
+component MobileNavItem inherits Rectangle {
+    callback activated();
+    in property <string> label;
+    in property <bool> active: false;
+
+    horizontal-stretch: 1;
+    border-radius: 14px;
+    background: root.active ? Theme.raised : transparent;
+    border-width: fs.has-focus ? 2px : 0px;
+    border-color: Theme.focus-ring;
+    accessible-role: button;
+    accessible-label: root.label;
+
+    TouchArea {
+        clicked => {
+            root.activated();
+        }
+    }
+
+    fs := FocusScope {
+        x: 0px;
+        y: 0px;
+        width: 0px;
+        height: 0px;
+        key-pressed(event) => {
+            if ((event.text == " " || event.text == "\n")) {
+                root.activated();
+                return accept;
+            }
+            return reject;
+        }
+    }
+
+    VerticalLayout {
+        alignment: center;
+        Text {
+            text: root.label;
+            color: root.active ? Theme.accent-text : Theme.text-muted;
+            font-family: Theme.font-family;
+            font-size: 12px;
+            horizontal-alignment: center;
+            vertical-alignment: center;
+        }
+    }
+}
+
+// Floating rounded mobile bottom navigation (docs/UI_UX.md §5):
+// three primary destinations plus the "more" sheet opener.
+export component MobileBottomNav inherits Rectangle {
+    callback selected(int);
+    callback more-clicked();
+    in property <int> active-page: 0;
+
+    height: 62px;
+    border-radius: 20px;
+    background: Theme.panel;
+    border-width: 1px;
+    border-color: Theme.border;
+
+    HorizontalLayout {
+        padding: 8px;
+        spacing: 6px;
+        MobileNavItem {
+            label: "نمای کلی";
+            active: root.active-page == 0;
+            activated => {
+                root.selected(0);
+            }
+        }
+        MobileNavItem {
+            label: "اسناد";
+            active: root.active-page == 1;
+            activated => {
+                root.selected(1);
+            }
+        }
+        MobileNavItem {
+            label: "سند جدید";
+            active: root.active-page == 2;
+            activated => {
+                root.selected(2);
+            }
+        }
+        MobileNavItem {
+            label: "بیشتر";
+            active: root.active-page >= 3;
+            activated => {
+                root.more-clicked();
+            }
+        }
+    }
+}
+
+component PaletteRow inherits Rectangle {
+    callback picked();
+    in property <string> label;
+
+    height: 36px;
+    border-radius: Theme.radius-control;
+    background: touch.pressed ? Theme.raised : transparent;
+    border-width: fs.has-focus ? 2px : 0px;
+    border-color: Theme.focus-ring;
+    accessible-role: button;
+    accessible-label: root.label;
+
+    touch := TouchArea {
+        clicked => {
+            root.picked();
+        }
+    }
+
+    fs := FocusScope {
+        x: 0px;
+        y: 0px;
+        width: 0px;
+        height: 0px;
+        key-pressed(event) => {
+            if ((event.text == " " || event.text == "\n")) {
+                root.picked();
+                return accept;
+            }
+            return reject;
+        }
+    }
+
+    HorizontalLayout {
+        padding-left: 10px;
+        padding-right: 10px;
+        Text {
+            text: root.label;
+            horizontal-stretch: 1;
+            color: Theme.text-primary;
+            font-family: Theme.font-family;
+            font-size: 13px;
+            horizontal-alignment: right;
+            vertical-alignment: center;
+        }
+    }
+}
+
+// Ctrl+K command palette (docs/UI_UX.md §4): quick search over
+// documents (filtered in Rust via `query`) plus fixed page
+// commands. Esc or scrim tap closes; the parent clears the query.
+export component SearchPalette inherits Rectangle {
+    callback document-picked(string);
+    callback command-picked(int);
+    callback closed();
+    in property <[string]> titles: [];
+    in-out property <string> query: "";
+    in property <int> focus-requests: 0;
+
+
+    Rectangle {
+        x: 0px;
+        y: 0px;
+        width: root.width;
+        height: root.height;
+        background: #80000000;
+        TouchArea {
+            clicked => {
+                root.closed();
+            }
+        }
+    }
+
+    FocusScope {
+        x: 0px;
+        y: 0px;
+        width: root.width;
+        height: root.height;
+        key-pressed(event) => {
+            if (event.text == "\u{001b}") {
+                root.closed();
+                return accept;
+            }
+            return reject;
+        }
+
+        VerticalLayout {
+            padding-top: 56px;
+            HorizontalLayout {
+                alignment: center;
+                Rectangle {
+                    width: min(520px, root.width - 32px);
+                    background: Theme.panel;
+                    border-radius: Theme.radius-card;
+                    border-width: 1px;
+                    border-color: Theme.border;
+
+                    VerticalLayout {
+                        padding: 12px;
+                        spacing: 6px;
+                        TextField {
+                            placeholder: "جست‌وجو در اسناد و فرمان‌ها…";
+                            text <=> root.query;
+                            focus-requests: root.focus-requests;
+                        }
+                        Text {
+                            text: "فرمان‌ها";
+                            color: Theme.text-muted;
+                            font-family: Theme.font-family;
+                            font-size: 11px;
+                            horizontal-alignment: right;
+                        }
+                        for cmd[idx] in ["نمای کلی", "اسناد", "سند جدید", "امضاها", "بررسی اصالت", "هویت‌های من", "مخاطبان مورد اعتماد", "تنظیمات"]: PaletteRow {
+                            label: cmd;
+                            picked => {
+                                root.command-picked(idx);
+                            }
+                        }
+                        Text {
+                            text: "اسناد";
+                            color: Theme.text-muted;
+                            font-family: Theme.font-family;
+                            font-size: 11px;
+                            horizontal-alignment: right;
+                        }
+                        if root.titles.length == 0: Text {
+                            text: "نتیجه‌ای برای جست‌وجو نیست.";
+                            color: Theme.text-muted;
+                            font-family: Theme.font-family;
+                            font-size: 12px;
+                            horizontal-alignment: right;
+                        }
+                        for doc-title[idx] in root.titles: PaletteRow {
+                            visible: idx < 8;
+                            label: doc-title;
+                            picked => {
+                                root.document-picked(doc-title);
+                            }
+                        }
+                    }
+                }
+            }
+        }
+    }
 }

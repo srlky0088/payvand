@@ -18,6 +18,10 @@ export global Theme {
     out property <color> text-primary: dark ? #EEF4F0 : #101713;
     out property <color> text-muted: dark ? #8D9A92 : #5C6A62;
     out property <color> accent-text: dark ? #24EA87 : #067A43;
+    // Keyboard focus ring (docs/UI_UX.md §7/§9): same hues as
+    // accent-text, kept as a separate token so focus visibility
+    // can evolve independently of text accent.
+    out property <color> focus-ring: dark ? #24EA87 : #067A43;
 
     out property <color> error: dark ? #FF6B6B : #C62F3B;
     out property <color> warning: dark ? #F5C451 : #8A6100;

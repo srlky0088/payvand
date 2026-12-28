@@ -4500,6 +4500,7 @@ dependencies = [
  "payvand-identity",
  "payvand-localization",
  "payvand-pdf",
+ "payvand-pdf-create",
  "payvand-platform",
  "payvand-storage",
  "slint",
