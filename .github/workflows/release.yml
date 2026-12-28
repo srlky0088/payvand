@@ -262,7 +262,7 @@ jobs:
             echo "::warning::INSTALL1 rc=$INSTALL_RC :: $(echo "$INSTALL_OUT" | tr '\n' '|')"
             if ! echo "$INSTALL_OUT" | grep -q Success; then sleep 8; INSTALL_RC=0; INSTALL_OUT=$(adb install /tmp/payvand-test.apk 2>&1) || INSTALL_RC=$?; echo "::warning::INSTALL2 rc=$INSTALL_RC :: $(echo "$INSTALL_OUT" | tr '\n' '|')"; fi
             echo "::warning::PMPATH :: $(adb shell pm path org.payvand.app 2>&1 | tr '\n' ' ' || true)"
-            START_OUT=$(adb shell am start -W -n org.payvand.app/android.app.NativeActivity 2>&1 || true)
+            START_OUT=$(adb shell am start -n org.payvand.app/android.app.NativeActivity 2>&1 || true)
             echo "::warning::AMSTART :: $(echo "$START_OUT" | tr '\n' '|')"
             echo "::warning::PIDIMMEDIATE :: $(adb shell pidof org.payvand.app || true)"
             sleep 15
@@ -273,7 +273,8 @@ jobs:
             adb pull /sdcard/payvand-screen.png ./payvand-screen.png || true
             adb logcat -d > logcat.txt || true
             echo "::warning::SCREENSHOT :: $(ls -la payvand-screen.png 2>&1)"
-            echo "::error::FILTEREDLOGCAT :: $(adb logcat -d 2>/dev/null | grep -iE 'payvand|AndroidRuntime|FATAL|signal 11|tombstone|slint' | tail -n 35 | tail -c 2800 | tr '\n' ' ')"
+            echo "::error::FILTEREDLOGCAT :: $(adb logcat -d 2>/dev/null | grep -v TombstoneManager | grep -iE 'payvand|AndroidRuntime|FATAL|signal|slint|panic|DEBUG|START u0|crash' | tail -n 70 | tail -c 3800 | tr '\n' ' ')"
+            echo "::warning::ACTIVITY :: $(adb shell dumpsys activity activities 2>/dev/null | grep -iE 'payvand|mResumedActivity|topResumedActivity' | head -n 6 | tr '\n' ' ')"
             if [ -z "$PID" ]; then echo "::error::PAYVAND PROCESS NOT RUNNING AFTER LAUNCH"; exit 1; fi
       - name: Upload smoke evidence (screenshot + logcat)
         if: always()
