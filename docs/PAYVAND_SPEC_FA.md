@@ -29,11 +29,11 @@ Payvand باید در حالت عادی بدون اینترنت، حساب کا�
 پلتفرم‌های الزامی:
 - Windows x86_64؛
 - Linux x86_64، با اولویت بسیار بالا برای Arch Linux و مشتقات آن مانند Mabox/Manjaro؛
-- macOS (Apple Silicon و در صورت امکان Intel)؛
-- Android arm64؛
-- iOS arm64.
+- Android arm64-v8a.
 
-رابط کاربری باید یکپارچه و native-compiled باشد. برنامه نباید WebView، مرورگر تعبیه‌شده، Electron، Tauri، HTML/CSS/JavaScript یا سرور محلی داشته باشد.
+macOS و iOS فعلاً از دامنه فعال توسعه خارج هستند و تا تصمیم جدید مالک پروژه نباید برای آن‌ها زمان توسعه یا Workflow انتشار ایجاد شود.
+
+رابط کاربری باید برای هر سیستم‌عامل با API و کنترل‌های بومی همان سیستم ساخته شود: GTK4 و Rust برای Linux، Win32 و Rust برای Windows، و Android Views با یک پوسته بسیار نازک Java برای Android. تمام منطق محصول، رمزنگاری، اسناد و امضا در هسته Rust باقی می‌ماند و رابط Android از طریق JNI به آن متصل می‌شود. برنامه نباید WebView، مرورگر تعبیه‌شده، Electron، Tauri، Flutter، Qt، .NET، Jetpack Compose یا سرور محلی داشته باشد.
 
 ## 3. اصول محصول
 

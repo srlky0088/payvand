@@ -22,8 +22,8 @@ Supported document intents:
 Document intent, optional legal classification, and optional financial section are separate concepts. No amount, currency, invoice, payment, wallet, donor, or transaction field is mandatory.
 
 ## 2. Platforms and operation
-Required targets: Windows x86_64, Linux x86_64 (Arch release-critical), macOS Apple Silicon (Intel when feasible), Android arm64, and iOS arm64.
-- Native compiled Rust application; no browser, WebView, web app, Electron, Tauri, Node, or local HTTP server.
+Active required targets: Windows x86_64, Linux x86_64 (Arch Linux release-critical), and Android arm64-v8a. macOS and iOS are deferred and must not consume implementation/release effort until the owner reopens that scope.
+- Native per-platform front ends over the shared Rust engine: GTK 4/gtk4-rs on Linux, Win32/windows-rs on Windows, and a thin Java Android Activity/View shell with a Rust JNI bridge on Android. No browser, WebView, Electron, Tauri, Node, or local HTTP server.
 - Default offline. No registration/account or central Payvand server.
 - Identity creation, local signing, and cryptographic verification work without network.
 - Network is optional and limited to TSA, OCSP/CRL, or CA functions after explicit user action.
@@ -102,7 +102,7 @@ Never include P12, private key, passwords, recovery secrets, or plaintext secret
 5. PAdES signing; multiple signatures.
 6. Local verification.
 7. Evidence export.
-8. Native GUI, offline storage, Windows/Linux/Arch/macOS/Android/iOS build pipeline.
+8. Native GUI, offline storage, Windows/Linux/Arch/Android build and release pipeline.
 
 Later, after MVP: CA-backed identities, TSA, OCSP/CRL, B-LT/B-LTA, hardware tokens/PKCS#11, encrypted sync, advanced template designer.
 

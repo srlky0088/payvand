@@ -1,6 +1,6 @@
 # ADR-0001: Keep Rust + Slint; do not adopt Rattle for Payvand
 
-- Status: Accepted
+- Status: Superseded in part by ADR-0002 (2026-12-29); Rust core decision remains accepted
 - Date: 2026-12-25
 - Decision owners: Payvand project owner
 - Scope: implementation language and GUI toolkit
@@ -66,3 +66,8 @@ A future proposal must demonstrate, not merely claim:
 - practical GUI and PDF/crypto library integration;
 - reproducible builds and measured package/resource performance;
 - no regression in interoperability, privacy, security, or Arch packaging.
+
+
+## Supersession note (2026-12-29)
+
+ADR-0002 supersedes the Slint GUI choice and the former five-platform GUI scope. Rust remains the application/domain/security core. The active UI targets are now Windows x86_64, Linux x86_64 (Arch first-class), and Android arm64-v8a, each with a platform-native front end. This document remains the historical record of why Rattle was not adopted; its decision not to use Anthropic Rattle or Rattle Native remains in force.

@@ -10,10 +10,7 @@ engineering, and a command-line front end.
 
 > **Repository scope (2026-12-28):** by maintainer decision this
 > repository now contains only the Rust core engine and its CLI.
-> The former Slint GUI application, platform packaging
-> (Android/iOS/Arch), and GitHub Actions release pipelines were
-> removed, and the v1.0.0–v1.0.3 GitHub releases/tags were
-> deleted. Full architecture: [`docs/ARCHITECTURE.md`](docs/ARCHITECTURE.md).
+> The former Slint GUI application and release pipelines were removed. The current native GUI plan targets Windows x86_64, Linux x86_64 (Arch first-class), and Android arm64-v8a; macOS/iOS are deferred. The GUI is not implemented yet; see the native GUI architecture, agent implementation guide, UI/UX design system, and build/release guide. Full architecture: [`docs/ARCHITECTURE.md`](docs/ARCHITECTURE.md).
 
 ## Highlights
 
@@ -91,7 +88,13 @@ the full layering, flows, feature matrix, and engineering rules.
 
 | Document | Contents |
 |---|---|
-| [`docs/ARCHITECTURE.md`](docs/ARCHITECTURE.md) | Complete implementation architecture: crates, layers, flows, storage, PDF/crypto engineering, features, build/test |
+| [`docs/ARCHITECTURE.md`](docs/ARCHITECTURE.md) | Rust core architecture: crates, layers, flows, storage, PDF/crypto engineering, features, build/test |
+| [`AGENTS.md`](AGENTS.md) | Mandatory instructions for coding agents |
+| [`docs/GUI_ARCHITECTURE.md`](docs/GUI_ARCHITECTURE.md) | Native Windows/Linux/Android UI architecture |
+| [`docs/GUI_IMPLEMENTATION_GUIDE.md`](docs/GUI_IMPLEMENTATION_GUIDE.md) | Phases, visual QA and implementation acceptance gates |
+| [`docs/UI_UX.md`](docs/UI_UX.md) | Shared Persian-first UI design system |
+| [`docs/BUILD_AND_RELEASE.md`](docs/BUILD_AND_RELEASE.md) | Linux/Arch, Windows and Android build/package/release guide |
+| [`docs/adr/0002-native-platform-ui.md`](docs/adr/0002-native-platform-ui.md) | Accepted decision for native per-platform front ends |
 | [`docs/SPEC.md`](docs/SPEC.md) | Product and functional specification (English) |
 | [`docs/PAYVAND_SPEC_FA.md`](docs/PAYVAND_SPEC_FA.md) | Product specification (Persian) |
 | [`docs/SECURITY.md`](docs/SECURITY.md) | Security specification and threat model |
