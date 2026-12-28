@@ -276,6 +276,7 @@ jobs:
             adb pull /sdcard/payvand-screen.png ./payvand-screen.png || true
             adb logcat -d > logcat.txt || true
             echo "::warning::SCREENSHOT :: $(ls -la payvand-screen.png 2>&1)"
+            echo "::error::CRASHHEAD :: $(adb logcat -d 2>/dev/null | grep -A45 'FATAL EXCEPTION' | head -n 50 | tr '\n' '|' | tail -c 3400)"
             echo "::error::FILTEREDLOGCAT :: $(adb logcat -d 2>/dev/null | grep -v TombstoneManager | grep -v AppsFilter | grep -iE 'payvand|AndroidRuntime|FATAL EXCEPTION|signal 1[16]|tombstone|slint|panic' | tail -n 50 | tail -c 3400 | tr '\n' ' ')"
             echo "::warning::ACTIVITY :: $(adb shell dumpsys activity activities 2>/dev/null | grep -iE 'payvand|mResumedActivity|topResumedActivity' | head -n 6 | tr '\n' ' ')"
             if [ -z "$PID" ]; then echo "::error::PAYVAND PROCESS NOT RUNNING AFTER LAUNCH"; exit 1; fi
