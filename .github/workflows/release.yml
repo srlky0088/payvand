@@ -311,14 +311,9 @@ jobs:
             adb logcat -c || true
             START_OUT=$(adb shell am start -n org.payvand.app/android.app.NativeActivity 2>&1 || true)
             echo "::warning::AMSTART :: $(echo "$START_OUT" | tr '\n' '|')"
-            get_app_pid() { adb shell ps -A 2>/dev/null | grep org.payvand.app | head -n 1 | sed 's/^[^0-9]*//' | cut -d' ' -f1; }
-            sleep 3; PA=$(get_app_pid)
-            sleep 5; PB=$(get_app_pid)
-            echo "::warning::PIDCHECKS :: +3s=${PA:-none} +8s=${PB:-none} :: ps: $(adb shell ps -A 2>/dev/null | grep org.payvand.app | tr '\n' '|' | head -c 250)"
-            if [ -n "$PB" ]; then adb root > /dev/null 2>&1 || true; sleep 1; echo "::warning::BACKTRACE :: $(adb shell debuggerd -b $PB 2>&1 | sed -n '1,40p' | tr '\n' '|' | tail -c 2000)"; fi
-            PID=$PB
-            if [ -z "$PID" ]; then sleep 2; PID=$(get_app_pid); fi
-            echo "payvand pid: $PID"
+            sleep 3; echo "::warning::PS3 :: $(adb shell ps -A 2>/dev/null | grep org.payvand.app | tr '\n' '|' | head -c 200)"
+            sleep 5; echo "::warning::PS8 :: $(adb shell ps -A 2>/dev/null | grep org.payvand.app | tr '\n' '|' | head -c 200)"
+            sleep 2
             echo "::warning::FOCUSED :: $(adb shell dumpsys window windows 2>/dev/null | grep -iE 'mCurrentFocus|mFocusedApp' | head -n 4 | tr '\n' ' ')"
             adb shell screencap -p /sdcard/payvand-screen.png || true
             adb pull /sdcard/payvand-screen.png ./payvand-screen.png || true
@@ -327,9 +322,9 @@ jobs:
             echo "::error::CRASHHEAD :: $(adb logcat -d 2>/dev/null | grep -A45 'FATAL EXCEPTION' | head -n 50 | tr '\n' '|' | head -c 3400)"
             echo "::error::FILTEREDLOGCAT :: $(adb logcat -d 2>/dev/null | grep -v TombstoneManager | grep -v AppsFilter | grep -iE 'payvand|AndroidRuntime|FATAL EXCEPTION|signal 1[16]|tombstone|slint|panic' | tail -n 50 | tail -c 3400 | tr '\n' ' ')"
             echo "::warning::ACTIVITY :: $(adb shell dumpsys activity activities 2>/dev/null | grep -iE 'payvand|mResumedActivity|topResumedActivity' | head -n 6 | tr '\n' ' ')"
-            TOPRESUMED=$(adb shell dumpsys activity activities 2>/dev/null | grep -m 1 topResumedActivity || true)
+            TOPRESUMED=$(adb shell dumpsys activity activities 2>/dev/null | grep topResumedActivity | head -n 1 || true)
             echo "::warning::TOPRESUMED :: $TOPRESUMED"
-            if [ -z "$PID" ] && ! echo "$TOPRESUMED" | grep -q "org.payvand.app"; then echo "::error::PAYVAND PROCESS NOT RUNNING AFTER LAUNCH"; exit 1; fi
+            if ! echo "$TOPRESUMED" | grep -q "org.payvand.app"; then echo "::error::PAYVAND NOT TOP-RESUMED AFTER LAUNCH"; exit 1; fi
       - name: Upload smoke evidence (screenshot + logcat)
         if: always()
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
