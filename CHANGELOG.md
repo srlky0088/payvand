@@ -4,6 +4,26 @@ All notable changes to Payvand are documented in this file.
 The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and the project aims to follow [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [1.0.3] — 2026-12-28
+
+### Changed
+
+- Complete responsive UI overhaul following the ZED Pay reference
+  (docs/UI_UX.md). One layout tree now adapts by window width on
+  every platform (Android/Linux/Windows/macOS share it): below
+  720px the app uses the mobile chrome — compact top bar with
+  Android status-bar safe-area padding, floating bottom
+  navigation clear of the gesture area, and the "بیشتر" bottom
+  sheet; at 720px and above it shows the right-hand RTL
+  navigation rail. Page content is capped at a readable measure
+  and centered, and cards/rows/buttons keep their natural height
+  instead of stretching to fill the window — fixes the clipped
+  header, the huge empty gap, and the tall empty metric cards
+  reported on Android/Linux/Windows. The overview gains a hero
+  with trust badges, a 4-up metric grid on desktop (2×2 on
+  phones), verification status, and quick-action cards; touch
+  targets are now at least 44px.
+
 ## [1.0.2] — 2026-12-28
 
 ### Fixed

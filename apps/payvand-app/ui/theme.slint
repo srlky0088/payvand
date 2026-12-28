@@ -1,6 +1,8 @@
 // Payvand design tokens — single source of truth (docs/UI_UX.md §2).
-// Visual language only from the ZED Pay reference; no web code copied.
-// Dark is the default theme; light tokens are included for the toggle.
+// Visual language follows the ZED Pay reference: near-black green
+// surfaces, hairline borders, generous spacing rhythm, large bold
+// headings, solid emerald primary actions. Dark is the default
+// theme; light tokens are included for the toggle.
 
 export global Theme {
     in-out property <bool> dark: true;
@@ -9,14 +11,14 @@ export global Theme {
     out property <color> accent-hover: #4BF29F;
     out property <color> on-accent: #032313;
 
-    out property <color> background: dark ? #060807 : #E6EBE7;
-    out property <color> panel: dark ? #0A0D0B : #F3F6F4;
-    out property <color> surface: dark ? #101411 : #FFFFFF;
-    out property <color> raised: dark ? #181D19 : #EDF1EE;
-    out property <color> border: dark ? #232B26 : #DBE2DD;
+    out property <color> background: dark ? #050807 : #F2F5F3;
+    out property <color> panel: dark ? #090E0C : #FFFFFF;
+    out property <color> surface: dark ? #0D1310 : #FFFFFF;
+    out property <color> raised: dark ? #16211B : #EAF0EB;
+    out property <color> border: dark ? #1F2A24 : #DCE5DE;
 
-    out property <color> text-primary: dark ? #EEF4F0 : #101713;
-    out property <color> text-muted: dark ? #8D9A92 : #5C6A62;
+    out property <color> text-primary: dark ? #F0F5F1 : #0E1511;
+    out property <color> text-muted: dark ? #8B978F : #5D6C63;
     out property <color> accent-text: dark ? #24EA87 : #067A43;
     // Keyboard focus ring (docs/UI_UX.md §7/§9): same hues as
     // accent-text, kept as a separate token so focus visibility
@@ -27,6 +29,6 @@ export global Theme {
     out property <color> warning: dark ? #F5C451 : #8A6100;
 
     out property <string> font-family: "Vazirmatn";
-    out property <length> radius-card: 12px;
-    out property <length> radius-control: 8px;
+    out property <length> radius-card: 16px;
+    out property <length> radius-control: 12px;
 }

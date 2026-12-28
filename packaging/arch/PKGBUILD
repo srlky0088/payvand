@@ -3,7 +3,7 @@
 # Built and verified in an Arch environment with makepkg; never label an
 # Ubuntu-built binary as an Arch package.
 pkgname=payvand
-pkgver=1.0.2
+pkgver=1.0.3
 pkgrel=1
 pkgdesc="Offline-first native app for creating, signing, exchanging and verifying general electronic documents (پیوند)"
 arch=('x86_64')
