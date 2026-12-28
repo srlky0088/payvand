@@ -521,13 +521,17 @@ fn gui_write_new(path: &std::path::Path, bytes: &[u8]) -> std::io::Result<()> {
     file.write_all(bytes)
 }
 
-/// Persian label for a per-signer overall verification status.
+/// Persian label for a per-signer overall verification status,
+/// derived with the same predicates the report aggregation uses:
+/// invalid dimension wins, then unknown, otherwise verified.
 #[cfg(all(feature = "gui", feature = "signing"))]
-fn gui_overall_status_fa(status: payvand_domain::OverallStatus) -> &'static str {
-    match status {
-        payvand_domain::OverallStatus::Verified => "تأییدشده",
-        payvand_domain::OverallStatus::Incomplete => "ناتمام",
-        payvand_domain::OverallStatus::Failed => "نامعتبر",
+fn gui_overall_status_fa(signer: &payvand_domain::SignerVerification) -> &'static str {
+    if signer.has_invalid_dimension() {
+        "نامعتبر"
+    } else if signer.has_unknown_dimension() {
+        "ناتمام"
+    } else {
+        "تأییدشده"
     }
 }
 
@@ -588,7 +592,7 @@ fn wire_verify_document(ui: &AppWindow) {
                                 "{} — {} — {}",
                                 signer.subject_name,
                                 payvand_localization::trust_label(signer.trust),
-                                gui_overall_status_fa(signer.overall_status())
+                                gui_overall_status_fa(signer)
                             )
                             .into()
                         })
