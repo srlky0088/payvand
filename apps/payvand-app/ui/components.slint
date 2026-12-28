@@ -8,6 +8,10 @@
 // navigation works for mouse, touch and keyboard users alike.
 // The FocusScope geometry is deliberately empty so it never
 // intercepts pointer events meant for the visible TouchArea.
+//
+// Layout contract: rows and cards request their natural height
+// via `min-height` and DON'T stretch; parents that share
+// window height use explicit stretch on spacer rectangles only.
 
 import { Theme } from "theme.slint";
 
@@ -15,20 +19,16 @@ export component PrimaryButton inherits Rectangle {
     callback clicked();
     in property <string> text;
     in property <bool> enabled: true;
+    // Fill-width mode for mobile CTAs (reference: full-width green CTA).
+    in property <bool> fill: false;
 
-    height: 38px;
+    min-height: 44px;
     border-radius: Theme.radius-control;
     border-width: 2px;
     border-color: fs.has-focus ? Theme.focus-ring : transparent;
-    background: root.enabled ? Theme.accent : Theme.raised;
+    background: root.enabled ? (touch.pressed ? Theme.accent-hover : Theme.accent) : Theme.raised;
     accessible-role: button;
     accessible-label: root.text;
-
-    states [
-        hover when touch.pressed && root.enabled: {
-            background: Theme.accent-hover;
-        }
-    ]
 
     touch := TouchArea {
         enabled: root.enabled;
@@ -64,6 +64,7 @@ export component PrimaryButton inherits Rectangle {
             font-weight: 600;
             horizontal-alignment: center;
             vertical-alignment: center;
+            wrap: word-wrap;
         }
     }
 }
@@ -72,8 +73,9 @@ export component SecondaryButton inherits Rectangle {
     callback clicked();
     in property <string> text;
     in property <bool> enabled: true;
+    in property <bool> fill: false;
 
-    height: 38px;
+    min-height: 44px;
     border-radius: Theme.radius-control;
     background: touch.pressed && root.enabled ? Theme.surface : Theme.raised;
     border-width: fs.has-focus ? 2px : 1px;
@@ -114,6 +116,7 @@ export component SecondaryButton inherits Rectangle {
             font-size: 14px;
             horizontal-alignment: center;
             vertical-alignment: center;
+            wrap: word-wrap;
         }
     }
 }
@@ -124,8 +127,8 @@ export component IconButton inherits Rectangle {
     in property <string> description;
     in property <bool> enabled: true;
 
-    width: 40px;
-    height: 38px;
+    width: 44px;
+    min-height: 44px;
     border-radius: Theme.radius-control;
     background: touch.pressed && root.enabled ? Theme.surface : Theme.raised;
     border-width: fs.has-focus ? 2px : 1px;
@@ -170,26 +173,28 @@ export component IconButton inherits Rectangle {
 
 export component StatusPill inherits Rectangle {
     in property <string> text;
-    in property <color> pill-foreground: Theme.accent-text;
     in property <color> pill-background: Theme.raised;
+    in property <color> pill-foreground: Theme.accent-text;
 
-    height: 22px;
-    border-radius: 11px;
+    vertical-stretch: 0;
+    min-height: 26px;
+    border-radius: 13px;
     background: root.pill-background;
     border-width: 1px;
     border-color: root.pill-foreground;
 
     HorizontalLayout {
         alignment: center;
-        padding-left: 10px;
-        padding-right: 10px;
+        padding-left: 12px;
+        padding-right: 12px;
         Text {
             text: root.text;
             color: root.pill-foreground;
             font-family: Theme.font-family;
-            font-size: 11px;
+            font-size: 12px;
             horizontal-alignment: center;
             vertical-alignment: center;
+            wrap: word-wrap;
         }
     }
 }
@@ -199,7 +204,7 @@ export component NavItem inherits Rectangle {
     in property <string> label;
     in property <bool> active: false;
 
-    height: 36px;
+    min-height: 44px;
     border-radius: Theme.radius-control;
     background: touch.pressed ? Theme.raised : (root.active ? Theme.raised : transparent);
     border-width: fs.has-focus ? 2px : 0px;
@@ -228,9 +233,9 @@ export component NavItem inherits Rectangle {
     }
 
     HorizontalLayout {
-        padding-left: 12px;
-        padding-right: 12px;
-        spacing: 8px;
+        padding-left: 14px;
+        padding-right: 14px;
+        spacing: 10px;
         // Slim emerald marker on the active item (leading edge in RTL nav).
         Rectangle {
             width: root.active ? 3px : 0px;
@@ -239,30 +244,49 @@ export component NavItem inherits Rectangle {
         }
         Text {
             text: root.label;
+            horizontal-stretch: 1;
             color: root.active ? Theme.accent-text : Theme.text-muted;
             font-family: Theme.font-family;
-            font-size: 13px;
+            font-size: 14px;
             horizontal-alignment: right;
             vertical-alignment: center;
+            wrap: word-wrap;
         }
     }
 }
 
+// Page/section heading (reference: large bold right-aligned Persian).
 export component SectionHeader inherits Text {
     in property <string> title;
+
     text: root.title;
     color: Theme.text-primary;
     font-family: Theme.font-family;
-    font-size: 16px;
-    font-weight: 600;
+    font-size: 20px;
+    font-weight: 700;
     horizontal-alignment: right;
+    vertical-alignment: center;
+    min-height: 28px;
 }
 
-// Flat tonal card shell (docs/UI_UX.md §3/§4): surface fill, hairline
-// border, shared radius. Children are supplied by the caller.
+// Quiet micro-label above fields/cards ("تیتر کوچک").
+export component CaptionLabel inherits Text {
+    in property <string> label-text: "";
+
+    text: root.label-text;
+    color: Theme.text-muted;
+    font-family: Theme.font-family;
+    font-size: 12px;
+    horizontal-alignment: right;
+    vertical-alignment: center;
+}
+
+// Flat tonal card shell (docs/UI_UX.md §3/§4): subtle dark fill,
+// hairline border, shared 16px radius. Children supplied by caller.
 export component Card inherits Rectangle {
     in property <color> card-background: Theme.surface;
 
+    vertical-stretch: 0;
     background: root.card-background;
     border-radius: Theme.radius-card;
     border-width: 1px;
@@ -284,10 +308,11 @@ export component TextField inherits Rectangle {
     in property <bool> password: false;
     in property <bool> multiline: false;
     in property <bool> field-enabled: true;
-    in property <length> field-height: 38px;
+    in property <length> field-height: 48px;
     in-out property <int> focus-requests: 0;
     in-out property <string> text <=> input.text;
 
+    vertical-stretch: 0;
     background: transparent;
 
     changed focus-requests => {
@@ -297,7 +322,7 @@ export component TextField inherits Rectangle {
     }
 
     VerticalLayout {
-        spacing: 4px;
+        spacing: 6px;
         Text {
             text: root.label;
             visible: root.label != "";
@@ -314,8 +339,8 @@ export component TextField inherits Rectangle {
             border-color: root.error-text != "" ? Theme.error : (input.has-focus ? Theme.focus-ring : Theme.border);
 
             HorizontalLayout {
-                padding-left: 10px;
-                padding-right: 10px;
+                padding-left: 12px;
+                padding-right: 12px;
                 input := TextInput {
                     input-type: root.password ? InputType.password : InputType.text;
                     enabled: root.field-enabled;
@@ -333,9 +358,9 @@ export component TextField inherits Rectangle {
             }
 
             Text {
-                x: 10px;
+                x: 12px;
                 y: 0px;
-                width: parent.width - 20px;
+                width: parent.width - 24px;
                 height: parent.height;
                 text: root.placeholder;
                 visible: input.text == "" && root.placeholder != "";
@@ -371,18 +396,20 @@ export component SegmentedControl inherits Rectangle {
     in property <[string]> options: [];
     in-out property <int> selected-index: 0;
 
-    min-height: 38px;
+    vertical-stretch: 0;
+    min-height: 48px;
     border-radius: Theme.radius-control;
     background: Theme.surface;
     border-width: 1px;
     border-color: Theme.border;
 
     HorizontalLayout {
-        padding: 3px;
-        spacing: 3px;
+        padding: 4px;
+        spacing: 4px;
         for option[idx] in root.options: Rectangle {
             horizontal-stretch: 1;
-            border-radius: 6px;
+            min-height: 40px;
+            border-radius: 9px;
             background: root.selected-index == idx ? Theme.raised : transparent;
             border-width: seg-fs.has-focus ? 2px : 1px;
             border-color: seg-fs.has-focus ? Theme.focus-ring : (root.selected-index == idx ? Theme.accent-text : transparent);
@@ -434,7 +461,8 @@ export component DocumentListItem inherits Rectangle {
     callback revise-requested();
     in property <string> title;
 
-    height: 56px;
+    vertical-stretch: 0;
+    min-height: 56px;
     border-radius: Theme.radius-card;
     background: Theme.surface;
     border-width: fs.has-focus ? 2px : 1px;
@@ -467,7 +495,7 @@ export component DocumentListItem inherits Rectangle {
         padding-right: 12px;
         padding-top: 6px;
         padding-bottom: 6px;
-        spacing: 8px;
+        spacing: 10px;
         Text {
             text: root.title;
             horizontal-stretch: 1;
@@ -492,6 +520,8 @@ export component DocumentListItem inherits Rectangle {
 export component EmptyState inherits Rectangle {
     in property <string> message;
 
+    vertical-stretch: 0;
+    min-height: 64px;
     background: transparent;
 
     VerticalLayout {
@@ -517,13 +547,14 @@ export component EmptyState inherits Rectangle {
 export component VerificationResultRow inherits Rectangle {
     in property <string> heading;
 
+    vertical-stretch: 0;
     background: Theme.surface;
     border-radius: Theme.radius-card;
     border-width: 1px;
     border-color: Theme.border;
 
     HorizontalLayout {
-        padding: 12px;
+        padding: 14px;
         Text {
             text: root.heading;
             horizontal-stretch: 1;
@@ -539,6 +570,7 @@ export component VerificationResultRow inherits Rectangle {
 
 // Stack of verification rows with an empty state.
 export component SignatureList inherits VerticalLayout {
+    vertical-stretch: 0;
     in property <[string]> lines: [];
     in property <string> empty-text: "";
 
@@ -559,19 +591,20 @@ export component PDFPreviewPane inherits Rectangle {
     in property <string> title: "پیش‌نمایش";
     in property <[string]> lines: [];
 
+    vertical-stretch: 0;
     background: Theme.surface;
     border-radius: Theme.radius-card;
     border-width: 1px;
     border-color: Theme.border;
 
     VerticalLayout {
-        padding: 14px;
-        spacing: 6px;
+        padding: 16px;
+        spacing: 8px;
         Text {
             text: root.title;
             color: Theme.text-primary;
             font-family: Theme.font-family;
-            font-size: 13px;
+            font-size: 14px;
             font-weight: 600;
             horizontal-alignment: right;
         }
@@ -602,7 +635,7 @@ export component Toast inherits Rectangle {
     in property <int> show-count: 0;
 
     visible: false;
-    height: 46px;
+    min-height: 48px;
     border-radius: Theme.radius-card;
     background: Theme.raised;
     border-width: 1px;
@@ -626,6 +659,8 @@ export component Toast inherits Rectangle {
     HorizontalLayout {
         padding-left: 16px;
         padding-right: 16px;
+        padding-top: 6px;
+        padding-bottom: 6px;
         Text {
             text: root.message;
             horizontal-stretch: 1;
@@ -648,7 +683,6 @@ export component Dialog inherits Rectangle {
     in property <string> message: "";
     in property <string> confirm-text: "تأیید";
     in property <string> cancel-text: "انصراف";
-
 
     Rectangle {
         x: 0px;
@@ -735,6 +769,7 @@ export component BottomSheet inherits Rectangle {
     callback selected(int);
     in property <int> active-page: 0;
 
+    vertical-stretch: 0;
     background: Theme.panel;
     border-radius: Theme.radius-card;
     border-width: 1px;
@@ -831,6 +866,7 @@ component MobileNavItem inherits Rectangle {
             font-size: 12px;
             horizontal-alignment: center;
             vertical-alignment: center;
+            wrap: word-wrap;
         }
     }
 }
@@ -842,7 +878,7 @@ export component MobileBottomNav inherits Rectangle {
     callback more-clicked();
     in property <int> active-page: 0;
 
-    height: 62px;
+    min-height: 62px;
     border-radius: 20px;
     background: Theme.panel;
     border-width: 1px;
@@ -886,7 +922,7 @@ component PaletteRow inherits Rectangle {
     callback picked();
     in property <string> label;
 
-    height: 36px;
+    min-height: 40px;
     border-radius: Theme.radius-control;
     background: touch.pressed ? Theme.raised : transparent;
     border-width: fs.has-focus ? 2px : 0px;
@@ -915,8 +951,8 @@ component PaletteRow inherits Rectangle {
     }
 
     HorizontalLayout {
-        padding-left: 10px;
-        padding-right: 10px;
+        padding-left: 12px;
+        padding-right: 12px;
         Text {
             text: root.label;
             horizontal-stretch: 1;
@@ -925,6 +961,7 @@ component PaletteRow inherits Rectangle {
             font-size: 13px;
             horizontal-alignment: right;
             vertical-alignment: center;
+            wrap: word-wrap;
         }
     }
 }
@@ -939,7 +976,6 @@ export component SearchPalette inherits Rectangle {
     in property <[string]> titles: [];
     in-out property <string> query: "";
     in property <int> focus-requests: 0;
-
 
     Rectangle {
         x: 0px;
@@ -1023,6 +1059,135 @@ export component SearchPalette inherits Rectangle {
                     }
                 }
             }
+        }
+    }
+}
+
+// One overview metric (reference: compact stat block). Natural
+// height only — never stretches vertically.
+export component StatCard inherits Rectangle {
+    in property <string> label;
+    in property <string> value;
+    in property <string> detail: "";
+    in property <color> value-color: Theme.text-primary;
+
+    vertical-stretch: 0;
+    background: Theme.surface;
+    border-radius: Theme.radius-card;
+    border-width: 1px;
+    border-color: Theme.border;
+
+    VerticalLayout {
+        padding: 16px;
+        spacing: 6px;
+        Text {
+            text: root.label;
+            color: Theme.text-muted;
+            font-family: Theme.font-family;
+            font-size: 12px;
+            horizontal-alignment: right;
+            wrap: word-wrap;
+        }
+        Text {
+            text: root.value;
+            color: root.value-color;
+            font-family: Theme.font-family;
+            font-size: 24px;
+            font-weight: 700;
+            horizontal-alignment: right;
+        }
+        if root.detail != "": Text {
+            text: root.detail;
+            color: Theme.text-muted;
+            font-family: Theme.font-family;
+            font-size: 11px;
+            horizontal-alignment: right;
+            wrap: word-wrap;
+        }
+    }
+}
+
+// Small outlined trust tag ("آفلاین"، "بدون سرور"…) used under the
+// overview hero, echoing the reference's chip row.
+export component SignatureBadge inherits Rectangle {
+    in property <string> text;
+
+    vertical-stretch: 0;
+    min-height: 26px;
+    border-radius: 13px;
+    background: transparent;
+    border-width: 1px;
+    border-color: Theme.border;
+
+    HorizontalLayout {
+        alignment: center;
+        padding-left: 12px;
+        padding-right: 12px;
+        Text {
+            text: root.text;
+            color: Theme.text-muted;
+            font-family: Theme.font-family;
+            font-size: 12px;
+            horizontal-alignment: center;
+            vertical-alignment: center;
+        }
+    }
+}
+
+// Tappable shortcut card on the overview page (new document,
+// verify, identities). Whole card is the touch target.
+export component QuickActionCard inherits Rectangle {
+    callback activated();
+    in property <string> title;
+    in property <string> subtitle: "";
+
+    vertical-stretch: 0;
+    border-radius: Theme.radius-card;
+    background: touch.pressed ? Theme.raised : Theme.surface;
+    border-width: fs.has-focus ? 2px : 1px;
+    border-color: fs.has-focus ? Theme.focus-ring : Theme.border;
+    accessible-role: button;
+    accessible-label: root.title;
+
+    touch := TouchArea {
+        clicked => {
+            root.activated();
+        }
+    }
+
+    fs := FocusScope {
+        x: 0px;
+        y: 0px;
+        width: 0px;
+        height: 0px;
+        key-pressed(event) => {
+            if ((event.text == " " || event.text == "\n")) {
+                root.activated();
+                return accept;
+            }
+            return reject;
+        }
+    }
+
+    VerticalLayout {
+        padding: 16px;
+        spacing: 6px;
+        Text {
+            text: root.title;
+            color: Theme.accent-text;
+            font-family: Theme.font-family;
+            font-size: 15px;
+            font-weight: 600;
+            horizontal-alignment: right;
+            wrap: word-wrap;
+        }
+        if root.subtitle != "": Text {
+            text: root.subtitle;
+            color: Theme.text-muted;
+            font-family: Theme.font-family;
+            font-size: 12px;
+            horizontal-alignment: right;
+            wrap: word-wrap;
         }
     }
 }

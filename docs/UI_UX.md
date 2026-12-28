@@ -73,6 +73,19 @@ At 390×844 follow source density:
 - no wide overflowing tables; rows become stacked cards;
 - comfortable touch targets.
 
+Implementation note (1.0.3 responsive overhaul): a single Slint
+layout tree serves every platform and screen size. Windows below
+720px wide get the mobile chrome: top bar padded clear of the
+Android status bar, bottom bar lifted clear of the gesture area,
+2×2 overview metrics, stacked quick actions. Wider windows get
+the §4 rail, a 4-up metric row, and side-by-side quick actions.
+Page content is capped at a 760px measure and centered; cards,
+rows and buttons request natural heights (`vertical-stretch: 0`)
+so nothing stretches into tall empty panels at any window size.
+Verified by the Android emulator smoke screenshot and a Linux
+Xvfb screenshot job in CI (`android-smoke-evidence`,
+`linux-ui-screenshots` artifacts).
+
 ## 6. Map reference patterns to Payvand
 - overview metrics → document count, waiting signatures, completed signatures, verification warnings;
 - project table → document list with kind, title, date, parties, state;
