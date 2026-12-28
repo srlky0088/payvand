@@ -257,7 +257,7 @@ jobs:
           CARGO_APK_DEV_KEYSTORE: /tmp/smoke-debug.keystore
           CARGO_APK_DEV_KEYSTORE_PASSWORD: android
         run: |
-          export CARGO_ENCODED_RUSTFLAGS=$(printf -- '-C\x1flink-arg=-Wl,--no-as-needed\x1f-Clink-arg=-lc++_shared')
+          export CARGO_ENCODED_RUSTFLAGS=$(printf -- '-C\x1flink-arg=-static-libstdc++')
           keytool -genkeypair -keystore /tmp/smoke-debug.keystore -alias androiddebugkey -keyalg RSA -keysize 2048 -validity 10000 -storepass android -keypass android -dname "CN=Android Debug,O=Android,C=US" || { echo "::error::KEYTOOL FAILED"; exit 1; }
           rustup target add x86_64-linux-android || { echo "::error::RUSTUP TARGET ADD FAILED"; exit 1; }
           cargo install cargo-apk --version 0.10.0 --locked > /tmp/cargoapk-install.log 2>&1 || { echo "::error::CARGO-APK INSTALL FAILED :: $(tail -c 1500 /tmp/cargoapk-install.log | tr '\n' ' ')"; exit 1; }
