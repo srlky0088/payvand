@@ -46,9 +46,9 @@ export component PrimaryButton inherits Rectangle {
         key-pressed(event) => {
             if (root.enabled && event.kind == KeyEventKind.down && (event.text == " " || event.text == "\n")) {
                 root.clicked();
-                return accept-event;
+                return accepted;
             }
-            return reject-event;
+            return rejected;
         }
     }
 
@@ -97,9 +97,9 @@ export component SecondaryButton inherits Rectangle {
         key-pressed(event) => {
             if (root.enabled && event.kind == KeyEventKind.down && (event.text == " " || event.text == "\n")) {
                 root.clicked();
-                return accept-event;
+                return accepted;
             }
-            return reject-event;
+            return rejected;
         }
     }
 
@@ -149,9 +149,9 @@ export component IconButton inherits Rectangle {
         key-pressed(event) => {
             if (root.enabled && event.kind == KeyEventKind.down && (event.text == " " || event.text == "\n")) {
                 root.clicked();
-                return accept-event;
+                return accepted;
             }
-            return reject-event;
+            return rejected;
         }
     }
 
@@ -221,9 +221,9 @@ export component NavItem inherits Rectangle {
         key-pressed(event) => {
             if (event.kind == KeyEventKind.down && (event.text == " " || event.text == "\n")) {
                 root.activated();
-                return accept-event;
+                return accepted;
             }
-            return reject-event;
+            return rejected;
         }
     }
 
@@ -268,7 +268,7 @@ export component Card inherits Rectangle {
     border-width: 1px;
     border-color: Theme.border;
 
-    @children;
+    @children
 }
 
 // Labeled single-line field with hint, error and focus states.
@@ -407,9 +407,9 @@ export component SegmentedControl inherits Rectangle {
                     if (event.kind == KeyEventKind.down && (event.text == " " || event.text == "\n")) {
                         root.selected-index = idx;
                         root.picked(idx);
-                        return accept-event;
+                        return accepted;
                     }
-                    return reject-event;
+                    return rejected;
                 }
             }
 
@@ -457,9 +457,9 @@ export component DocumentListItem inherits Rectangle {
         key-pressed(event) => {
             if (event.kind == KeyEventKind.down && (event.text == " " || event.text == "\n")) {
                 root.opened();
-                return accept-event;
+                return accepted;
             }
-            return reject-event;
+            return rejected;
         }
     }
 
@@ -673,9 +673,9 @@ export component Dialog inherits Rectangle {
         key-pressed(event) => {
             if (event.text == "\u{001b}") {
                 root.cancelled();
-                return accept-event;
+                return accepted;
             }
-            return reject-event;
+            return rejected;
         }
 
         VerticalLayout {
@@ -818,9 +818,9 @@ component MobileNavItem inherits Rectangle {
         key-pressed(event) => {
             if (event.kind == KeyEventKind.down && (event.text == " " || event.text == "\n")) {
                 root.activated();
-                return accept-event;
+                return accepted;
             }
-            return reject-event;
+            return rejected;
         }
     }
 
@@ -910,9 +910,9 @@ component PaletteRow inherits Rectangle {
         key-pressed(event) => {
             if (event.kind == KeyEventKind.down && (event.text == " " || event.text == "\n")) {
                 root.picked();
-                return accept-event;
+                return accepted;
             }
-            return reject-event;
+            return rejected;
         }
     }
 
@@ -966,9 +966,9 @@ export component SearchPalette inherits Rectangle {
         key-pressed(event) => {
             if (event.text == "\u{001b}") {
                 root.closed();
-                return accept-event;
+                return accepted;
             }
-            return reject-event;
+            return rejected;
         }
 
         VerticalLayout {
@@ -1017,7 +1017,8 @@ export component SearchPalette inherits Rectangle {
                             font-size: 12px;
                             horizontal-alignment: right;
                         }
-                        for doc-title[idx] in root.titles: if idx < 8: PaletteRow {
+                        for doc-title[idx] in root.titles: PaletteRow {
+                            visible: idx < 8;
                             label: doc-title;
                             picked => {
                                 root.document-picked(doc-title);

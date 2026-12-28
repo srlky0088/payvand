@@ -100,14 +100,14 @@ export component AppWindow inherits Window {
         key-pressed(event) => {
             if (event.text == "\u{001b}" && root.more-open) {
                 root.more-open = false;
-                return accept-event;
+                return accepted;
             }
             if (event.modifiers.control && (event.text == "k" || event.text == "K" || event.text == "\u{000b}")) {
                 root.palette-open = true;
                 palette.focus-requests = palette.focus-requests + 1;
-                return accept-event;
+                return accepted;
             }
-            return reject-event;
+            return rejected;
         }
 
         HorizontalLayout {
