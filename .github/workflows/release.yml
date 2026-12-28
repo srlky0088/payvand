@@ -386,7 +386,15 @@ jobs:
 
   release:
     name: GitHub Release (tags only)
-    needs: [linux, windows, macos, android, arch-package, sbom]
+    # NOTE: `macos` is intentionally not in needs: GitHub-hosted
+    # macOS runners are capacity-gated and their jobs can sit
+    # queued until cancelled ("not acquired by Runner"), which
+    # must not block publishing the other platforms' assets.
+    # The macos job still builds and uploads its artifact in the
+    # same run whenever a runner is acquired; the pattern
+    # download below picks it up if present. If it was missing,
+    # rerun the macos + release jobs to attach it afterwards.
+    needs: [linux, windows, android, arch-package, sbom]
     if: startsWith(github.ref, 'refs/tags/v')
     runs-on: ubuntu-24.04
     permissions:
