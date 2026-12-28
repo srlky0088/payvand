@@ -371,7 +371,7 @@ export component SegmentedControl inherits Rectangle {
     in property <[string]> options: [];
     in-out property <int> selected-index: 0;
 
-    height: 38px;
+    min-height: 38px;
     border-radius: Theme.radius-control;
     background: Theme.surface;
     border-width: 1px;
@@ -417,7 +417,8 @@ export component SegmentedControl inherits Rectangle {
                     text: option;
                     color: root.selected-index == idx ? Theme.accent-text : Theme.text-muted;
                     font-family: Theme.font-family;
-                    font-size: 13px;
+                    font-size: root.width < 520px ? 11px : 13px;
+                    wrap: word-wrap;
                     horizontal-alignment: center;
                     vertical-alignment: center;
                 }
@@ -470,6 +471,7 @@ export component DocumentListItem inherits Rectangle {
         Text {
             text: root.title;
             horizontal-stretch: 1;
+            wrap: word-wrap;
             color: Theme.text-primary;
             font-family: Theme.font-family;
             font-size: 14px;

@@ -160,6 +160,7 @@ export component AppWindow inherits Window {
                 }
 
                 ScrollView {
+                    vertical-stretch: 1;
                     VerticalLayout {
                         spacing: 12px;
 
@@ -174,7 +175,7 @@ export component AppWindow inherits Window {
                                     VerticalLayout {
                                         padding: 14px;
                                         spacing: 4px;
-                                        Text { text: "اسناد"; color: Theme.text-muted; font-family: Theme.font-family; font-size: 12px; horizontal-alignment: right; }
+                                        Text { text: "اسناد"; color: Theme.text-muted; font-family: Theme.font-family; font-size: 12px; horizontal-alignment: right; wrap: word-wrap; }
                                         Text { text: root.document-count; color: Theme.accent-text; font-family: Theme.font-family; font-size: 22px; font-weight: 700; horizontal-alignment: right; }
                                     }
                                 }
@@ -183,7 +184,7 @@ export component AppWindow inherits Window {
                                     VerticalLayout {
                                         padding: 14px;
                                         spacing: 4px;
-                                        Text { text: "در انتظار امضا"; color: Theme.text-muted; font-family: Theme.font-family; font-size: 12px; horizontal-alignment: right; }
+                                        Text { text: "در انتظار امضا"; color: Theme.text-muted; font-family: Theme.font-family; font-size: 12px; horizontal-alignment: right; wrap: word-wrap; }
                                         Text { text: root.pending-signatures; color: Theme.text-primary; font-family: Theme.font-family; font-size: 22px; font-weight: 700; horizontal-alignment: right; }
                                     }
                                 }
@@ -192,7 +193,7 @@ export component AppWindow inherits Window {
                                     VerticalLayout {
                                         padding: 14px;
                                         spacing: 4px;
-                                        Text { text: "امضاشده"; color: Theme.text-muted; font-family: Theme.font-family; font-size: 12px; horizontal-alignment: right; }
+                                        Text { text: "امضاشده"; color: Theme.text-muted; font-family: Theme.font-family; font-size: 12px; horizontal-alignment: right; wrap: word-wrap; }
                                         Text { text: root.completed-signatures; color: Theme.text-primary; font-family: Theme.font-family; font-size: 22px; font-weight: 700; horizontal-alignment: right; }
                                     }
                                 }
@@ -201,7 +202,7 @@ export component AppWindow inherits Window {
                                     VerticalLayout {
                                         padding: 14px;
                                         spacing: 4px;
-                                        Text { text: "هشدارهای بررسی"; color: Theme.text-muted; font-family: Theme.font-family; font-size: 12px; horizontal-alignment: right; }
+                                        Text { text: "هشدارهای بررسی"; color: Theme.text-muted; font-family: Theme.font-family; font-size: 12px; horizontal-alignment: right; wrap: word-wrap; }
                                         Text { text: root.verification-warnings; color: Theme.warning; font-family: Theme.font-family; font-size: 22px; font-weight: 700; horizontal-alignment: right; }
                                     }
                                 }

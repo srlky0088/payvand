@@ -33,6 +33,54 @@ pub fn headless_report() -> String {
     )
 }
 
+/// Bundled Vazirmatn weights (SIL OFL 1.1), shared with
+/// payvand-pdf-create's PDF text embedding. Registered with the
+/// renderer at GUI startup so Persian text renders identically on
+/// systems without Vazirmatn installed (and on Android, which has
+/// no user font directories). Without this, text falls back to
+/// whatever the OS provides — on minimal installs that means
+/// missing-glyph boxes for Persian.
+#[cfg(feature = "gui")]
+const VAZIRMATN_REGULAR: &[u8] =
+    include_bytes!("../../../crates/payvand-pdf-create/assets/fonts/Vazirmatn-Regular.ttf");
+#[cfg(feature = "gui")]
+const VAZIRMATN_MEDIUM: &[u8] =
+    include_bytes!("../../../crates/payvand-pdf-create/assets/fonts/Vazirmatn-Medium.ttf");
+#[cfg(feature = "gui")]
+const VAZIRMATN_BOLD: &[u8] =
+    include_bytes!("../../../crates/payvand-pdf-create/assets/fonts/Vazirmatn-Bold.ttf");
+
+/// Register the bundled Vazirmatn weights with Slint's font
+/// collection and make them the generic sans-serif fallback.
+/// Must run before the first window is created on desktop; on
+/// Android the platform is initialized first (by `android_main`),
+/// so registration goes into the live shared collection instead.
+#[cfg(feature = "gui")]
+fn gui_register_bundled_fonts() {
+    use slint::fontique_012::fontique;
+    fn register_into(collection: &mut fontique::Collection) {
+        let mut family_ids = Vec::new();
+        for data in [VAZIRMATN_REGULAR, VAZIRMATN_MEDIUM, VAZIRMATN_BOLD] {
+            let blob = fontique::Blob::new(std::sync::Arc::new(data.to_vec()));
+            let fonts = collection.register_fonts(blob, None);
+            family_ids.extend(fonts.iter().map(|(family_id, _)| *family_id));
+        }
+        collection.set_generic_families(fontique::GenericFamily::SansSerif, family_ids);
+    }
+    let mut collection = fontique::Collection::new(fontique::CollectionOptions {
+        system_fonts: true,
+        ..Default::default()
+    });
+    register_into(&mut collection);
+    if slint::fontique_012::set_shared_collection(collection).is_err() {
+        // Platform already initialized (Android): register into
+        // the live shared collection, whose clone shares storage
+        // with the renderer.
+        let mut live = slint::fontique_012::shared_collection();
+        register_into(&mut live);
+    }
+}
+
 /// Run the Slint GUI. Desktop/iOS entry point (called from the binary);
 /// Android calls it through `android_main`.
 ///
@@ -41,6 +89,7 @@ pub fn headless_report() -> String {
 /// or the event loop fails.
 #[cfg(feature = "gui")]
 pub fn run_gui() -> Result<(), slint::PlatformError> {
+    gui_register_bundled_fonts();
     let ui = AppWindow::new()?;
 
     let titles: Rc<RefCell<Vec<String>>> = Rc::new(RefCell::new(Vec::new()));
@@ -487,13 +536,25 @@ fn wire_revise_document(ui: &AppWindow) {
     });
 }
 
+/// Local data directory (SQLite store + identity registry).
+/// `PAYVAND_DATA_DIR` wins (Android sets it from the app-private
+/// internal storage in `android_main`); desktop defaults to
+/// `./.payvand`. The directory is created best-effort so a first
+/// run on a fresh system can open the store instead of silently
+/// running without persistence.
 #[cfg(all(feature = "gui", feature = "signing"))]
-fn gui_db_path() -> std::path::PathBuf {
-    let data_dir = std::env::var_os("PAYVAND_DATA_DIR").map_or_else(
+fn gui_data_dir() -> std::path::PathBuf {
+    let dir = std::env::var_os("PAYVAND_DATA_DIR").map_or_else(
         || std::path::PathBuf::from(".payvand"),
         std::path::PathBuf::from,
     );
-    data_dir.join("documents.sqlite3")
+    let _ = std::fs::create_dir_all(&dir);
+    dir
+}
+
+#[cfg(all(feature = "gui", feature = "signing"))]
+fn gui_db_path() -> std::path::PathBuf {
+    gui_data_dir().join("documents.sqlite3")
 }
 
 /// Unique temp file path (pid + sub-second stamp) so GUI staging
@@ -1081,11 +1142,7 @@ fn wire_export_evidence(ui: &AppWindow) {
 
 #[cfg(all(feature = "gui", feature = "signing"))]
 fn gui_registry_path() -> std::path::PathBuf {
-    let data_dir = std::env::var_os("PAYVAND_DATA_DIR").map_or_else(
-        || std::path::PathBuf::from(".payvand"),
-        std::path::PathBuf::from,
-    );
-    data_dir.join("identities.json")
+    gui_data_dir().join("identities.json")
 }
 
 #[cfg(all(feature = "gui", feature = "signing"))]
@@ -1258,6 +1315,15 @@ fn wire_search_changed(ui: &AppWindow, titles: &Rc<RefCell<Vec<String>>>) {
 #[cfg(all(target_os = "android", feature = "gui"))]
 #[unsafe(no_mangle)]
 pub fn android_main(app: slint::android::AndroidApp) {
+    // Android processes have no writable working directory (the
+    // relative `.payvand` default would land in `/` and fail), so
+    // point the data dir at the app-private internal storage
+    // before anything touches the stores.
+    if let Some(path) = app.internal_data_path() {
+        // SAFETY: set before any other thread reads the
+        // environment; the GUI is single-threaded at startup.
+        unsafe { std::env::set_var("PAYVAND_DATA_DIR", &path) };
+    }
     let _ = slint::android::init(app);
     let _ = run_gui();
 }
