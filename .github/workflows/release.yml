@@ -222,7 +222,13 @@ jobs:
       - name: Build x86_64 debug APK for emulator
         env:
           ANDROID_NDK_ROOT: ${{ steps.ndk.outputs.ndk-path }}
+          # cargo-apk dev builds are left unsigned unless a keystore
+          # is supplied (INSTALL_PARSE_FAILED_NO_CERTIFICATES);
+          # provide a throwaway debug keystore explicitly.
+          CARGO_APK_DEV_KEYSTORE: /tmp/smoke-debug.keystore
+          CARGO_APK_DEV_KEYSTORE_PASSWORD: android
         run: |
+          keytool -genkeypair -keystore /tmp/smoke-debug.keystore -alias androiddebugkey -keyalg RSA -keysize 2048 -validity 10000 -storepass android -keypass android -dname "CN=Android Debug,O=Android,C=US" || { echo "::error::KEYTOOL FAILED"; exit 1; }
           rustup target add x86_64-linux-android || { echo "::error::RUSTUP TARGET ADD FAILED"; exit 1; }
           cargo install cargo-apk --version 0.10.0 --locked > /tmp/cargoapk-install.log 2>&1 || { echo "::error::CARGO-APK INSTALL FAILED :: $(tail -c 1500 /tmp/cargoapk-install.log | tr '\n' ' ')"; exit 1; }
           # Emulator images are x86_64; dev profile APKs are
