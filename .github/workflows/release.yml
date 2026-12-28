@@ -243,19 +243,25 @@ jobs:
           profile: pixel_6
           emulator-boot-timeout: 900
           script: |
+            echo "::warning::APKFILE :: $(ls -la /tmp/payvand-test.apk 2>&1)"
             adb wait-for-device || true
             INSTALL_OUT=$(adb install /tmp/payvand-test.apk 2>&1 || true)
-            echo "install: $INSTALL_OUT"
-            if ! echo "$INSTALL_OUT" | grep -q Success; then sleep 10; INSTALL_OUT=$(adb install /tmp/payvand-test.apk 2>&1 || true); echo "install retry: $INSTALL_OUT"; fi
-            echo "$INSTALL_OUT" | grep -q Success || echo "::error::ADB INSTALL FAILED :: $INSTALL_OUT :: devices: $(adb devices 2>&1 | tr '\n' ' ')"
-            adb shell am start -W -n org.payvand.app/android.app.NativeActivity || true
-            sleep 20
+            echo "::warning::INSTALL1 :: $INSTALL_OUT"
+            if ! echo "$INSTALL_OUT" | grep -q Success; then sleep 8; INSTALL_OUT=$(adb install /tmp/payvand-test.apk 2>&1 || true); echo "::warning::INSTALL2 :: $INSTALL_OUT"; fi
+            echo "::warning::PMPATH :: $(adb shell pm path org.payvand.app 2>&1 || true)"
+            START_OUT=$(adb shell am start -W -n org.payvand.app/android.app.NativeActivity 2>&1 || true)
+            echo "::warning::AMSTART :: $START_OUT"
+            echo "::warning::PIDIMMEDIATE :: $(adb shell pidof org.payvand.app || true)"
+            sleep 15
             PID=$(adb shell pidof org.payvand.app || true)
             echo "payvand pid: $PID"
+            echo "::warning::FOCUSED :: $(adb shell dumpsys window windows 2>/dev/null | grep -iE 'mCurrentFocus|mFocusedApp' | head -n 4 | tr '\n' ' ')"
             adb shell screencap -p /sdcard/payvand-screen.png || true
             adb pull /sdcard/payvand-screen.png ./payvand-screen.png || true
             adb logcat -d > logcat.txt || true
-            if [ -z "$PID" ]; then echo "::error::PAYVAND PROCESS NOT RUNNING AFTER LAUNCH :: logcat tail: $(tail -c 1200 logcat.txt 2>/dev/null | tr '\n' ' ')"; exit 1; fi
+            echo "::warning::SCREENSHOT :: $(ls -la payvand-screen.png 2>&1)"
+            echo "::error::FILTEREDLOGCAT :: $(adb logcat -d 2>/dev/null | grep -iE 'payvand|AndroidRuntime|FATAL|signal 11|tombstone|slint' | tail -n 35 | tail -c 2800 | tr '\n' ' ')"
+            if [ -z "$PID" ]; then echo "::error::PAYVAND PROCESS NOT RUNNING AFTER LAUNCH"; exit 1; fi
       - name: Upload smoke evidence (screenshot + logcat)
         if: always()
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
