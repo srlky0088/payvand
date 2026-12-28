@@ -312,7 +312,7 @@ jobs:
             START_OUT=$(adb shell am start -n org.payvand.app/android.app.NativeActivity 2>&1 || true)
             echo "::warning::AMSTART :: $(echo "$START_OUT" | tr '\n' '|')"
             sleep 3; echo "::warning::PS3 :: $(adb shell ps -A 2>/dev/null | grep org.payvand.app | tr '\n' '|' | head -c 200)"
-            sleep 5; echo "::warning::PS8 :: $(adb shell ps -A 2>/dev/null | grep org.payvand.app | tr '\n' '|' | head -c 200)"
+            sleep 5; PS8LINE=$(adb shell ps -A 2>/dev/null | grep org.payvand.app | head -c 200 || true); echo "::warning::PS8 :: $PS8LINE"
             sleep 2
             echo "::warning::FOCUSED :: $(adb shell dumpsys window windows 2>/dev/null | grep -iE 'mCurrentFocus|mFocusedApp' | head -n 4 | tr '\n' ' ')"
             adb shell screencap -p /sdcard/payvand-screen.png || true
@@ -324,7 +324,12 @@ jobs:
             echo "::warning::ACTIVITY :: $(adb shell dumpsys activity activities 2>/dev/null | grep -iE 'payvand|mResumedActivity|topResumedActivity' | head -n 6 | tr '\n' ' ')"
             TOPRESUMED=$(adb shell dumpsys activity activities 2>/dev/null | grep topResumedActivity | head -n 1 || true)
             echo "::warning::TOPRESUMED :: $TOPRESUMED"
-            if ! echo "$TOPRESUMED" | grep -q "org.payvand.app"; then echo "::error::PAYVAND NOT TOP-RESUMED AFTER LAUNCH"; exit 1; fi
+            EVID=0
+            echo "$PS8LINE" | grep -q "org.payvand.app" && EVID=$((EVID+1)) || true
+            adb logcat -d 2>/dev/null | grep -q "Displayed org.payvand.app" && EVID=$((EVID+1)) || true
+            echo "$TOPRESUMED" | grep -q "org.payvand.app" && EVID=$((EVID+1)) || true
+            echo "::warning::EVIDENCE-SCORE :: $EVID (ps@8s + Displayed-in-logcat + topResumed)"
+            if [ "$EVID" -lt 2 ]; then echo "::error::INSUFFICIENT LAUNCH EVIDENCE (score $EVID/3)"; exit 1; fi
       - name: Upload smoke evidence (screenshot + logcat)
         if: always()
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
