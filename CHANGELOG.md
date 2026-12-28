@@ -1,0 +1,70 @@
+# Changelog
+
+All notable changes to Payvand are documented in this file.
+The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
+and the project aims to follow [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
+
+## [1.0.0] — 2026-12-28
+
+First stable release. All planned phases (0–7) are complete: core
+domain/application layers, PKCS#12 identities, PAdES signing and
+verification, evidence bundles, Persian PDF layout, the native RTL
+Slint GUI, packaging and release automation.
+
+### Added
+
+- **Documents (domain + CLI + GUI):** general-purpose documents
+  (agreement, commitment, request, consent, declaration, notice,
+  minutes, custom kinds), revisions with supersession, optional
+  participants and optional financial terms, built-in templates,
+  SQLite-backed storage.
+- **Identities:** encrypted PKCS#12 create/import and unlock, local
+  identity registry, certificate fingerprint (SHA-256) QR sharing,
+  trusted contacts by externally compared fingerprint.
+- **PAdES signing:** single-signer and sequential multi-signer
+  incremental signing, human-readable signing confirmation (exact PDF
+  digest + identity pinning), optional visible appearance
+  (reason/location), optional RFC 3161 timestamp.
+- **Independent verification:** CMS signature checks, an independent
+  SHA-256 `messageDigest` integrity cross-check, certificate validity
+  windows and optional chain building against PEM trust roots,
+  conservative timestamp trust, revision policy. Per-signer dimensions
+  (integrity, CMS, chain, revocation, timestamp, revisions) aggregate
+  to `Verified` / `Incomplete` / `Failed`. Revocation is reported as
+  `NotChecked` (no positive revocation verdict is available), so a
+  fully `Verified` overall status requires positive evidence on every
+  dimension. Cross-checked against Poppler `pdfsig` in CI.
+- **Evidence bundles:** portable ZIP with the signed PDF,
+  `manifest.json` (schema v2, including overall status and document
+  revision linkage), `report.json`, `signers.json`, and the embedded
+  signer certificates (`certificates/signer-<index>.der`).
+- **CLI (`payvand-cli`):** document lifecycle, identity management,
+  sign/verify with `--roots` (PEM trust roots) and
+  `verify --expect-sha256` digest pinning, evidence export, trusted
+  contacts.
+- **Persian document generation:** deterministic ZWNJ-safe text
+  layout (words are never split at نیم‌فاصله) rendered to PDF with
+  embedded Vazirmatn.
+- **Native GUI (`payvand-app`, Slint — no WebView):** RTL desktop
+  layout with right navigation rail; overview metrics; document
+  library and editor with templates, document-kind selector and
+  live laid-out PDF preview; verify & sign page with native file
+  pickers; signature/verification results per signer; identities
+  page with fingerprint QR; trusted-contacts page with revoke
+  confirmation dialog; settings page (build facts, theme, shortcuts).
+  Ctrl+K command palette, mobile floating bottom navigation with a
+  "more" bottom sheet, toast notifications, keyboard focus rings
+  and accessible labels on every control, dark/light themes.
+- **Offline-first:** no accounts, no servers, no telemetry, no
+  network calls; all data stays in local SQLite/JSON stores.
+- **Packaging & CI:** Arch Linux PKGBUILD (makepkg clean-install
+  verified in CI), cross-platform compile checks (Linux, Windows,
+  macOS, Android, iOS simulator), security/license/SBOM automation.
+
+### Release artifacts
+
+Unsigned builds (no platform code-signing certificates configured
+yet) for Linux x86_64 (`.tar.zst`), Windows x86_64 (`.zip`) and
+macOS ARM64 (`.zip`), each with SHA-256 checksums, plus a CycloneDX
+SBOM generated from `Cargo.lock`. Verify downloads against
+`SHA256SUMS` before use. See `docs/BUILD_AND_RELEASE.md` §8/§11.
