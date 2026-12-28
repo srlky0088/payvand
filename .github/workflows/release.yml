@@ -164,7 +164,7 @@ jobs:
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
       - name: Install build dependencies
-        run: pacman -Syu --noconfirm --needed rust cargo sudo git python libxkbcommon-x11 libxcb libxcursor libxext libxfixes libxi libxrandr libxrender
+        run: pacman -Syu --noconfirm --needed rust cargo sudo git python fontconfig pkgconf libxkbcommon-x11 libxcb libxcursor libxext libxfixes libxi libxrandr libxrender
       - name: Build .pkg.tar.zst with makepkg (from local source tarball)
         run: |
           set -ex
@@ -243,7 +243,11 @@ jobs:
           profile: pixel_6
           emulator-boot-timeout: 900
           script: |
-            adb install /tmp/payvand-test.apk || echo "::error::ADB INSTALL FAILED"
+            adb wait-for-device || true
+            INSTALL_OUT=$(adb install /tmp/payvand-test.apk 2>&1 || true)
+            echo "install: $INSTALL_OUT"
+            if ! echo "$INSTALL_OUT" | grep -q Success; then sleep 10; INSTALL_OUT=$(adb install /tmp/payvand-test.apk 2>&1 || true); echo "install retry: $INSTALL_OUT"; fi
+            echo "$INSTALL_OUT" | grep -q Success || echo "::error::ADB INSTALL FAILED :: $INSTALL_OUT :: devices: $(adb devices 2>&1 | tr '\n' ' ')"
             adb shell am start -W -n org.payvand.app/android.app.NativeActivity || true
             sleep 20
             PID=$(adb shell pidof org.payvand.app || true)

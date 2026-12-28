@@ -13,7 +13,7 @@ url="https://github.com/srlky0088/payvand"
 license=('GPL-3.0-or-later')
 # Runtime libraries of the winit/femtovg Slint stack.
 depends=('glibc' 'gcc-libs' 'libxkbcommon' 'libxkbcommon-x11' 'wayland' 'libx11' 'libxcb' 'libxcursor' 'libxext' 'libxfixes' 'libxi' 'libxrandr' 'libxrender' 'mesa')
-makedepends=('cargo' 'rust' 'pkgconf')
+makedepends=('cargo' 'rust' 'pkgconf' 'fontconfig')
 # The GUI binary is produced by the Phase 0 CI gate (Slint). Until the
 # first tagged release, build from the git checkout at $pkgver.
 source=("git+https://github.com/srlky0088/payvand.git#tag=v${pkgver}")
