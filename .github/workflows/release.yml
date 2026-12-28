@@ -123,6 +123,12 @@ jobs:
           ANDROID_NDK_ROOT: ${{ steps.ndk.outputs.ndk-path }}
           CARGO_APK_RELEASE_KEYSTORE: ${{ runner.temp }}/payvand-ci.keystore
           CARGO_APK_RELEASE_KEYSTORE_PASSWORD: android
+          # Statically link the C++ standard library: the cdylib
+          # otherwise DT_NEEDEDs libc++_shared.so, which is not
+          # bundled in the APK and fails to load on device
+          # (UnsatisfiedLinkError: cannot locate symbol
+          # __hash_memory from libc++).
+          RUSTFLAGS: "-C link-arg=-static-libstdc++"
         run: |
           # Throwaway key generated per run (never committed, never
           # reused): the APK is sideload-testable via `adb install`
@@ -143,6 +149,9 @@ jobs:
         run: |
           python3 -c "import zipfile,sys; zipfile.ZipFile(sys.argv[1]).extract('lib/arm64-v8a/libpayvand_app.so','/tmp/payvand-apk')" "$APK"
           "${ANDROID_NDK_ROOT}/toolchains/llvm/prebuilt/linux-x86_64/bin/llvm-nm" -D /tmp/payvand-apk/lib/arm64-v8a/libpayvand_app.so | grep -q " android_main"
+          NEEDED=$("${ANDROID_NDK_ROOT}/toolchains/llvm/prebuilt/linux-x86_64/bin/llvm-readelf" -d /tmp/payvand-apk/lib/arm64-v8a/libpayvand_app.so | grep NEEDED | tr '\n' ' ' || true)
+          echo "DT_NEEDED: $NEEDED"
+          if echo "$NEEDED" | grep -q "libc++_shared"; then echo "::error::libpayvand_app.so still DT_NEEDEDs libc++_shared.so — APK would fail to load on device"; exit 1; fi
       - name: Package APK + checksum
         run: |
           mkdir -p release-assets
@@ -229,6 +238,7 @@ jobs:
           # provide a throwaway debug keystore explicitly.
           CARGO_APK_DEV_KEYSTORE: /tmp/smoke-debug.keystore
           CARGO_APK_DEV_KEYSTORE_PASSWORD: android
+          RUSTFLAGS: "-C link-arg=-static-libstdc++"
         run: |
           keytool -genkeypair -keystore /tmp/smoke-debug.keystore -alias androiddebugkey -keyalg RSA -keysize 2048 -validity 10000 -storepass android -keypass android -dname "CN=Android Debug,O=Android,C=US" || { echo "::error::KEYTOOL FAILED"; exit 1; }
           rustup target add x86_64-linux-android || { echo "::error::RUSTUP TARGET ADD FAILED"; exit 1; }
@@ -243,6 +253,9 @@ jobs:
           test -n "$APK" || { echo "::error::APK NOT FOUND after cargo apk build :: $(ls target 2>/dev/null | head -n 20 | tr '\n' ' ')"; exit 1; }
           BT=$(ls -d "$ANDROID_HOME"/build-tools/*/ 2>/dev/null | sort -V | tail -n 1)
           echo "::warning::APKSIGCHK :: apk=$APK :: meta-inf: $(unzip -l "$APK" 2>/dev/null | grep -c META-INF) :: verify: $("$BT/apksigner" verify "$APK" 2>&1 | tr '\n' '|' | head -c 300)"
+          mkdir -p /tmp/apkcheck && unzip -o -q "$APK" 'lib/x86_64/*.so' -d /tmp/apkcheck || true
+          echo "::warning::DTNEEDED :: $(${ANDROID_NDK_ROOT}/toolchains/llvm/prebuilt/linux-x86_64/bin/llvm-readelf -d /tmp/apkcheck/lib/x86_64/libpayvand_app.so 2>&1 | grep NEEDED | tr '\n' '|' | head -c 500)"
+          echo "::warning::APKLIBSALL :: $(unzip -l "$APK" 2>/dev/null | grep -E '\.so' | tr '\n' '|' | head -c 400)"
           cp "$APK" /tmp/payvand-test.apk
           ls -la /tmp/payvand-test.apk
       # reactivecircus/android-emulator-runner v2.38.0

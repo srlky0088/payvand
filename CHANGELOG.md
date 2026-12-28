@@ -13,10 +13,16 @@ and the project aims to follow [Semantic Versioning](https://semver.org/spec/v2.
   assets the PDF generator embeds) is now bundled into the app and
   registered with the renderer at startup. Fixes missing-glyph
   boxes for Persian on minimal installs and on Android.
-- Android: the data directory now resolves to the app-private
-  internal storage (`AndroidApp::internal_data_path`) instead of
-  the unwritable relative `./.payvand`, and the directory is
-  created on first run (SQLite store + identity registry persist
+- Android: the APK previously crashed immediately at launch
+  (`UnsatisfiedLinkError` — the native library `DT_NEEDED`ed
+  `libc++_shared.so`, which was not bundled; found via an
+  emulator launch smoke test with logcat evidence). The C++
+  standard library is now linked statically (`-static-libstdc++`)
+  and the release build fails if `libc++_shared.so` reappears in
+  `DT_NEEDED`. The data directory also now resolves to the
+  app-private internal storage (`AndroidApp::internal_data_path`)
+  instead of the unwritable relative `./.payvand`, and is created
+  on first run (SQLite store + identity registry persist
   correctly). The APK now carries a launcher icon
   (`@mipmap/ic_launcher`, adaptive icon included) and the Persian
   app label "پیوند".
