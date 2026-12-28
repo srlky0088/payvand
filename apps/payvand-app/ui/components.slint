@@ -44,11 +44,11 @@ export component PrimaryButton inherits Rectangle {
         height: 0px;
         enabled: root.enabled;
         key-pressed(event) => {
-            if (root.enabled && event.kind == KeyEventKind.down && (event.text == " " || event.text == "\n")) {
+            if (root.enabled && (event.text == " " || event.text == "\n")) {
                 root.clicked();
-                return accepted;
+                return accept;
             }
-            return rejected;
+            return reject;
         }
     }
 
@@ -95,11 +95,11 @@ export component SecondaryButton inherits Rectangle {
         height: 0px;
         enabled: root.enabled;
         key-pressed(event) => {
-            if (root.enabled && event.kind == KeyEventKind.down && (event.text == " " || event.text == "\n")) {
+            if (root.enabled && (event.text == " " || event.text == "\n")) {
                 root.clicked();
-                return accepted;
+                return accept;
             }
-            return rejected;
+            return reject;
         }
     }
 
@@ -147,11 +147,11 @@ export component IconButton inherits Rectangle {
         height: 0px;
         enabled: root.enabled;
         key-pressed(event) => {
-            if (root.enabled && event.kind == KeyEventKind.down && (event.text == " " || event.text == "\n")) {
+            if (root.enabled && (event.text == " " || event.text == "\n")) {
                 root.clicked();
-                return accepted;
+                return accept;
             }
-            return rejected;
+            return reject;
         }
     }
 
@@ -219,11 +219,11 @@ export component NavItem inherits Rectangle {
         width: 0px;
         height: 0px;
         key-pressed(event) => {
-            if (event.kind == KeyEventKind.down && (event.text == " " || event.text == "\n")) {
+            if ((event.text == " " || event.text == "\n")) {
                 root.activated();
-                return accepted;
+                return accept;
             }
-            return rejected;
+            return reject;
         }
     }
 
@@ -289,8 +289,6 @@ export component TextField inherits Rectangle {
     in-out property <string> text <=> input.text;
 
     background: transparent;
-    accessible-role: group;
-    accessible-label: root.label;
 
     changed focus-requests => {
         if (root.focus-requests > 0) {
@@ -404,12 +402,12 @@ export component SegmentedControl inherits Rectangle {
                 width: 0px;
                 height: 0px;
                 key-pressed(event) => {
-                    if (event.kind == KeyEventKind.down && (event.text == " " || event.text == "\n")) {
+                    if ((event.text == " " || event.text == "\n")) {
                         root.selected-index = idx;
                         root.picked(idx);
-                        return accepted;
+                        return accept;
                     }
-                    return rejected;
+                    return reject;
                 }
             }
 
@@ -455,11 +453,11 @@ export component DocumentListItem inherits Rectangle {
         width: 0px;
         height: 0px;
         key-pressed(event) => {
-            if (event.kind == KeyEventKind.down && (event.text == " " || event.text == "\n")) {
+            if ((event.text == " " || event.text == "\n")) {
                 root.opened();
-                return accepted;
+                return accept;
             }
-            return rejected;
+            return reject;
         }
     }
 
@@ -649,8 +647,6 @@ export component Dialog inherits Rectangle {
     in property <string> confirm-text: "تأیید";
     in property <string> cancel-text: "انصراف";
 
-    accessible-role: group;
-    accessible-label: root.title;
 
     Rectangle {
         x: 0px;
@@ -673,9 +669,9 @@ export component Dialog inherits Rectangle {
         key-pressed(event) => {
             if (event.text == "\u{001b}") {
                 root.cancelled();
-                return accepted;
+                return accept;
             }
-            return rejected;
+            return reject;
         }
 
         VerticalLayout {
@@ -816,11 +812,11 @@ component MobileNavItem inherits Rectangle {
         width: 0px;
         height: 0px;
         key-pressed(event) => {
-            if (event.kind == KeyEventKind.down && (event.text == " " || event.text == "\n")) {
+            if ((event.text == " " || event.text == "\n")) {
                 root.activated();
-                return accepted;
+                return accept;
             }
-            return rejected;
+            return reject;
         }
     }
 
@@ -908,11 +904,11 @@ component PaletteRow inherits Rectangle {
         width: 0px;
         height: 0px;
         key-pressed(event) => {
-            if (event.kind == KeyEventKind.down && (event.text == " " || event.text == "\n")) {
+            if ((event.text == " " || event.text == "\n")) {
                 root.picked();
-                return accepted;
+                return accept;
             }
-            return rejected;
+            return reject;
         }
     }
 
@@ -942,8 +938,6 @@ export component SearchPalette inherits Rectangle {
     in-out property <string> query: "";
     in property <int> focus-requests: 0;
 
-    accessible-role: group;
-    accessible-label: "پالت فرمان‌ها";
 
     Rectangle {
         x: 0px;
@@ -966,9 +960,9 @@ export component SearchPalette inherits Rectangle {
         key-pressed(event) => {
             if (event.text == "\u{001b}") {
                 root.closed();
-                return accepted;
+                return accept;
             }
-            return rejected;
+            return reject;
         }
 
         VerticalLayout {
