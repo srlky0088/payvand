@@ -1,4 +1,4 @@
-# ADR-0001: Keep Rust + Slint; do not adopt Rattle for Payvand
+# ADR-0001: Original Rust + Slint decision; do not adopt Rattle for Payvand
 
 - Status: Superseded in part by ADR-0002 (2026-12-29); Rust core decision remains accepted
 - Date: 2026-12-25

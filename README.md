@@ -8,7 +8,7 @@ contains the complete core: domain model, use-cases,
 cryptographic/PDF adapters, metadata storage, Persian text
 engineering, and a command-line front end.
 
-> **Repository scope (2026-12-28):** by maintainer decision this
+> **Repository scope (2026-12-29):** by maintainer decision this
 > repository now contains only the Rust core engine and its CLI.
 > The former Slint GUI application and release pipelines were removed. The current native GUI plan targets Windows x86_64, Linux x86_64 (Arch first-class), and Android arm64-v8a; macOS/iOS are deferred. The GUI is not implemented yet; see the native GUI architecture, agent implementation guide, UI/UX design system, and build/release guide. Full architecture: [`docs/ARCHITECTURE.md`](docs/ARCHITECTURE.md).
 
