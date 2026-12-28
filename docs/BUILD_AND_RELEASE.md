@@ -122,3 +122,28 @@ payvand-android.aab
 payvand-ios-arm64.ipa (only when correctly signed)
 
 Every release contains checksums, SBOM, license report, changelog, supported OS versions, install steps, measured size/dependency report.
+
+Status as of v1.0.0 (2026-12-28): the Release workflow publishes
+`payvand-linux-x86_64.tar.zst`, `payvand-windows-x86_64.zip`,
+`payvand-macos-aarch64.zip`, each with a `.sha256` file, a combined
+`SHA256SUMS`, and the CycloneDX SBOM. Android and iOS targets are
+compile-checked in CI (simulator/device targets) but no signed,
+distributable APK/AAB/IPA exists yet — that requires the platform
+credentials described in §8, and none are claimed. All v1.0.0
+artifacts are unsigned.
+
+## 11. Cutting a release
+
+1. Bump `version` in the workspace `Cargo.toml`, every `payvand-*`
+   package `version` in `Cargo.lock`, and `pkgver` in
+   `packaging/arch/PKGBUILD` to the same `X.Y.Z`.
+2. Add the `CHANGELOG.md` entry for `X.Y.Z`.
+3. Land it via PR with the full CI matrix green (fmt/clippy/test,
+   Arch smoke, Windows/macOS GUI checks, cross-platform checks).
+4. Tag the merge commit and push the tag:
+   `git tag vX.Y.Z <merge-commit> && git push origin vX.Y.Z`.
+5. The Release workflow builds the platform artifacts + SBOM,
+   assembles `SHA256SUMS`, and publishes the GitHub Release.
+6. Verify the published assets and checksums before announcing.
+   Artifacts stay unsigned until platform signing secrets exist
+   (§8); never describe them as signed.
