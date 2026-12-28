@@ -1288,6 +1288,6 @@ mod tests {
     fn gui_preview_take_caps_lines() {
         let lines: Vec<String> = (0..40).map(|value| value.to_string()).collect();
         assert_eq!(gui_preview_take(lines).len(), GUI_PREVIEW_MAX_LINES);
-        assert!(gui_preview_take(Vec::new()).is_empty());
+        assert_eq!(gui_preview_take(Vec::new()), Vec::<String>::new());
     }
 }
