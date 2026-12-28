@@ -245,12 +245,13 @@ jobs:
           script: |
             echo "::warning::APKFILE :: $(ls -la /tmp/payvand-test.apk 2>&1)"
             adb wait-for-device || true
-            INSTALL_OUT=$(adb install /tmp/payvand-test.apk 2>&1 || true)
-            echo "::warning::INSTALL1 :: $INSTALL_OUT"
-            if ! echo "$INSTALL_OUT" | grep -q Success; then sleep 8; INSTALL_OUT=$(adb install /tmp/payvand-test.apk 2>&1 || true); echo "::warning::INSTALL2 :: $INSTALL_OUT"; fi
-            echo "::warning::PMPATH :: $(adb shell pm path org.payvand.app 2>&1 || true)"
+            echo "::warning::EMUABI :: $(adb shell getprop ro.product.cpu.abi 2>&1 || true) :: APKLIBS :: $(unzip -l /tmp/payvand-test.apk 2>/dev/null | grep 'lib/' | tr '\n' ' ' | head -c 400)"
+            INSTALL_RC=0; INSTALL_OUT=$(adb install /tmp/payvand-test.apk 2>&1) || INSTALL_RC=$?
+            echo "::warning::INSTALL1 rc=$INSTALL_RC :: $(echo "$INSTALL_OUT" | tr '\n' '|')"
+            if ! echo "$INSTALL_OUT" | grep -q Success; then sleep 8; INSTALL_RC=0; INSTALL_OUT=$(adb install /tmp/payvand-test.apk 2>&1) || INSTALL_RC=$?; echo "::warning::INSTALL2 rc=$INSTALL_RC :: $(echo "$INSTALL_OUT" | tr '\n' '|')"; fi
+            echo "::warning::PMPATH :: $(adb shell pm path org.payvand.app 2>&1 | tr '\n' ' ' || true)"
             START_OUT=$(adb shell am start -W -n org.payvand.app/android.app.NativeActivity 2>&1 || true)
-            echo "::warning::AMSTART :: $START_OUT"
+            echo "::warning::AMSTART :: $(echo "$START_OUT" | tr '\n' '|')"
             echo "::warning::PIDIMMEDIATE :: $(adb shell pidof org.payvand.app || true)"
             sleep 15
             PID=$(adb shell pidof org.payvand.app || true)
