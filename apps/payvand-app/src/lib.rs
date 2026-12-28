@@ -1312,6 +1312,37 @@ fn wire_search_changed(ui: &AppWindow, titles: &Rc<RefCell<Vec<String>>>) {
 }
 
 /// Android entry point (Slint activity backend).
+/// NDK r27's libc++ no longer exports `__hash_memory` from
+/// `libc++_shared.so` (and the static archive does not define
+/// it either), but a linked object still references
+/// `std::__ndk1::__hash_memory`, so `dlopen` fails at launch
+/// with "cannot locate symbol". Provide the symbol locally;
+/// only intra-process hash-table consistency is required.
+#[cfg(all(target_os = "android", feature = "gui"))]
+#[unsafe(no_mangle)]
+pub extern "C" fn _ZNSt6__ndk113__hash_memoryEPKvm(
+    data: *const core::ffi::c_void,
+    len: usize,
+) -> usize {
+    let bytes: &[u8] = if data.is_null() {
+        &[]
+    } else {
+        // SAFETY: the C++ caller passes a valid buffer of `len` bytes.
+        unsafe { core::slice::from_raw_parts(data.cast::<u8>(), len) }
+    };
+    let mut h: u64 = 0xcbf2_9ce4_8422_2325;
+    for &b in bytes {
+        h ^= u64::from(b);
+        h = h.wrapping_mul(0x100_0000_01b3);
+    }
+    h ^= h >> 30;
+    h = h.wrapping_mul(0xbf58_476d_1ce4_e5b9);
+    h ^= h >> 27;
+    h = h.wrapping_mul(0x94d0_49bb_1331_11eb);
+    h ^= h >> 31;
+    usize::try_from(h).unwrap_or(usize::MAX)
+}
+
 #[cfg(all(target_os = "android", feature = "gui"))]
 #[unsafe(no_mangle)]
 pub fn android_main(app: slint::android::AndroidApp) {
