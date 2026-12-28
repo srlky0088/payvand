@@ -65,7 +65,7 @@ fn gui_register_bundled_fonts() {
             let fonts = collection.register_fonts(blob, None);
             family_ids.extend(fonts.iter().map(|(family_id, _)| *family_id));
         }
-        collection.set_generic_families(fontique::GenericFamily::SansSerif, family_ids);
+        collection.set_generic_families(fontique::GenericFamily::SansSerif, family_ids.into_iter());
     }
     let mut collection = fontique::Collection::new(fontique::CollectionOptions {
         system_fonts: true,
