@@ -16,11 +16,16 @@ and the project aims to follow [Semantic Versioning](https://semver.org/spec/v2.
 - Android: the APK previously crashed immediately at launch
   (`UnsatisfiedLinkError` — the native library `DT_NEEDED`ed
   `libc++_shared.so`, which was not bundled; found via an
-  emulator launch smoke test with logcat evidence). The release
-  and smoke builds now bundle `libc++_shared.so` into the APK
-  (injected + re-signed in CI, since cargo-apk 0.10 with NDK r27c
-  does not copy it), and the release build fails if the APK ever
-  ships without it. The data directory also now resolves to the
+  emulator launch smoke test with logcat evidence). Root cause,
+  found by bisecting the emulator failure chain: NDK r27's
+  `libc++_shared.so` no longer exports `__hash_memory` (still
+  referenced via Skia), so the library is now linked statically
+  (`-static-libstdc++` via `CARGO_ENCODED_RUSTFLAGS`, which
+  ndk-build preserves) plus a small local shim provides the
+  symbol; the release build fails if either regresses. The
+  adaptive-icon foreground also initially pointed at
+  `@mipmap/ic_launcher` itself, causing a recursive-drawable
+  crash — now `@mipmap/ic_launcher_foreground`. The data directory also now resolves to the
   app-private internal storage (`AndroidApp::internal_data_path`)
   instead of the unwritable relative `./.payvand`, and is created
   on first run (SQLite store + identity registry persist

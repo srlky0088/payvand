@@ -123,7 +123,16 @@ jobs:
           ANDROID_NDK_ROOT: ${{ steps.ndk.outputs.ndk-path }}
           CARGO_APK_RELEASE_KEYSTORE: ${{ runner.temp }}/payvand-ci.keystore
           CARGO_APK_RELEASE_KEYSTORE_PASSWORD: android
+          # Recent cargo can deny a unit on warnings when rustflags
+          # are present; the Slint binding-loop warning must not
+          # fail the release APK build.
+          CARGO_BUILD_WARNINGS: allow
         run: |
+          # Statically link libstdc++: NDK r27 libc++_shared.so no
+          # longer exports __hash_memory (referenced via Skia), and
+          # the static archive + the local shim in lib.rs resolve
+          # it. ndk-build preserves CARGO_ENCODED_RUSTFLAGS.
+          export CARGO_ENCODED_RUSTFLAGS=$(printf -- '-C\x1flink-arg=-static-libstdc++')
           # Throwaway key generated per run (never committed, never
           # reused): the APK is sideload-testable via `adb install`
           # but is NOT Play-Store signed. See BUILD_AND_RELEASE §10.
@@ -135,32 +144,8 @@ jobs:
             --lib --release --target aarch64-linux-android \
             --features gui,signing
           APK=$(ls -t target/release/apk/*.apk apps/payvand-app/target/release/apk/*.apk 2>/dev/null | head -n 1)
-          test -n "$APK"
-          # The cdylib DT_NEEDEDs libc++_shared.so; cargo-apk 0.10
-          # with NDK r27c does not bundle it, so the APK fails to
-          # load on device (UnsatisfiedLinkError: cannot locate
-          # symbol __hash_memory). Inject it and re-sign.
-          NDKLIB="${ANDROID_NDK_ROOT}/toolchains/llvm/prebuilt/linux-x86_64/sysroot/usr/lib/aarch64-linux-android"
-          BT=$(ls -d "$ANDROID_HOME"/build-tools/*/ | sort -V | tail -n 1)
-          WORK=$(mktemp -d)
-          unzip -q "$APK" -d "$WORK"
-          cp "$NDKLIB/libc++_shared.so" "$WORK/lib/arm64-v8a/"
-          # The cdylib has UNDEFINED libc++ symbols but no DT_NEEDED
-          # for libc++_shared.so (linker --as-needed dropped it), so
-          # bundling alone does not resolve them at dlopen time.
-          # Add the DT_NEEDED entry explicitly.
-          curl -fsSL https://github.com/NixOS/patchelf/releases/download/0.18.0/patchelf-0.18.0-x86_64.tar.gz -o /tmp/patchelf.tar.gz
-          echo "::warning::PATCHELF-SHA256 :: $(sha256sum /tmp/patchelf.tar.gz | cut -d' ' -f1)"
-          mkdir -p /tmp/patchelf-bin && tar -xzf /tmp/patchelf.tar.gz -C /tmp/patchelf-bin
-          PATCHELF=$(find /tmp/patchelf-bin -name patchelf -type f | head -n 1)
-          "$PATCHELF" --add-needed libc++_shared.so "$WORK/lib/arm64-v8a/libpayvand_app.so" || { echo "::error::PATCHELF ADD-NEEDED FAILED"; exit 1; }
-          (cd "$WORK" && zip -q0r /tmp/payvand-libcxx.apk .)
-          "$BT/zipalign" -f -p 4 /tmp/payvand-libcxx.apk /tmp/payvand-aligned.apk
-          "$BT/apksigner" sign --ks "$CARGO_APK_RELEASE_KEYSTORE" --ks-pass pass:android --key-pass pass:android /tmp/payvand-aligned.apk
-          "$BT/apksigner" verify /tmp/payvand-aligned.apk
-          APK=/tmp/payvand-aligned.apk
-          echo "APK=$APK" >> "$GITHUB_ENV"
-          ls -la "$WORK/lib/arm64-v8a/"
+          test -n "$APK" && echo "APK=$APK" >> "$GITHUB_ENV"
+          ls -la "$(dirname "$APK")"
       - name: Verify android_main entry point in APK library
         env:
           ANDROID_NDK_ROOT: ${{ steps.ndk.outputs.ndk-path }}
@@ -169,7 +154,8 @@ jobs:
           "${ANDROID_NDK_ROOT}/toolchains/llvm/prebuilt/linux-x86_64/bin/llvm-nm" -D /tmp/payvand-apk/lib/arm64-v8a/libpayvand_app.so | grep -q " android_main"
           NEEDED=$("${ANDROID_NDK_ROOT}/toolchains/llvm/prebuilt/linux-x86_64/bin/llvm-readelf" -d /tmp/payvand-apk/lib/arm64-v8a/libpayvand_app.so | grep NEEDED | tr '\n' ' ' || true)
           echo "DT_NEEDED: $NEEDED"
-          python3 -c "import zipfile,sys; sys.exit(0 if 'lib/arm64-v8a/libc++_shared.so' in zipfile.ZipFile(sys.argv[1]).namelist() else 1)" "$APK" || { echo "::error::APK does not bundle libc++_shared.so (required by DT_NEEDED) — would fail dlopen on device"; exit 1; }
+          if echo "$NEEDED" | grep -q "libc++_shared"; then echo "::error::cdylib DT_NEEDEDs libc++_shared.so again — static-libstdc++ regression; APK would fail dlopen on device"; exit 1; fi
+          if "${ANDROID_NDK_ROOT}/toolchains/llvm/prebuilt/linux-x86_64/bin/llvm-nm" -D --undefined-only /tmp/payvand-apk/lib/arm64-v8a/libpayvand_app.so | grep -q "__hash_memory"; then echo "::error::undefined __hash_memory in cdylib — local shim regression; APK would fail dlopen on device"; exit 1; fi
       - name: Package APK + checksum
         run: |
           mkdir -p release-assets
