@@ -2,7 +2,7 @@
 //!
 //! Offline-only. Document metadata commands work end-to-end;
 //! signing/verification commands require a build with the `signing`
-//! feature and fail closed otherwise (see `docs/PHASE0_REPORT.md`).
+//! feature and fail closed otherwise (see `docs/ARCHITECTURE.md`).
 
 use payvand_application::DocumentStore as _;
 use payvand_domain::{
@@ -801,7 +801,7 @@ fn identity_share(args: &[String]) -> Result<String, String> {
 #[cfg(not(feature = "signing"))]
 fn documents_import(_args: &[String]) -> Result<String, String> {
     Err(
-        "this build was compiled without the `signing` feature (see `docs/PHASE0_REPORT.md`)"
+        "this build was compiled without the `signing` feature (see `docs/ARCHITECTURE.md`)"
             .into(),
     )
 }
@@ -809,7 +809,7 @@ fn documents_import(_args: &[String]) -> Result<String, String> {
 #[cfg(not(feature = "signing"))]
 fn evidence_export(_args: &[String]) -> Result<String, String> {
     Err(
-        "this build was compiled without the `signing` feature (see `docs/PHASE0_REPORT.md`)"
+        "this build was compiled without the `signing` feature (see `docs/ARCHITECTURE.md`)"
             .into(),
     )
 }
@@ -817,7 +817,7 @@ fn evidence_export(_args: &[String]) -> Result<String, String> {
 #[cfg(not(feature = "signing"))]
 fn identity_register(_args: &[String]) -> Result<String, String> {
     Err(
-        "this build was compiled without the `signing` feature (see `docs/PHASE0_REPORT.md`)"
+        "this build was compiled without the `signing` feature (see `docs/ARCHITECTURE.md`)"
             .into(),
     )
 }
@@ -825,7 +825,7 @@ fn identity_register(_args: &[String]) -> Result<String, String> {
 #[cfg(not(feature = "signing"))]
 fn identity_share(_args: &[String]) -> Result<String, String> {
     Err(
-        "this build was compiled without the `signing` feature (see `docs/PHASE0_REPORT.md`)"
+        "this build was compiled without the `signing` feature (see `docs/ARCHITECTURE.md`)"
             .into(),
     )
 }
@@ -833,7 +833,7 @@ fn identity_share(_args: &[String]) -> Result<String, String> {
 #[cfg(not(feature = "signing"))]
 fn identity_create(_args: &[String]) -> Result<String, String> {
     Err(
-        "this build was compiled without the `signing` feature (see `docs/PHASE0_REPORT.md`)"
+        "this build was compiled without the `signing` feature (see `docs/ARCHITECTURE.md`)"
             .into(),
     )
 }
@@ -841,7 +841,7 @@ fn identity_create(_args: &[String]) -> Result<String, String> {
 #[cfg(not(feature = "signing"))]
 fn identity_import(_args: &[String]) -> Result<String, String> {
     Err(
-        "this build was compiled without the `signing` feature (see `docs/PHASE0_REPORT.md`)"
+        "this build was compiled without the `signing` feature (see `docs/ARCHITECTURE.md`)"
             .into(),
     )
 }
@@ -849,7 +849,7 @@ fn identity_import(_args: &[String]) -> Result<String, String> {
 #[cfg(not(feature = "signing"))]
 fn cmd_sign(_args: &[String]) -> Result<String, String> {
     Err(
-        "this build was compiled without the `signing` feature (see `docs/PHASE0_REPORT.md`)"
+        "this build was compiled without the `signing` feature (see `docs/ARCHITECTURE.md`)"
             .into(),
     )
 }
@@ -857,7 +857,7 @@ fn cmd_sign(_args: &[String]) -> Result<String, String> {
 #[cfg(not(feature = "signing"))]
 fn cmd_verify(_args: &[String]) -> Result<String, String> {
     Err(
-        "this build was compiled without the `signing` feature (see `docs/PHASE0_REPORT.md`)"
+        "this build was compiled without the `signing` feature (see `docs/ARCHITECTURE.md`)"
             .into(),
     )
 }

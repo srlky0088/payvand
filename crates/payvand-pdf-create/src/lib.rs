@@ -1,5 +1,5 @@
 //! Deterministic Persian text layout used before handing text to the
-//! `printpdf` adapter (Phase 0 gate pending in CI).
+//! `printpdf` adapter (behind the `printpdf` feature).
 //!
 //! Rules enforced here and covered by tests (SPEC §7):
 //! - words joined by ZWNJ (نیم‌فاصله) are never split across lines;

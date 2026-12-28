@@ -35,7 +35,7 @@ Self-signed does not equal real-world identity. Local trust revocation is not of
 | PDF shadow/incremental attack | revision-aware structural inspection and independent validator |
 | Fake timestamp | validate RFC3161 response and TSA trust chain |
 | Revoked certificate | OCSP/CRL; unknown/unavailable/not checked never means good |
-| Supply-chain compromise | Cargo.lock, cargo audit/deny, action SHA pins, SBOM, signed release |
+| Supply-chain compromise | Cargo.lock pinning, license review of direct dependencies (THIRD-PARTY-NOTICES.md), minimal feature-gated dependency surface |
 
 ## 5. PDF-specific rules
 - Detached CMS/PAdES only via standard maintained implementation.
@@ -49,7 +49,7 @@ Self-signed does not equal real-world identity. Local trust revocation is not of
 ## 6. Optional online validation
 TSA/OCSP/CRL/CA functions are opt-in and off by default. TSA receives only digest/required protocol data, not full document body. Strict TLS, hostname validation, timeouts, response caps, redirect policy. Network activity is disclosed. Preserve response and source/time. unavailable ≠ valid; not checked ≠ valid.
 
-## 7. Verification UI contract
+## 7. Verification reporting contract
 Separate:
 1. Document integrity
 2. CMS cryptographic validity

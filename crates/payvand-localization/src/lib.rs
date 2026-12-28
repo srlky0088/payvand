@@ -1,6 +1,6 @@
 //! Persian (Farsi) UI strings and text helpers.
 //!
-//! Persian-first per `docs/UI_UX.md`. Technical values (hashes, UUIDs,
+//! Persian-first per `docs/SPEC.md` section 9. Technical values (hashes, UUIDs,
 //! paths, fingerprints) are LTR-isolated with Unicode bidi controls so
 //! mixed-direction UI text cannot reorder them (SPEC section 9).
 
