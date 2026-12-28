@@ -4,6 +4,22 @@ All notable changes to Payvand are documented in this file.
 The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and the project aims to follow [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [1.0.1] — 2026-12-28
+
+### Added
+
+- Android arm64 APK (`payvand-android-arm64.apk`) in the release
+  assets, built with cargo-apk (NativeActivity manifest generated
+  from `apps/payvand-app/Cargo.toml` metadata, `android_main` entry
+  point verified in the packaged library). Minimum Android 8.0
+  (API 26). The APK is signed with a throwaway key generated during
+  the release build, so it can be sideloaded for testing with
+  `adb install`; it is **not** Play-Store signed, and because the
+  key is regenerated per release, uninstall the previous build
+  before installing a new one. An AAB for Google Play needs the
+  Gradle/cargo-ndk route with a real upload key — see
+  `docs/BUILD_AND_RELEASE.md` §10.
+
 ## [1.0.0] — 2026-12-28
 
 First stable release. All planned phases (0–7) are complete: core

@@ -4492,7 +4492,7 @@ dependencies = [
 
 [[package]]
 name = "payvand-app"
-version = "1.0.0"
+version = "1.0.1"
 dependencies = [
  "payvand-application",
  "payvand-crypto",
@@ -4509,7 +4509,7 @@ dependencies = [
 
 [[package]]
 name = "payvand-application"
-version = "1.0.0"
+version = "1.0.1"
 dependencies = [
  "payvand-crypto",
  "payvand-domain",
@@ -4518,7 +4518,7 @@ dependencies = [
 
 [[package]]
 name = "payvand-cli"
-version = "1.0.0"
+version = "1.0.1"
 dependencies = [
  "payvand-application",
  "payvand-crypto",
@@ -4534,25 +4534,25 @@ dependencies = [
 
 [[package]]
 name = "payvand-crypto"
-version = "1.0.0"
+version = "1.0.1"
 dependencies = [
  "sha2 0.10.9",
 ]
 
 [[package]]
 name = "payvand-domain"
-version = "1.0.0"
+version = "1.0.1"
 
 [[package]]
 name = "payvand-evidence"
-version = "1.0.0"
+version = "1.0.1"
 dependencies = [
  "payvand-domain",
 ]
 
 [[package]]
 name = "payvand-identity"
-version = "1.0.0"
+version = "1.0.1"
 dependencies = [
  "cms 0.3.0-rc.1",
  "der 0.8.1",
@@ -4574,14 +4574,14 @@ dependencies = [
 
 [[package]]
 name = "payvand-localization"
-version = "1.0.0"
+version = "1.0.1"
 dependencies = [
  "payvand-domain",
 ]
 
 [[package]]
 name = "payvand-pdf"
-version = "1.0.0"
+version = "1.0.1"
 dependencies = [
  "payvand-application",
  "payvand-crypto",
@@ -4592,7 +4592,7 @@ dependencies = [
 
 [[package]]
 name = "payvand-pdf-create"
-version = "1.0.0"
+version = "1.0.1"
 dependencies = [
  "payvand-domain",
  "payvand-localization",
@@ -4601,14 +4601,14 @@ dependencies = [
 
 [[package]]
 name = "payvand-platform"
-version = "1.0.0"
+version = "1.0.1"
 dependencies = [
  "rfd",
 ]
 
 [[package]]
 name = "payvand-storage"
-version = "1.0.0"
+version = "1.0.1"
 dependencies = [
  "payvand-application",
  "payvand-domain",

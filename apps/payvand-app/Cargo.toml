@@ -70,3 +70,18 @@ slint-build = { version = "1.19", optional = true }
 
 [lints]
 workspace = true
+
+# Android packaging via cargo-apk (docs/BUILD_AND_RELEASE.md §10):
+# cargo-apk generates the NativeActivity manifest (lib_name from the
+# cdylib target) with `android_main` in src/lib.rs as the entry
+# point. Release signing comes from CARGO_APK_RELEASE_* env vars
+# pointing at a CI-generated throwaway keystore — never commit a
+# keystore. Play Store AAB needs the Gradle/cargo-ndk route instead.
+[package.metadata.android]
+package = "org.payvand.app"
+apk_name = "payvand"
+build_targets = ["aarch64-linux-android"]
+
+[package.metadata.android.sdk]
+min_sdk_version = 26
+target_sdk_version = 35

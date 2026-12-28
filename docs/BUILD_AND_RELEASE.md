@@ -123,14 +123,21 @@ payvand-ios-arm64.ipa (only when correctly signed)
 
 Every release contains checksums, SBOM, license report, changelog, supported OS versions, install steps, measured size/dependency report.
 
-Status as of v1.0.0 (2026-12-28): the Release workflow publishes
+Status as of v1.0.1 (2026-12-28): the Release workflow publishes
 `payvand-linux-x86_64.tar.zst`, `payvand-windows-x86_64.zip`,
-`payvand-macos-aarch64.zip`, each with a `.sha256` file, a combined
-`SHA256SUMS`, and the CycloneDX SBOM. Android and iOS targets are
-compile-checked in CI (simulator/device targets) but no signed,
-distributable APK/AAB/IPA exists yet — that requires the platform
-credentials described in §8, and none are claimed. All v1.0.0
-artifacts are unsigned.
+`payvand-macos-aarch64.zip` and `payvand-android-arm64.apk`, each
+with a `.sha256` file, a combined `SHA256SUMS`, and the CycloneDX
+SBOM. The APK is built with cargo-apk from the
+`[package.metadata.android]` table in `apps/payvand-app/Cargo.toml`
+(generated NativeActivity manifest; `android_main` verified in the
+packaged `.so` during CI) and signed with a throwaway key generated
+per release build — sideload-testable via `adb install`, not a
+Play Store upload signature (a new key per release also means
+uninstalling the previous build before updating). An AAB needs the
+Gradle/cargo-ndk route with a real upload key. iOS remains
+compile-checked only (simulator target in CI): a distributable IPA
+needs an Xcode project plus the signing identity/provisioning of
+§8, and none is claimed. Desktop artifacts are unsigned (§8).
 
 ## 11. Cutting a release
 
