@@ -26,7 +26,7 @@ The repository contains a committed [UI reference contact sheet](docs/ui-referen
 
 ## Status — v1.0.0
 
-**First stable release.** All phases are complete: domain and
+**First stable release (v1.0.1 adds the Android APK).** All phases are complete: domain and
 application core, PKCS#12 identities, PAdES signing (including
 sequential multi-signer incremental signing), independent
 verification with evidence bundles (embedded signer certificates),
@@ -42,8 +42,9 @@ feature list.
 Release artifacts are published on the
 [GitHub Releases page](https://github.com/srlky0088/payvand/releases):
 Linux x86_64 (tar.zst), Windows x86_64 (ZIP) and macOS ARM64 (ZIP)
-builds of `payvand-cli` and `payvand-app`, plus a CycloneDX SBOM
-and `SHA256SUMS`. Arch Linux users can build and install from
+builds of `payvand-cli` and `payvand-app`, an Android arm64 APK
+(test-signed in CI for sideloading via `adb install`), plus a
+CycloneDX SBOM and `SHA256SUMS`. Arch Linux users can build and install from
 [`packaging/arch/PKGBUILD`](packaging/arch/PKGBUILD) with `makepkg -si`.
 
 > Platform code-signing certificates are not configured yet, so the
