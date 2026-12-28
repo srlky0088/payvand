@@ -1,7 +1,6 @@
 [workspace]
 resolver = "2"
 members = [
-    "apps/payvand-app",
     "apps/payvand-cli",
     "crates/payvand-domain",
     "crates/payvand-application",
@@ -28,8 +27,8 @@ pedantic = { level = "warn", priority = -1 }
 # The `cms`/`pkcs12` crates exist only as RustCrypto pre-releases
 # (`cms` 0.3.0-rc.1 / `pkcs12` 0.2.0-rc.0); upstream patches them
 # from the `formats` git repository. Downstream patches do not
-# propagate, so the workspace must repeat them (see deny.toml
-# `[sources] allowed git` and docs/PHASE0_REPORT.md). Remove once
+# propagate, so the workspace must repeat them (see
+# docs/ARCHITECTURE.md, "Dependency patches"). Remove once
 # RustCrypto publishes stable releases.
 [patch.crates-io]
 # Pinned to the formats revision whose `pkcs12 0.2.0-rc.0` /
@@ -37,14 +36,13 @@ pedantic = { level = "warn", priority = -1 }
 cms = { git = "https://github.com/RustCrypto/formats.git", rev = "40280b5f8d34b9234047e141b216b68f2b76c2dc" }
 pkcs12 = { git = "https://github.com/RustCrypto/formats.git", rev = "40280b5f8d34b9234047e141b216b68f2b76c2dc" }
 
-# Candidate release profile from docs/BUILD_AND_RELEASE.md.
-# Benchmark opt-level="z" and fat LTO separately before changing.
+# Release profile. Benchmark opt-level="z" and fat LTO separately
+# before changing.
 [profile.release]
 opt-level = "s"
 # LTO stays off for now: with thin LTO the `ring` assembly symbols
 # (ring_core_*) fail to link (undefined symbol at final link, seen in
-# CI on Ubuntu and Arch). Revisit with size benchmarks per
-# docs/BUILD_AND_RELEASE.md before enabling.
+# CI on Ubuntu and Arch). Revisit with size benchmarks before enabling.
 lto = false
 codegen-units = 1
 strip = "symbols"

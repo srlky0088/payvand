@@ -1,7 +1,8 @@
 //! Native platform ports: file pickers, clock, share targets.
 //!
-//! Desktop/mobile implementations (native dialogs, Android/iOS adapters)
-//! land in Phase 6 behind these traits. The stub below distinguishes
+//! A desktop implementation (native dialogs via the optional `rfd`
+//! backend) sits behind these traits; other platforms get the honest
+//! [`UnavailableFilePicker`]. The stub distinguishes
 //! "user cancelled" (`Ok(None)`) from "platform integration unavailable"
 //! (`Err(Unavailable)`) so the UI never shows a fake success.
 

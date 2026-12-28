@@ -4,6 +4,21 @@ All notable changes to Payvand are documented in this file.
 The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and the project aims to follow [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [Unreleased]
+
+### Removed
+
+- Repository scope reduced to the Rust core engine and its CLI
+  (`apps/payvand-cli`) by maintainer decision on 2026-12-28. The
+  Slint GUI application (`apps/payvand-app`), Android/iOS
+  packaging, Arch packaging, all GitHub Actions workflows, and
+  the UI/release documentation have been removed from this
+  repository. The published v1.0.0–v1.0.3 GitHub releases and
+  tags were deleted as part of the same cleanup. The core
+  crates, their tests, and the specification/security documents
+  are unchanged; see `docs/ARCHITECTURE.md` for the full
+  architecture of what remains.
+
 ## [1.0.3] — 2026-12-28
 
 ### Changed

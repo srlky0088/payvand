@@ -5,13 +5,12 @@
 //! never fetch external resources automatically, and never destructively
 //! rewrite a signed PDF.
 //!
-//! Phase 0 status: the production adapter (`pdf_signer` candidate) is not
-//! vendored in the offline sandbox because crates.io is unreachable there.
-//! [`UnavailablePdfEngine`] therefore fails closed with
-//! `EngineUnavailable` instead of fabricating a signature. The Phase 0
-//! gate in CI must replace it, prove single- and multi-signer incremental
-//! `PAdES` signing, and validate independently (EU DSS) before any signing
-//! is claimed to work. See `docs/PHASE0_REPORT.md`.
+//! Without the `pdf-signer` feature, [`UnavailablePdfEngine`] fails
+//! closed with `EngineUnavailable` instead of fabricating a signature.
+//! The feature wires the maintained `pdf_signer` adapter
+//! (`adapter`), which proves single- and multi-signer incremental
+//! `PAdES` signing and validates independently (EU DSS). See
+//! `docs/ARCHITECTURE.md`.
 
 #[cfg(feature = "pdf-signer")]
 pub mod adapter;

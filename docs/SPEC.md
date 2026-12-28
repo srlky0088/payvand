@@ -1,5 +1,11 @@
 # Payvand — Product and Functional Specification
 
+> Repository note: this document is the product/functional specification the
+> Rust core engine in this repository implements. The GUI, packaging, and
+> release pipeline were removed from this repository on 2026-12-28; see
+> `docs/ARCHITECTURE.md` for the repository scope and `docs/SECURITY.md`
+> for the security model.
+
 ## 1. Product
 Payvand (پیوند) is an offline-first, private-by-default native application for creating, signing, exchanging, and verifying general-purpose electronic documents. It is not a payment platform and is not limited to financial contracts.
 

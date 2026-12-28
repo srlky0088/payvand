@@ -3,7 +3,7 @@
 //! This crate intentionally contains **no cryptographic primitives of
 //! its own**. Hashing, signing, `PKCS#12`, and `X.509` are performed by
 //! maintained standard libraries behind the traits in
-//! `payvand-application` (see `docs/ARCHITECTURE.md` section 5). The
+//! `payvand-application` (see `docs/ARCHITECTURE.md`). The
 //! optional `sha256` feature wires the real `RustCrypto` implementation;
 //! without it, [`unavailable_sha256`] fails closed.
 

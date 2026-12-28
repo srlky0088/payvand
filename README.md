@@ -1,88 +1,121 @@
-# Payvand
+# Payvand (پیوند) — Core Engine
 
-Payvand (پیوند) is an offline-first, native, cross-platform Rust application for creating, signing, exchanging, and verifying general-purpose electronic documents.
+Offline-first, private-by-default Rust engine for creating,
+signing, exchanging, and verifying general-purpose electronic
+documents. Payvand is **not** a payment platform and has no
+server, account, telemetry, or cloud component. This repository
+contains the complete core: domain model, use-cases,
+cryptographic/PDF adapters, metadata storage, Persian text
+engineering, and a command-line front end.
 
-## Non-negotiable constraints
-- Application and domain logic in **Rust**.
-- Native compiled GUI using **Slint** + Rust; no WebView, Electron, Tauri, browser runtime, HTML, CSS, JavaScript, or local HTTP server.
-- Targets: Windows, Linux (Arch Linux is release-critical), macOS, Android, and iOS.
-- Offline by default: no mandatory account, central server, telemetry, cloud storage, or network connection.
-- Documents are general-purpose: agreements, commitments, undertakings, requests, consents, declarations, notices, and other documents. Financial information is optional.
-- Aim for a stripped application payload below **10 MiB per target** and near-zero idle CPU. Measure every artifact; never make unsupported size/performance claims.
-- Reuse the visual language in the user-provided ZED Pay reference archive only. Do not copy its web application, source code, payment domain, or WebView implementation.
+> **Repository scope (2026-12-28):** by maintainer decision this
+> repository now contains only the Rust core engine and its CLI.
+> The former Slint GUI application, platform packaging
+> (Android/iOS/Arch), and GitHub Actions release pipelines were
+> removed, and the v1.0.0–v1.0.3 GitHub releases/tags were
+> deleted. Full architecture: [`docs/ARCHITECTURE.md`](docs/ARCHITECTURE.md).
 
-## Read before implementation
-1. `AGENTS.md`
-2. `docs/SPEC.md`
-3. `docs/ARCHITECTURE.md`
-4. `docs/SECURITY.md`
-5. `docs/UI_UX.md`
-6. `docs/BUILD_AND_RELEASE.md`
-7. `docs/LICENSING.md`
-8. `docs/REFERENCES.md`
+## Highlights
 
-## UI reference assets
-The repository contains a committed [UI reference contact sheet](docs/ui-reference/ui-reference-overview.jpg), an asset guide (`docs/ui-reference/README.md`), and the complete extracted design specification and exact color/layout tokens in `docs/UI_UX.md`. The original desktop and mobile screenshots are supplied in the separate `Payvand_Agent_Handoff.zip` handoff bundle; provide that ZIP to the coding agent as a reference attachment when visual comparison is needed. The screenshots are visual references only. The Payvand app must not contain web UI code or a WebView.
+- **Documents** — structured general documents (agreement,
+  commitment, request, consent, declaration, notice, minutes,
+  custom) with participants/roles and an optional, never
+  mandatory financial section; immutable signed revisions.
+- **Identity** — ECDSA P-256 keys in password-protected
+  PKCS#12 files (PBES2/AES-256 export profile; legacy-weak
+  import only with explicit consent), SHA-256 certificate
+  fingerprints, fingerprint-only QR sharing.
+- **Signing** — PAdES/CMS via incremental PDF updates through
+  a signer abstraction; sequential multi-signer plans;
+  optional RFC 3161 timestamp (B-T); every signature
+  re-verified after each append.
+- **Verification** — eight independently reported dimensions
+  per signer (integrity, CMS validity, chain, revocation,
+  timestamp, revisions, …); unknown never collapses into valid.
+- **Evidence** — portable ZIP bundles (signed PDF + manifest +
+  public certs) that structurally cannot contain keys or
+  passwords.
+- **Persian-first text** — deterministic ZWNJ-safe layout,
+  subsetted embedded Vazirmatn (OFL 1.1), bidi-isolated
+  technical values.
+- **Fail closed** — without the relevant feature flags,
+  signing/verification adapters refuse instead of fabricating
+  results.
 
-## Status — v1.0.0
+## Quick start
 
-**First stable release (v1.0.1 added the Android APK; v1.0.2 bundles fonts, fixes Android startup, and ships a prebuilt Arch package).** All phases are complete: domain and
-application core, PKCS#12 identities, PAdES signing (including
-sequential multi-signer incremental signing), independent
-verification with evidence bundles (embedded signer certificates),
-Persian ZWNJ-safe PDF layout, and the native RTL Slint GUI —
-desktop sidebar layout, mobile bottom navigation, Ctrl+K command
-palette, keyboard-accessible controls with focus rings, dark/light
-themes. Payvand is fully offline: no accounts, servers, telemetry
-or network calls. See [CHANGELOG.md](CHANGELOG.md) for the full
-feature list.
-
-## Download
-
-Release artifacts are published on the
-[GitHub Releases page](https://github.com/srlky0088/payvand/releases):
-Linux x86_64 (tar.zst), Windows x86_64 (ZIP) and macOS ARM64 (ZIP)
-builds of `payvand-cli` and `payvand-app`, an Android arm64 APK
-(test-signed in CI for sideloading via `adb install`), plus a
-CycloneDX SBOM and `SHA256SUMS`. Arch Linux users can install the
-prebuilt `payvand-linux-arch-x86_64.pkg.tar.zst` with `pacman -U`
-(it registers Payvand in the application menu), or build from
-[`packaging/arch/PKGBUILD`](packaging/arch/PKGBUILD) with `makepkg -si`.
-
-> Platform code-signing certificates are not configured yet, so the
-> downloadable binaries are **unsigned**. Verify them against
-> `SHA256SUMS` before use (`docs/BUILD_AND_RELEASE.md` §8).
-
-## Building from source
-
-The Rust core workspace builds and tests offline. The GUI needs
-the `gui` feature; real signing/verification adapters are in the
-`signing` feature (`payvand-app --features signing`,
-`payvand-cli --features signing`). Default builds without those
-features fail closed on signing — no capability is claimed before
-it is measured. CI proves five-target checks, a Poppler `pdfsig`
-cross-check and the Arch `makepkg` clean-install smoke — see
-[docs/PHASE0_REPORT.md](docs/PHASE0_REPORT.md).
-
-```sh
+```bash
+# Build and test the whole core (default features)
 cargo test --workspace
-cargo run -p payvand-cli -- documents create --db /tmp/meta.json \
-  --id demo-1 --title "قرارداد نمونه" --kind agreement \
-  --participant "علی رضایی:signer"
-cargo run -p payvand-cli -- documents list --db /tmp/meta.json
-cargo run -p payvand-app --features signing
+
+# Full-power CLI: real PKCS#12 identity + PAdES sign/verify
+cargo build -p payvand-cli --features signing
+
+BIN=./target/debug/payvand-cli
+export PAYVAND_P12_PASSWORD='correct horse battery staple'
+
+$BIN identity create --id me --name "Alice" --out alice.p12
+$BIN documents create --db docs.json --id agreement-1 \
+    --title "قرارداد همکاری" --kind agreement \
+    --participant "Alice:signer"
+$BIN sign --pdf agreement.pdf --out agreement-signed.pdf \
+    --p12 alice.p12 --confirm
+$BIN verify --pdf agreement-signed.pdf
 ```
 
-Slint GUI sources live in `apps/payvand-app/ui/`. If crates.io is
-blocked on your network, configure the mirror at
-https://mirror.rasanegaar.com/guides/crates.html in your local
-`~/.cargo/config.toml` (machine config, intentionally not committed).
+Passwords are read only from an environment variable — never
+from argv. `sign` refuses to run without `--confirm`.
+
+## Crate map
+
+| Crate | Responsibility |
+|---|---|
+| `payvand-domain` | Pure domain model: documents, identity summaries, trust, verification vocabulary (zero dependencies) |
+| `payvand-application` | Use-cases and ports (`DocumentSigner`, `PdfSignatureEngine`, `DocumentStore`, …) |
+| `payvand-crypto` | Secret handling (`SecretPassword`), fingerprints, SHA-256 port |
+| `payvand-identity` | PKCS#12 policy + RustCrypto adapter, fingerprint QR sharing |
+| `payvand-pdf` | PAdES sign/verify boundary, hostile-PDF limits |
+| `payvand-pdf-create` | Deterministic Persian layout + `printpdf` generation |
+| `payvand-evidence` | Evidence bundle manifest (secret-free by construction) |
+| `payvand-storage` | In-memory / JSON (atomic) / SQLite metadata stores |
+| `payvand-platform` | OS ports: file picker, clock |
+| `payvand-localization` | Persian labels, digits, ZWNJ, bidi isolation |
+| `apps/payvand-cli` | Offline command-line front end |
+
+Dependency direction is acyclic and inward: front ends call
+use-cases; adapters implement ports; the domain depends on
+nothing. See [`docs/ARCHITECTURE.md`](docs/ARCHITECTURE.md) for
+the full layering, flows, feature matrix, and engineering rules.
+
+## Documentation
+
+| Document | Contents |
+|---|---|
+| [`docs/ARCHITECTURE.md`](docs/ARCHITECTURE.md) | Complete implementation architecture: crates, layers, flows, storage, PDF/crypto engineering, features, build/test |
+| [`docs/SPEC.md`](docs/SPEC.md) | Product and functional specification (English) |
+| [`docs/PAYVAND_SPEC_FA.md`](docs/PAYVAND_SPEC_FA.md) | Product specification (Persian) |
+| [`docs/SECURITY.md`](docs/SECURITY.md) | Security specification and threat model |
+| [`docs/DECISIONS.md`](docs/DECISIONS.md), [`docs/adr/`](docs/adr/) | Decision log and architecture decision records |
+| [`docs/LICENSING.md`](docs/LICENSING.md), [`THIRD-PARTY-NOTICES.md`](THIRD-PARTY-NOTICES.md) | Licensing and dependency notices |
+| [`CHANGELOG.md`](CHANGELOG.md) | Release history |
+
+## Security principles
+
+- No hand-rolled cryptography: maintained libraries behind
+  project-owned traits.
+- Keys never leave PKCS#12 files; passwords never persist and
+  never appear in argv, logs, or artifacts.
+- Signed PDFs are never rewritten — incremental updates only,
+  earlier signatures re-verified after each append.
+- Verification reports unknowns honestly: `Incomplete` is not
+  `Verified`, and a valid signature does not prove civil
+  identity or legal effect.
+- No network by default; optional TSA/chain/revocation checks
+  only on explicit action.
 
 ## License
 
-Payvand is free software under the **GNU General Public License
-v3.0 only** (see [LICENSE](LICENSE)). Third-party components keep
-their own licenses — see [THIRD-PARTY-NOTICES.md](THIRD-PARTY-NOTICES.md)
-and [docs/LICENSING.md](docs/LICENSING.md). The combined binary is
-distributed under GPL-3.0 terms because Slint is taken under its
-GPL-3.0-only option and `pdf_signer` under GPL-3.0-or-later.
+GPL-3.0-only — see [`LICENSE`](LICENSE). Third-party components
+and their licenses are listed in
+[`THIRD-PARTY-NOTICES.md`](THIRD-PARTY-NOTICES.md) and
+[`docs/LICENSING.md`](docs/LICENSING.md).
