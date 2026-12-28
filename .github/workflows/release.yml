@@ -256,6 +256,10 @@ jobs:
           # provide a throwaway debug keystore explicitly.
           CARGO_APK_DEV_KEYSTORE: /tmp/smoke-debug.keystore
           CARGO_APK_DEV_KEYSTORE_PASSWORD: android
+          # Recent cargo denies units on warnings when rustflags
+          # carry lint-ish tokens; our Slint binding-loop warning
+          # must not fail the APK build.
+          CARGO_BUILD_WARNINGS: allow
         run: |
           export CARGO_ENCODED_RUSTFLAGS=$(printf -- '-C\x1flink-arg=-static-libstdc++')
           keytool -genkeypair -keystore /tmp/smoke-debug.keystore -alias androiddebugkey -keyalg RSA -keysize 2048 -validity 10000 -storepass android -keypass android -dname "CN=Android Debug,O=Android,C=US" || { echo "::error::KEYTOOL FAILED"; exit 1; }
@@ -276,6 +280,7 @@ jobs:
           NDKCXX="${ANDROID_NDK_ROOT}/toolchains/llvm/prebuilt/linux-x86_64/sysroot/usr/lib/x86_64-linux-android/libc++_shared.so"
           echo "::warning::CXXHASH :: $(${ANDROID_NDK_ROOT}/toolchains/llvm/prebuilt/linux-x86_64/bin/llvm-nm -D "$NDKCXX" 2>&1 | grep -i hash_memory | tr '\n' '|' | head -c 400)"
           echo "::warning::APPUDEF :: $(${ANDROID_NDK_ROOT}/toolchains/llvm/prebuilt/linux-x86_64/bin/llvm-nm -D --undefined-only /tmp/apkcheck/lib/x86_64/libpayvand_app.so 2>&1 | grep -iE 'hash_memory' | tr '\n' '|' | head -c 400)"
+          echo "::warning::HASHOWNER :: $(grep -l '__hash_memory' target/x86_64-linux-android/debug/deps/*.o target/x86_64-linux-android/debug/deps/*.rlib 2>/dev/null | head -n 6 | tr '\n' ' ')"
           echo "::warning::APKLIBSALL :: $(unzip -l "$APK" 2>/dev/null | grep -E '\.so' | tr '\n' '|' | head -c 400)"
           NDKLIB="${ANDROID_NDK_ROOT}/toolchains/llvm/prebuilt/linux-x86_64/sysroot/usr/lib/x86_64-linux-android"
           WORK=$(mktemp -d)
