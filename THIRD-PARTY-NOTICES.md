@@ -12,7 +12,7 @@ dependencies) is enforced in CI by `cargo deny` against
 | Slint (`slint`, `slint-build`) | GPL-3.0-only (option taken) | GUI toolkit; also offered royalty-free/commercial by its authors — Payvand uses the GPL option |
 | pdf_signer | GPL-3.0-or-later | PAdES signing engine (`payvand-pdf`) |
 | printpdf | MIT AND BSD-3-Clause | PDF generation/shaping (`payvand-pdf-create`) |
-| Vazirmatn font (bundled) | SIL Open Font License 1.1 | `crates/payvand-pdf-create/assets/fonts/Vazirmatn-OFL.txt` |
+| Vazirmatn font (bundled) | SIL Open Font License 1.1 | `crates/payvand-pdf-create/assets/fonts/Vazirmatn-OFL.txt` (PDF generation + GUI text) |
 | rusqlite + libsqlite3-sys (bundled SQLite) | MIT (SQLite amalgamation itself is public domain) | Metadata store (`payvand-storage/sqlite`) |
 | rfd | MIT | Native file dialogs (`payvand-platform/native-picker`) |
 | rcgen | MIT OR Apache-2.0 | Self-signed certificate generation for local identities |

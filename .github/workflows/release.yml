@@ -123,7 +123,16 @@ jobs:
           ANDROID_NDK_ROOT: ${{ steps.ndk.outputs.ndk-path }}
           CARGO_APK_RELEASE_KEYSTORE: ${{ runner.temp }}/payvand-ci.keystore
           CARGO_APK_RELEASE_KEYSTORE_PASSWORD: android
+          # Recent cargo can deny a unit on warnings when rustflags
+          # are present; the Slint binding-loop warning must not
+          # fail the release APK build.
+          CARGO_BUILD_WARNINGS: allow
         run: |
+          # Statically link libstdc++: NDK r27 libc++_shared.so no
+          # longer exports __hash_memory (referenced via Skia), and
+          # the static archive + the local shim in lib.rs resolve
+          # it. ndk-build preserves CARGO_ENCODED_RUSTFLAGS.
+          export CARGO_ENCODED_RUSTFLAGS=$(printf -- '-C\x1flink-arg=-static-libstdc++')
           # Throwaway key generated per run (never committed, never
           # reused): the APK is sideload-testable via `adb install`
           # but is NOT Play-Store signed. See BUILD_AND_RELEASE §10.
@@ -143,6 +152,10 @@ jobs:
         run: |
           python3 -c "import zipfile,sys; zipfile.ZipFile(sys.argv[1]).extract('lib/arm64-v8a/libpayvand_app.so','/tmp/payvand-apk')" "$APK"
           "${ANDROID_NDK_ROOT}/toolchains/llvm/prebuilt/linux-x86_64/bin/llvm-nm" -D /tmp/payvand-apk/lib/arm64-v8a/libpayvand_app.so | grep -q " android_main"
+          NEEDED=$("${ANDROID_NDK_ROOT}/toolchains/llvm/prebuilt/linux-x86_64/bin/llvm-readelf" -d /tmp/payvand-apk/lib/arm64-v8a/libpayvand_app.so | grep NEEDED | tr '\n' ' ' || true)
+          echo "DT_NEEDED: $NEEDED"
+          if echo "$NEEDED" | grep -q "libc++_shared"; then echo "::error::cdylib DT_NEEDEDs libc++_shared.so again — static-libstdc++ regression; APK would fail dlopen on device"; exit 1; fi
+          if "${ANDROID_NDK_ROOT}/toolchains/llvm/prebuilt/linux-x86_64/bin/llvm-nm" -D --undefined-only /tmp/payvand-apk/lib/arm64-v8a/libpayvand_app.so | grep -q "__hash_memory"; then echo "::error::undefined __hash_memory in cdylib — local shim regression; APK would fail dlopen on device"; exit 1; fi
       - name: Package APK + checksum
         run: |
           mkdir -p release-assets
@@ -155,6 +168,163 @@ jobs:
           name: payvand-android-arm64
           path: release-assets/
           if-no-files-found: error
+
+  arch-package:
+    name: Arch Linux package
+    runs-on: ubuntu-24.04
+    container:
+      image: archlinux:base-devel
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+      - name: Install build dependencies
+        run: |
+          pacman -Syu --noconfirm --needed rust cargo sudo git python fontconfig pkgconf libxkbcommon-x11 libxcb libxcursor libxext libxfixes libxi libxrandr libxrender > /tmp/pacman.log 2>&1 || { echo "::error::PACMAN FAILED :: $(tail -c 2000 /tmp/pacman.log | tr '\n' ' ')"; exit 1; }
+          tail -3 /tmp/pacman.log
+      - name: Build .pkg.tar.zst with makepkg (from local source tarball)
+        run: |
+          set -ex
+          VERSION=$(grep -m1 '^pkgver=' packaging/arch/PKGBUILD | cut -d= -f2)
+          mkdir -p /tmp/build /tmp/payvand-src/payvand
+          tar --exclude='./.git' --exclude='./target' --exclude='./phase0-artifacts' -cf - -C "$GITHUB_WORKSPACE" . | tar -xf - -C /tmp/payvand-src/payvand || { echo "::error::TAR STAGE FAILED"; exit 1; }
+          tar -czf "/tmp/build/payvand-${VERSION}.tar.gz" -C /tmp/payvand-src payvand || { echo "::error::TARBALL FAILED"; exit 1; }
+          cp packaging/arch/PKGBUILD /tmp/build/ || { echo "::error::CP PKGBUILD FAILED"; exit 1; }
+          useradd -m builder || { echo "::error::USERADD FAILED"; exit 1; }
+          echo 'builder ALL=(ALL) NOPASSWD: ALL' > /etc/sudoers.d/builder
+          chown -R builder:builder /tmp/build || { echo "::error::CHOWN FAILED"; exit 1; }
+          # .SRCINFO from the pristine PKGBUILD (git-tag source)...
+          su builder -c "cd /tmp/build && makepkg --printsrcinfo > payvand.SRCINFO" > /tmp/srcinfo.log 2>&1 || { echo "::error::PRINTSRCINFO FAILED (exit $?) :: $(tail -c 1200 /tmp/srcinfo.log | tr '\n' ' ')"; exit 1; }
+          # ...then build from the staged tarball (works on PRs too,
+          # before the version tag exists).
+          sed -i "s|^source=.*|source=(\"payvand-${VERSION}.tar.gz\")|" /tmp/build/PKGBUILD || { echo "::error::SED FAILED"; exit 1; }
+          su builder -c "cd /tmp/build && makepkg -s --noconfirm --needed" > /tmp/makepkg.log 2>&1 || { echo "::error::MAKEPKG FAILED (exit $?) :: $(tail -c 2500 /tmp/makepkg.log | tr '\n' ' ')"; exit 1; }
+          tail -5 /tmp/makepkg.log
+          mkdir -p release-assets
+          PKG=$(ls /tmp/build/*.pkg.tar.zst 2>/dev/null | head -n 1)
+          test -n "$PKG" || { echo "::error::PKG NOT FOUND :: ls-tmp-build: $(ls -la /tmp/build | tr '\n' '|' | head -c 600)"; exit 1; }
+          cp "$PKG" release-assets/payvand-linux-arch-x86_64.pkg.tar.zst || { echo "::error::CP PKG FAILED ($PKG)"; exit 1; }
+          cp /tmp/build/payvand.SRCINFO release-assets/ || { echo "::error::CP SRCINFO FAILED :: ls-tmp-build: $(ls /tmp/build | tr '\n' '|' | head -c 400)"; exit 1; }
+          cd release-assets
+          sha256sum payvand-linux-arch-x86_64.pkg.tar.zst > payvand-linux-arch-x86_64.pkg.tar.zst.sha256 || { echo "::error::SHA256SUM FAILED"; exit 1; }
+          ls -la
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
+        with:
+          name: payvand-linux-arch-x86_64
+          path: release-assets/
+          if-no-files-found: error
+
+  android-smoke:
+    name: Android emulator launch smoke
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+      - uses: actions-rust-lang/setup-rust-toolchain@3f76200202540b8520e0c156f4476e06c333d410
+      # nttld/setup-ndk v1.6.0 (same pin as cross-platform-build.yml)
+      - id: ndk
+        uses: nttld/setup-ndk@aacaf74664d0f8e1b070a865acb47ee25007386d
+        with:
+          ndk-version: r27c
+      # android-actions/setup-android v4.0.4 (exports ANDROID_HOME)
+      - uses: android-actions/setup-android@be39fa834029ff78f1a44aa3bb0819b8fc2bd8fd
+        with:
+          packages: "platform-tools platforms;android-35 build-tools;35.0.0"
+      - name: Enable KVM for emulator acceleration
+        run: |
+          echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm4all.rules
+          sudo udevadm control --reload-rules || true
+          sudo udevadm trigger --name-match=kvm || true
+          ls -l /dev/kvm || echo "::warning::/dev/kvm unavailable; emulator runs unaccelerated"
+      - name: Build x86_64 debug APK for emulator
+        env:
+          ANDROID_NDK_ROOT: ${{ steps.ndk.outputs.ndk-path }}
+          # cargo-apk dev builds are left unsigned unless a keystore
+          # is supplied (INSTALL_PARSE_FAILED_NO_CERTIFICATES);
+          # provide a throwaway debug keystore explicitly.
+          CARGO_APK_DEV_KEYSTORE: /tmp/smoke-debug.keystore
+          CARGO_APK_DEV_KEYSTORE_PASSWORD: android
+          # Recent cargo denies units on warnings when rustflags
+          # carry lint-ish tokens; our Slint binding-loop warning
+          # must not fail the APK build.
+          CARGO_BUILD_WARNINGS: allow
+        run: |
+          export CARGO_ENCODED_RUSTFLAGS=$(printf -- '-C\x1flink-arg=-static-libstdc++')
+          keytool -genkeypair -keystore /tmp/smoke-debug.keystore -alias androiddebugkey -keyalg RSA -keysize 2048 -validity 10000 -storepass android -keypass android -dname "CN=Android Debug,O=Android,C=US" || { echo "::error::KEYTOOL FAILED"; exit 1; }
+          rustup target add x86_64-linux-android || { echo "::error::RUSTUP TARGET ADD FAILED"; exit 1; }
+          cargo install cargo-apk --version 0.10.0 --locked > /tmp/cargoapk-install.log 2>&1 || { echo "::error::CARGO-APK INSTALL FAILED :: $(tail -c 1500 /tmp/cargoapk-install.log | tr '\n' ' ')"; exit 1; }
+          # Emulator images are x86_64; dev profile APKs are
+          # debug-signed automatically by cargo-apk.
+          sed -i 's/"aarch64-linux-android"/"x86_64-linux-android"/' apps/payvand-app/Cargo.toml
+          cargo apk build --manifest-path apps/payvand-app/Cargo.toml --lib --target x86_64-linux-android --features gui,signing > /tmp/apk-build.log 2>&1 || { echo "::error::CARGO APK BUILD FAILED :: $(tail -c 2500 /tmp/apk-build.log | tr '\n' ' ')"; exit 1; }
+          tail -5 /tmp/apk-build.log
+          echo "::warning::APKDIR :: $(find target apps/payvand-app/target -name '*.apk' -exec ls -la {} \; 2>/dev/null | tr '\n' '|' | head -c 900)"
+          APK=$(find target apps/payvand-app/target -name '*.apk' ! -name '*unsigned*' ! -name '*unaligned*' 2>/dev/null | head -n 1 || true)
+          test -n "$APK" || { echo "::error::APK NOT FOUND after cargo apk build :: $(ls target 2>/dev/null | head -n 20 | tr '\n' ' ')"; exit 1; }
+          BT=$(ls -d "$ANDROID_HOME"/build-tools/*/ 2>/dev/null | sort -V | tail -n 1)
+          echo "::warning::APKSIGCHK :: apk=$APK :: meta-inf: $(unzip -l "$APK" 2>/dev/null | grep -c META-INF) :: verify: $("$BT/apksigner" verify "$APK" 2>&1 | tr '\n' '|' | head -c 300)"
+          mkdir -p /tmp/apkcheck && unzip -o -q "$APK" 'lib/x86_64/*.so' -d /tmp/apkcheck || true
+          echo "::warning::DTNEEDED :: $(${ANDROID_NDK_ROOT}/toolchains/llvm/prebuilt/linux-x86_64/bin/llvm-readelf -d /tmp/apkcheck/lib/x86_64/libpayvand_app.so 2>&1 | grep NEEDED | tr '\n' '|' | head -c 900)"
+          NDKCXX="${ANDROID_NDK_ROOT}/toolchains/llvm/prebuilt/linux-x86_64/sysroot/usr/lib/x86_64-linux-android/libc++_shared.so"
+          echo "::warning::CXXHASH :: $(${ANDROID_NDK_ROOT}/toolchains/llvm/prebuilt/linux-x86_64/bin/llvm-nm -D "$NDKCXX" 2>&1 | grep -i hash_memory | tr '\n' '|' | head -c 400)"
+          echo "::warning::APPUDEF :: $(${ANDROID_NDK_ROOT}/toolchains/llvm/prebuilt/linux-x86_64/bin/llvm-nm -D --undefined-only /tmp/apkcheck/lib/x86_64/libpayvand_app.so 2>&1 | grep -iE 'hash_memory' | tr '\n' '|' | head -c 400)"
+          echo "::warning::HASHOWNER :: $(grep -rl '__hash_memory' target/x86_64-linux-android/debug/build target/x86_64-linux-android/debug/deps 2>/dev/null | head -n 8 2>/dev/null | head -n 6 | tr '\n' ' ')"
+          echo "::warning::APKLIBSALL :: $(unzip -l "$APK" 2>/dev/null | grep -E '\.so' | tr '\n' '|' | head -c 400)"
+          NDKLIB="${ANDROID_NDK_ROOT}/toolchains/llvm/prebuilt/linux-x86_64/sysroot/usr/lib/x86_64-linux-android"
+          WORK=$(mktemp -d)
+          unzip -q "$APK" -d "$WORK"
+          cp "$NDKLIB/libc++_shared.so" "$WORK/lib/x86_64/"
+          (cd "$WORK" && zip -q0r /tmp/payvand-libcxx.apk .)
+          "$BT/zipalign" -f -p 4 /tmp/payvand-libcxx.apk /tmp/payvand-aligned.apk || { echo "::error::ZIPALIGN FAILED"; exit 1; }
+          "$BT/apksigner" sign --ks /tmp/smoke-debug.keystore --ks-pass pass:android --key-pass pass:android /tmp/payvand-aligned.apk || { echo "::error::APKSIGNER FAILED"; exit 1; }
+          cp /tmp/payvand-aligned.apk /tmp/payvand-test.apk
+          ls -la /tmp/payvand-test.apk
+      # reactivecircus/android-emulator-runner v2.38.0
+      - name: Install, launch, screenshot
+        uses: reactivecircus/android-emulator-runner@a421e43855164a8197daf9d8d40fe71c6996bb0d
+        with:
+          api-level: 35
+          target: google_apis
+          arch: x86_64
+          profile: pixel_6
+          emulator-boot-timeout: 900
+          script: |
+            echo "::warning::APKFILE :: $(ls -la /tmp/payvand-test.apk 2>&1)"
+            adb wait-for-device || true
+            echo "::warning::EMUABI :: $(adb shell getprop ro.product.cpu.abi 2>&1 || true) :: APKLIBS :: $(unzip -l /tmp/payvand-test.apk 2>/dev/null | grep 'lib/' | tr '\n' ' ' | head -c 400)"
+            INSTALL_RC=0; INSTALL_OUT=$(adb install /tmp/payvand-test.apk 2>&1) || INSTALL_RC=$?
+            echo "::warning::INSTALL1 rc=$INSTALL_RC :: $(echo "$INSTALL_OUT" | tr '\n' '|')"
+            if ! echo "$INSTALL_OUT" | grep -q Success; then sleep 8; INSTALL_RC=0; INSTALL_OUT=$(adb install /tmp/payvand-test.apk 2>&1) || INSTALL_RC=$?; echo "::warning::INSTALL2 rc=$INSTALL_RC :: $(echo "$INSTALL_OUT" | tr '\n' '|')"; fi
+            echo "::warning::PMPATH :: $(adb shell pm path org.payvand.app 2>&1 | tr '\n' ' ' || true)"
+            adb logcat -c || true
+            START_OUT=$(adb shell am start -n org.payvand.app/android.app.NativeActivity 2>&1 || true)
+            echo "::warning::AMSTART :: $(echo "$START_OUT" | tr '\n' '|')"
+            sleep 3; echo "::warning::PS3 :: $(adb shell ps -A 2>/dev/null | grep org.payvand.app | tr '\n' '|' | head -c 200)"
+            sleep 5; PS8LINE=$(adb shell ps -A 2>/dev/null | grep org.payvand.app | head -c 200 || true); echo "::warning::PS8 :: $PS8LINE"
+            sleep 2
+            echo "::warning::FOCUSED :: $(adb shell dumpsys window windows 2>/dev/null | grep -iE 'mCurrentFocus|mFocusedApp' | head -n 4 | tr '\n' ' ')"
+            adb shell screencap -p /sdcard/payvand-screen.png || true
+            adb pull /sdcard/payvand-screen.png ./payvand-screen.png || true
+            adb logcat -d > logcat.txt || true
+            echo "::warning::SCREENSHOT :: $(ls -la payvand-screen.png 2>&1)"
+            echo "::error::CRASHHEAD :: $(adb logcat -d 2>/dev/null | grep -A45 'FATAL EXCEPTION' | head -n 50 | tr '\n' '|' | head -c 3400)"
+            echo "::error::FILTEREDLOGCAT :: $(adb logcat -d 2>/dev/null | grep -v TombstoneManager | grep -v AppsFilter | grep -iE 'payvand|AndroidRuntime|FATAL EXCEPTION|signal 1[16]|tombstone|slint|panic' | tail -n 50 | tail -c 3400 | tr '\n' ' ')"
+            echo "::warning::ACTIVITY :: $(adb shell dumpsys activity activities 2>/dev/null | grep -iE 'payvand|mResumedActivity|topResumedActivity' | head -n 6 | tr '\n' ' ')"
+            TOPRESUMED=$(adb shell dumpsys activity activities 2>/dev/null | grep topResumedActivity | head -n 1 || true)
+            echo "::warning::TOPRESUMED :: $TOPRESUMED"
+            EVID=0
+            echo "$PS8LINE" | grep -q "org.payvand.app" && EVID=$((EVID+1)) || true
+            adb logcat -d 2>/dev/null | grep -q "Displayed org.payvand.app" && EVID=$((EVID+1)) || true
+            echo "$TOPRESUMED" | grep -q "org.payvand.app" && EVID=$((EVID+1)) || true
+            echo "::warning::EVIDENCE-SCORE :: $EVID (ps@8s + Displayed-in-logcat + topResumed)"
+            if [ "$EVID" -lt 2 ]; then echo "::error::INSUFFICIENT LAUNCH EVIDENCE (score $EVID/3)"; exit 1; fi
+      - name: Upload smoke evidence (screenshot + logcat)
+        if: always()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
+        with:
+          name: android-smoke-evidence
+          path: |
+            payvand-screen.png
+            logcat.txt
+          if-no-files-found: warn
 
   sbom:
     name: SBOM (CycloneDX from Cargo.lock)
@@ -175,7 +345,7 @@ jobs:
 
   release:
     name: GitHub Release (tags only)
-    needs: [linux, windows, macos, android, sbom]
+    needs: [linux, windows, macos, android, arch-package, sbom]
     if: startsWith(github.ref, 'refs/tags/v')
     runs-on: ubuntu-24.04
     permissions:

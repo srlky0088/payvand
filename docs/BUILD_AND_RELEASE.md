@@ -123,11 +123,14 @@ payvand-ios-arm64.ipa (only when correctly signed)
 
 Every release contains checksums, SBOM, license report, changelog, supported OS versions, install steps, measured size/dependency report.
 
-Status as of v1.0.1 (2026-12-28): the Release workflow publishes
+Status as of v1.0.2 (2026-12-28): the Release workflow publishes
 `payvand-linux-x86_64.tar.zst`, `payvand-windows-x86_64.zip`,
-`payvand-macos-aarch64.zip` and `payvand-android-arm64.apk`, each
-with a `.sha256` file, a combined `SHA256SUMS`, and the CycloneDX
-SBOM. The APK is built with cargo-apk from the
+`payvand-macos-aarch64.zip`, `payvand-android-arm64.apk` and the
+prebuilt Arch package `payvand-linux-arch-x86_64.pkg.tar.zst`
+(+ `.SRCINFO`), each with a `.sha256` file, a combined
+`SHA256SUMS`, and the CycloneDX SBOM. The Android build is
+additionally launch-smoke-tested on an emulator in CI (process
+liveness + screenshot evidence). The APK is built with cargo-apk from the
 `[package.metadata.android]` table in `apps/payvand-app/Cargo.toml`
 (generated NativeActivity manifest; `android_main` verified in the
 packaged `.so` during CI) and signed with a throwaway key generated

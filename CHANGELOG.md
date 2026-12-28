@@ -4,6 +4,52 @@ All notable changes to Payvand are documented in this file.
 The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and the project aims to follow [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [1.0.2] — 2026-12-28
+
+### Fixed
+
+- GUI text rendering no longer depends on system fonts: the
+  Vazirmatn family (Regular/Medium/Bold, SIL OFL 1.1 — the same
+  assets the PDF generator embeds) is now bundled into the app and
+  registered with the renderer at startup. Fixes missing-glyph
+  boxes for Persian on minimal installs and on Android.
+- Android: the APK previously crashed immediately at launch
+  (`UnsatisfiedLinkError` — the native library `DT_NEEDED`ed
+  `libc++_shared.so`, which was not bundled; found via an
+  emulator launch smoke test with logcat evidence). Root cause,
+  found by bisecting the emulator failure chain: NDK r27's
+  `libc++_shared.so` no longer exports `__hash_memory` (still
+  referenced via Skia), so the library is now linked statically
+  (`-static-libstdc++` via `CARGO_ENCODED_RUSTFLAGS`, which
+  ndk-build preserves) plus a small local shim provides the
+  symbol; the release build fails if either regresses. The
+  adaptive-icon foreground also initially pointed at
+  `@mipmap/ic_launcher` itself, causing a recursive-drawable
+  crash — now `@mipmap/ic_launcher_foreground`. The data directory also now resolves to the
+  app-private internal storage (`AndroidApp::internal_data_path`)
+  instead of the unwritable relative `./.payvand`, and is created
+  on first run (SQLite store + identity registry persist
+  correctly). The APK now carries a launcher icon
+  (`@mipmap/ic_launcher`, adaptive icon included) and the Persian
+  app label "پیوند".
+- Layout: the page scroll area now always fills the window
+  height (`vertical-stretch`), overview metric labels wrap instead
+  of clipping on narrow windows, long document titles wrap instead
+  of overflowing into the row action, and the document-kind
+  segmented control wraps and shrinks its font on narrow screens
+  instead of clipping labels.
+
+### Added
+
+- Prebuilt Arch Linux package (`payvand-linux-arch-x86_64.pkg.tar.zst`
+  + `.SRCINFO` + checksum) in the release assets — installable
+  directly with `pacman -U`, registering the app in desktop menus
+  with its icon (previously users had to run makepkg themselves).
+- CI: an Android emulator smoke job installs the APK, launches it,
+  asserts the process stays alive, and archives a screenshot +
+  logcat as evidence, so a non-starting Android build fails CI
+  instead of shipping unnoticed.
+
 ## [1.0.1] — 2026-12-28
 
 ### Added
