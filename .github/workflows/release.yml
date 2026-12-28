@@ -264,8 +264,13 @@ jobs:
             echo "::warning::PMPATH :: $(adb shell pm path org.payvand.app 2>&1 | tr '\n' ' ' || true)"
             START_OUT=$(adb shell am start -n org.payvand.app/android.app.NativeActivity 2>&1 || true)
             echo "::warning::AMSTART :: $(echo "$START_OUT" | tr '\n' '|')"
-            echo "::warning::PIDIMMEDIATE :: $(adb shell pidof org.payvand.app || true)"
-            sleep 15
+            PID0=$(adb shell pidof org.payvand.app || true)
+            echo "::warning::PIDIMMEDIATE :: $PID0"
+            sleep 6
+            PID2=$(adb shell pidof org.payvand.app || true)
+            echo "::warning::PID6S :: $PID2"
+            if [ -n "$PID2" ]; then adb root > /dev/null 2>&1 || true; sleep 2; echo "::error::BACKTRACE :: $(adb shell debuggerd -b $PID2 2>&1 | head -n 70 | tr '\n' '|' | tail -c 3400)"; echo "::error::PIDLOGS :: $(adb logcat -d 2>/dev/null | grep -E " $PID2 " | tail -n 30 | tr '\n' '|' | tail -c 2500)"; fi
+            sleep 9
             PID=$(adb shell pidof org.payvand.app || true)
             echo "payvand pid: $PID"
             echo "::warning::FOCUSED :: $(adb shell dumpsys window windows 2>/dev/null | grep -iE 'mCurrentFocus|mFocusedApp' | head -n 4 | tr '\n' ' ')"
