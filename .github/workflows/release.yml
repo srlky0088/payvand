@@ -150,7 +150,7 @@ jobs:
           cd release-assets
           sha256sum payvand-android-arm64.apk > payvand-android-arm64.apk.sha256
           ls -la
-      - uses: actions/upload-artifact@cf430e030dbb5b0abf93d22962f4752f3646cd9
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
         with:
           name: payvand-android-arm64
           path: release-assets/
