@@ -257,6 +257,7 @@ jobs:
           CARGO_APK_DEV_KEYSTORE: /tmp/smoke-debug.keystore
           CARGO_APK_DEV_KEYSTORE_PASSWORD: android
         run: |
+          export CARGO_ENCODED_RUSTFLAGS=$(printf -- '-C\x1flink-arg=-Wl,--no-as-needed\x1f-Clink-arg=-lc++_shared')
           keytool -genkeypair -keystore /tmp/smoke-debug.keystore -alias androiddebugkey -keyalg RSA -keysize 2048 -validity 10000 -storepass android -keypass android -dname "CN=Android Debug,O=Android,C=US" || { echo "::error::KEYTOOL FAILED"; exit 1; }
           rustup target add x86_64-linux-android || { echo "::error::RUSTUP TARGET ADD FAILED"; exit 1; }
           cargo install cargo-apk --version 0.10.0 --locked > /tmp/cargoapk-install.log 2>&1 || { echo "::error::CARGO-APK INSTALL FAILED :: $(tail -c 1500 /tmp/cargoapk-install.log | tr '\n' ' ')"; exit 1; }
@@ -277,11 +278,6 @@ jobs:
           WORK=$(mktemp -d)
           unzip -q "$APK" -d "$WORK"
           cp "$NDKLIB/libc++_shared.so" "$WORK/lib/x86_64/"
-          curl -fsSL https://github.com/NixOS/patchelf/releases/download/0.18.0/patchelf-0.18.0-x86_64.tar.gz -o /tmp/patchelf.tar.gz
-          echo "::warning::PATCHELF-SHA256 :: $(sha256sum /tmp/patchelf.tar.gz | cut -d' ' -f1)"
-          mkdir -p /tmp/patchelf-bin && tar -xzf /tmp/patchelf.tar.gz -C /tmp/patchelf-bin
-          PATCHELF=$(find /tmp/patchelf-bin -name patchelf -type f | head -n 1)
-          "$PATCHELF" --add-needed libc++_shared.so "$WORK/lib/x86_64/libpayvand_app.so" || { echo "::error::PATCHELF ADD-NEEDED FAILED"; exit 1; }
           (cd "$WORK" && zip -q0r /tmp/payvand-libcxx.apk .)
           "$BT/zipalign" -f -p 4 /tmp/payvand-libcxx.apk /tmp/payvand-aligned.apk || { echo "::error::ZIPALIGN FAILED"; exit 1; }
           "$BT/apksigner" sign --ks /tmp/smoke-debug.keystore --ks-pass pass:android --key-pass pass:android /tmp/payvand-aligned.apk || { echo "::error::APKSIGNER FAILED"; exit 1; }
