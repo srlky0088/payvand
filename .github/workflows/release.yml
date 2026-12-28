@@ -311,12 +311,13 @@ jobs:
             adb logcat -c || true
             START_OUT=$(adb shell am start -n org.payvand.app/android.app.NativeActivity 2>&1 || true)
             echo "::warning::AMSTART :: $(echo "$START_OUT" | tr '\n' '|')"
-            APID=""; POLL=""; i=0
-            while [ $i -lt 40 ]; do P=$(adb shell pidof org.payvand.app || true); POLL="$POLL ${P:-.}"; if [ -n "$P" ]; then APID=$P; break; fi; i=$((i+1)); sleep 0.25; done
-            echo "::warning::PIDPOLL :: $POLL -> APID=$APID"
-            if [ -n "$APID" ]; then adb root > /dev/null 2>&1 || true; sleep 1; echo "::error::BACKTRACE :: $(adb shell debuggerd -b $APID 2>&1 | sed -n '1,120p' | tr '\n' '|' | tail -c 3500)"; echo "::error::PIDLOGS :: $(adb logcat -d 2>/dev/null | grep -w $APID | tail -n 45 | tr '\n' '|' | tail -c 3400)"; fi
-            sleep 8
-            PID=$(adb shell pidof org.payvand.app || true)
+            sleep 3; PA=$(adb shell pidof org.payvand.app 2>/dev/null || true)
+            sleep 5; PB=$(adb shell pidof org.payvand.app 2>/dev/null || true)
+            echo "::warning::PIDCHECKS :: +3s=${PA:-none} +8s=${PB:-none} :: ps: $(adb shell ps -A 2>/dev/null | grep org.payvand.app | tr '\n' '|' | head -c 250)"
+            if [ -n "$PB" ]; then adb root > /dev/null 2>&1 || true; sleep 1; echo "::warning::BACKTRACE :: $(adb shell debuggerd -b $PB 2>&1 | sed -n '1,40p' | tr '\n' '|' | tail -c 2000)"; fi
+            PID=$PB
+            if [ -z "$PID" ]; then sleep 2; PID=$(adb shell pidof org.payvand.app 2>/dev/null || true); fi
+            if [ -z "$PID" ]; then PID=$(adb shell ps -A 2>/dev/null | grep org.payvand.app | awk '{print $2}' | head -n 1); fi
             echo "payvand pid: $PID"
             echo "::warning::FOCUSED :: $(adb shell dumpsys window windows 2>/dev/null | grep -iE 'mCurrentFocus|mFocusedApp' | head -n 4 | tr '\n' ' ')"
             adb shell screencap -p /sdcard/payvand-screen.png || true
