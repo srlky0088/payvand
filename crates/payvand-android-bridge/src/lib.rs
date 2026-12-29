@@ -9,7 +9,7 @@ use core::ffi::c_void;
 use payvand_domain::DocumentKind;
 use payvand_localization::kind_label;
 
-/// JNI export for NativeBridge.nativeCoreSelfCheck().
+/// JNI export for `NativeBridge.nativeCoreSelfCheck()`.
 ///
 /// The JNI environment and class pointers are opaque and are not dereferenced.
 /// JNI's jboolean is an unsigned 8-bit value; 0 means false and 1 means true.
