@@ -37,6 +37,9 @@ fn label(text: &str, css_class: Option<&str>) -> Label {
     value
 }
 
+// A GTK screen composition is necessarily a long-lived widget/event wiring scope.
+// Keep the exception local to this composition function; helpers below own data operations.
+#[allow(clippy::too_many_lines)]
 fn build_window(app: &Application) {
     install_theme();
 
@@ -166,8 +169,7 @@ fn build_window(app: &Application) {
                 if let Some(file) = dialog.file() {
                     let display = file
                         .basename()
-                        .map(|name| name.to_string_lossy().to_string())
-                        .unwrap_or_else(|| "سند انتخاب شد".to_owned());
+                        .map_or_else(|| "سند انتخاب شد".to_owned(), |name| name.to_string_lossy().to_string());
                     status_after_dialog.set_text(&format!(
                         "فایل انتخاب شد: {display} — مرحلهٔ import هنوز پیاده‌سازی نشده است."
                     ));
@@ -196,8 +198,7 @@ fn build_window(app: &Application) {
         let body_text = body_for_save.text(&start, &end, true);
         let kind_key = kind_for_save
             .active_id()
-            .map(|value| value.to_string())
-            .unwrap_or_else(|| "other".to_owned());
+            .map_or_else(|| "other".to_owned(), |value| value.to_string());
 
         match runtime_for_save.create_document(
             title.as_str(),
