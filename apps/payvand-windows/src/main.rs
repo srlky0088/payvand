@@ -12,17 +12,17 @@ mod native {
     use windows_sys::Win32::Graphics::Gdi::{COLOR_WINDOW, HBRUSH};
     use windows_sys::Win32::System::LibraryLoader::GetModuleHandleW;
     use windows_sys::Win32::UI::Controls::Dialogs::{
-        GetOpenFileNameW, OPENFILENAMEW, OFN_EXPLORER, OFN_FILEMUSTEXIST, OFN_PATHMUSTEXIST,
+        GetOpenFileNameW, OFN_EXPLORER, OFN_FILEMUSTEXIST, OFN_PATHMUSTEXIST, OPENFILENAMEW,
     };
     use windows_sys::Win32::UI::HiDpi::{
-        SetProcessDpiAwarenessContext, DPI_AWARENESS_CONTEXT_PER_MONITOR_AWARE_V2,
+        DPI_AWARENESS_CONTEXT_PER_MONITOR_AWARE_V2, SetProcessDpiAwarenessContext,
     };
     use windows_sys::Win32::UI::WindowsAndMessaging::{
-        CreateWindowExW, DefWindowProcW, DispatchMessageW, GetMessageW, LoadCursorW,
-        PostQuitMessage, RegisterClassW, SetWindowTextW, ShowWindow, TranslateMessage,
-        UpdateWindow, WNDCLASSW, BN_CLICKED, CS_HREDRAW, CS_VREDRAW, IDC_ARROW,
-        SW_SHOW, WM_COMMAND, WM_DESTROY, WS_CHILD, WS_EX_LAYOUTRTL,
-        WS_EX_RTLREADING, WS_OVERLAPPEDWINDOW, WS_VISIBLE, ES_AUTOHSCROLL, ES_RIGHT,
+        BN_CLICKED, CS_HREDRAW, CS_VREDRAW, CreateWindowExW, DefWindowProcW, DispatchMessageW,
+        ES_AUTOHSCROLL, ES_RIGHT, GetMessageW, IDC_ARROW, LoadCursorW, PostQuitMessage,
+        RegisterClassW, SW_SHOW, SetWindowTextW, ShowWindow, TranslateMessage, UpdateWindow,
+        WM_COMMAND, WM_DESTROY, WNDCLASSW, WS_CHILD, WS_EX_LAYOUTRTL, WS_EX_RTLREADING,
+        WS_OVERLAPPEDWINDOW, WS_VISIBLE,
     };
 
     const WINDOW_CLASS: &[u16] = &[
@@ -31,7 +31,7 @@ mod native {
     const ID_CORE_CHECK: usize = 1001;
     const ID_OPEN_PDF: usize = 1002;
     const SS_RIGHT_STYLE: u32 = 2;
-static STATUS_HWND: AtomicIsize = AtomicIsize::new(0);
+    static STATUS_HWND: AtomicIsize = AtomicIsize::new(0);
 
     fn wide(text: &str) -> Vec<u16> {
         text.encode_utf16().chain(std::iter::once(0)).collect()
@@ -97,8 +97,7 @@ static STATUS_HWND: AtomicIsize = AtomicIsize::new(0);
         }
 
         // SAFETY: the message loop owns a properly initialized MSG on this thread.
-        let mut message: windows_sys::Win32::UI::WindowsAndMessaging::MSG =
-            unsafe { zeroed() };
+        let mut message: windows_sys::Win32::UI::WindowsAndMessaging::MSG = unsafe { zeroed() };
         loop {
             let result = unsafe { GetMessageW(&mut message, 0, 0, 0) };
             if result <= 0 {
@@ -284,7 +283,10 @@ static STATUS_HWND: AtomicIsize = AtomicIsize::new(0);
                         // until GetOpenFileNameW returns.
                         let selected = unsafe { GetOpenFileNameW(&mut dialog) } != 0;
                         if selected {
-                            let end = file_buffer.iter().position(|value| *value == 0).unwrap_or(file_buffer.len());
+                            let end = file_buffer
+                                .iter()
+                                .position(|value| *value == 0)
+                                .unwrap_or(file_buffer.len());
                             let path = String::from_utf16_lossy(&file_buffer[..end]);
                             let message = wide(&format!("فایل انتخاب‌شده: \u{2066}{path}\u{2069}"));
                             // SAFETY: message is a live NUL-terminated UTF-16 buffer.

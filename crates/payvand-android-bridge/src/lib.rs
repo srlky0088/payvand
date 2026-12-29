@@ -33,10 +33,7 @@ mod tests {
 
     #[test]
     fn core_smoke_check_uses_existing_persian_domain_label() {
-        assert_eq!(
-            kind_label(&DocumentKind::Agreement),
-            "قرارداد"
-        );
+        assert_eq!(kind_label(&DocumentKind::Agreement), "قرارداد");
         assert_eq!(
             Java_com_srlky0088_payvand_NativeBridge_nativeCoreSelfCheck(
                 core::ptr::null_mut(),

@@ -1,7 +1,7 @@
 use gtk::prelude::*;
 use gtk::{
-    Application, ApplicationWindow, Box as GtkBox, Button, CssProvider, Entry,
-    FileChooserAction, FileChooserNative, Label, Orientation, ResponseType, TextDirection,
+    Application, ApplicationWindow, Box as GtkBox, Button, CssProvider, Entry, FileChooserAction,
+    FileChooserNative, Label, Orientation, ResponseType, TextDirection,
 };
 use payvand_domain::DocumentKind;
 use payvand_localization::kind_label;
@@ -88,10 +88,8 @@ fn build_window(app: &Application) {
                 if let Some(file) = dialog.file() {
                     match file.path() {
                         Some(path) => {
-                            status_after_dialog.set_text(&format!(
-                                "فایل انتخاب‌شده: {}",
-                                path.display()
-                            ));
+                            status_after_dialog
+                                .set_text(&format!("فایل انتخاب‌شده: {}", path.display()));
                         }
                         None => status_after_dialog
                             .set_text("ارائه‌دهنده فایل، مسیر محلی در اختیار برنامه نگذاشت."),
