@@ -1,0 +1,15 @@
+[package]
+name = "payvand-linux"
+edition.workspace = true
+license.workspace = true
+version.workspace = true
+authors.workspace = true
+description = "Payvand native Linux front end (GTK 4)"
+
+[dependencies]
+gtk = { package = "gtk4", version = "0.11.5", default-features = false }
+payvand-domain = { path = "../../crates/payvand-domain" }
+payvand-localization = { path = "../../crates/payvand-localization" }
+
+[lints]
+workspace = true

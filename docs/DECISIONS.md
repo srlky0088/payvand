@@ -6,13 +6,13 @@
 
 All application/domain/security/PDF/storage/platform code is Rust. This is required for a small native application with predictable resource use and no heavy managed runtime.
 
-## ADR-0002 — Slint instead of WebView-based UI
+## ADR-0002 — Native per-platform GUI (2026-12-29)
 
-**Status:** Accepted, subject to Phase 0 target validation
+**Status:** Accepted
 
-Slint provides one compiled native UI codebase for desktop and mobile and avoids HTML/CSS/JavaScript/WebView runtimes. UI declarations use the `.slint` DSL; application logic remains Rust.
+The active GUI targets are Windows x86_64, Linux x86_64 (Arch Linux first-class), and Android arm64-v8a. Use Rust + GTK 4 on Linux, Rust + Win32 native controls on Windows, and a thin Java Activity/View shell with a Rust JNI bridge on Android. Keep the existing application/domain/security/PDF engine in Rust.
 
-Trade-off: Slint renders custom controls rather than using the OS's native widget toolkit. This preserves the supplied visual reference consistently. OS-native services such as dialogs, safe areas, file import/export, and lifecycle integration should be implemented through platform adapters.
+Slint, egui, Iced, Makepad, WebView, Electron, Tauri, Qt, Flutter, WinUI 3, .NET, Jetpack Compose and other extra GUI runtimes are not part of this architecture. macOS/iOS are deferred. See docs/adr/0002-native-platform-ui.md and docs/GUI_ARCHITECTURE.md for the binding technical decision.
 
 ## ADR-0003 — The document is the primary domain object
 

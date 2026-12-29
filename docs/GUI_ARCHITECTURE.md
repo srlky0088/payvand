@@ -17,7 +17,7 @@ Payvand will not use one cross-platform GUI toolkit. Each target gets the UI sys
 
 This is a deliberate trade: platform-specific UI code is accepted in exchange for real native controls, system integration, accessibility and reduced runtime baggage. The domain, cryptography, PDF, signing, verification, storage policy and application use-cases remain shared Rust code.
 
-The current repository is a core-engine workspace and CLI. The GUI applications described here are planned work and must be added without destabilizing the existing engine.
+The Rust core and CLI remain the source of truth. The G0 branch now contains feasibility shells under apps/payvand-linux, apps/payvand-windows and apps/payvand-android, plus crates/payvand-android-bridge. These shells demonstrate native window creation, Persian text entry, native file selection and the Android JNI path; they are not yet the complete Payvand UI.
 
 ## 2. Boundaries
 
@@ -101,7 +101,7 @@ Requirements:
 
 - Create a normal desktop process and HWND top-level window.
 - Prefer OS common controls for buttons, edit fields, lists, menus, tab/navigation and standard interactions.
-- Use COM IFileOpenDialog/IFileSaveDialog or the supported Windows picker APIs for file selection.
+- Use COM IFileOpenDialog/IFileSaveDialog or the supported Windows picker APIs for production file selection. The G0 proof uses the native common-dialog GetOpenFileNameW API only as a minimal picker smoke; replace it with COM before calling the Windows integration complete.
 - Use the Windows message loop; do not add a second polling/event framework.
 - Add an application manifest enabling Common Controls v6 and Per-Monitor-V2 DPI awareness.
 - Use Unicode wide APIs. Verify Persian glyph shaping, BiDi reading order, IME input, selection and caret behavior with real text.
@@ -116,7 +116,7 @@ The first Windows vertical slice should use standard native controls. Do not bui
 
 ## 5. Android: Java Views + Rust JNI
 
-Use the Android SDK's built-in Activity and View system, with Java source for the thin UI shell. This intentionally avoids Kotlin stdlib, Jetpack Compose, Material Components, and third-party UI frameworks.
+Use the Android SDK's built-in Activity and View system, with Java source for the thin UI shell. The G0 Activity currently proves view creation, Persian input, SAF picker invocation, and a real Rust JNI localization call. This intentionally avoids Kotlin stdlib, Jetpack Compose, Material Components, and third-party UI frameworks.
 
 Initial target configuration:
 

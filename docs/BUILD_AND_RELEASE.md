@@ -23,7 +23,7 @@ Planned package names (keep consistent once created):
 
 | Package | Cargo/Gradle target | Output |
 |---|---|---|
-| Linux GUI | payvand-linux, x86_64-unknown-linux-gnu | target/release/payvand |
+| Linux GUI | payvand-linux, x86_64-unknown-linux-gnu | target/release/payvand-linux |
 | Windows GUI | payvand-windows, x86_64-pc-windows-msvc | payvand.exe |
 | Android bridge | payvand-android-bridge, aarch64-linux-android | libpayvand_android_bridge.so |
 | Android shell | Gradle :app | APK with arm64-v8a native library |
@@ -32,7 +32,7 @@ Keep the existing CLI available as a diagnostic/developer tool unless the owner 
 
 ## 3. Local build commands
 
-These commands become valid after the corresponding app/bridge packages are implemented. Do not add fake package stubs merely to make commands appear to exist.
+These commands apply to the G0 feasibility front ends already present in the native-gui-g0 branch. They build feasibility shells only, not the finished product UI. Do not add fake package stubs merely to make a command appear to exist.
 
 ### Linux
 
@@ -45,9 +45,9 @@ cargo build --release --locked -p payvand-linux
 On Debian/Ubuntu builders use the distro's GTK 4 development package and pkg-config. The executable is dynamically linked; inspect with:
 
 ~~~bash
-file target/release/payvand
-readelf -d target/release/payvand
-ldd target/release/payvand
+file target/release/payvand-linux
+readelf -d target/release/payvand-linux
+ldd target/release/payvand-linux
 ~~~
 
 Do not bundle GTK/GLib into the application tarball.
@@ -57,7 +57,7 @@ Do not bundle GTK/GLib into the application tarball.
 Build inside a real Arch Linux environment:
 
 ~~~bash
-sudo pacman -Syu --needed base-devel rust cargo gtk4 pkgconf
+sudo pacman -Syu --needed base-devel rust cargo gtk4 pkgconf git
 cd packaging/arch
 makepkg --syncdeps --cleanbuild --force
 ~~~
@@ -88,16 +88,19 @@ Package the executable, license, third-party notices and concise installation/re
 
 ### Android arm64-v8a
 
-Pin the JDK, Android Gradle Plugin, Gradle wrapper, compileSdk/build-tools and NDK versions in project files. Use cargo-ndk or an equivalently pinned build helper to build the Rust JNI cdylib for aarch64-linux-android. The resulting library must be copied into the app's jniLibs/arm64-v8a directory or supplied through an equivalent reproducible Gradle task.
+Pin Java 17, Android Gradle Plugin 9.4.0, Gradle 9.6.0, compileSdk/build-tools and NDK versions in project files. CI installs Gradle 9.6.0 with the pinned setup-gradle action; a committed and checksum-validated Gradle Wrapper remains a production-release gate. Use cargo-ndk or an equivalently pinned build helper to build the Rust JNI cdylib for aarch64-linux-android. The resulting library must be copied into the app's jniLibs/arm64-v8a directory or supplied through an equivalent reproducible Gradle task.
 
-Typical build sequence:
+Typical G0 build sequence (CI invokes the pinned Gradle 9.6.0 executable because the project wrapper is not yet committed):
 
 ~~~bash
 rustup target add aarch64-linux-android
-cargo ndk -t arm64-v8a -o apps/payvand-android/app/src/main/jniLibs \
-  build --release --locked -p payvand-android-bridge
+NDK_BIN="$ANDROID_HOME/ndk/28.2.13676358/toolchains/llvm/prebuilt/linux-x86_64/bin"
+export CARGO_TARGET_AARCH64_LINUX_ANDROID_LINKER="$NDK_BIN/aarch64-linux-android26-clang"
+cargo build --release --locked -p payvand-android-bridge --target aarch64-linux-android
+install -Dm755 target/aarch64-linux-android/release/libpayvand_android_bridge.so \
+  apps/payvand-android/app/src/main/jniLibs/arm64-v8a/libpayvand_android_bridge.so
 cd apps/payvand-android
-./gradlew --no-daemon --stacktrace :app:assembleRelease
+gradle --no-daemon -Ppayvand.abi=arm64-v8a :app:assembleDebug
 ~~~
 
 Use compileSdk/targetSdk 36 for the initial implementation, re-check official Android policy before every release, and retain minSdk 26 unless device testing justifies a different floor. The current Google Play policy published for 31 August 2026 requires new apps and updates to target Android 16 / API 36 or newer.
@@ -114,7 +117,7 @@ Suggested secret names:
 - ANDROID_KEY_ALIAS
 - ANDROID_KEY_PASSWORD
 
-If secrets are unavailable, build an explicitly labelled unsigned APK artifact for review only. Do not label it as a production-installable release and do not create a new debug key on every workflow run. A stable signing identity is required for seamless upgrades.
+If release secrets are unavailable, the G0 workflow builds debug-signed APK test artifacts using Gradle's ephemeral debug key. These are not production releases and are not update-compatible. Do not label them as production-installable releases. A stable owner-provided signing identity is required for seamless upgrades.
 
 ## 4. Release files
 
@@ -143,16 +146,18 @@ Every release also includes:
 
 Implement workflows in small increments:
 
-### ci.yml
-On pull_request and push to main:
+### native-gui-g0.yml (current feasibility workflow)
+On push to main / the G0 branch, pull requests, or manual dispatch:
 - cargo fmt --all -- --check;
-- cargo clippy --workspace --all-targets --locked -- -D warnings;
-- cargo test --workspace --locked and feature adapter tests;
-- Linux GUI compile and headless smoke where reliable;
-- Windows GUI compile/test on windows-latest;
-- Android Java/Gradle lint and Rust bridge build;
-- license/dependency/security checks;
+- cargo test --workspace and cargo clippy --workspace --all-targets;
+- Linux GTK 4 build and Xvfb screenshot smoke;
+- Windows Win32 build, launch smoke and screenshot;
+- Android arm64 bridge/APK build plus x86_64 emulator/JNI smoke;
+- Arch package build in an Arch Linux container using makepkg, followed by package install/uninstall and namcap;
+- dependency policy, SBOM, checksums and size reports;
 - ensure forbidden UI runtimes are not introduced.
+
+This workflow creates G0 build artifacts in GitHub Actions. It is not a production GitHub Release workflow; production releases remain blocked by the gates in docs/GUI_STATUS.md.
 
 ### build-release.yml
 On a trusted v* tag and manual dispatch:
@@ -217,3 +222,12 @@ Do not use UPX by default. Do not disable cryptographic checks, PDF limits, RTL 
 - [ ] SHA256SUMS and SBOM validate.
 - [ ] Size/CPU/RAM/startup measurements attached.
 - [ ] Known limitations stated; no untested platform represented as complete.
+
+
+## 9. Current G0 limitations
+
+- Linux generic tar.zst carries a font file, but Fontconfig discovery for an uninstalled private font is not automatic. The generic archive uses the system font fallback unless the user installs Vazirmatn; the Arch package installs the font under the system font directory.
+- Windows G0 uses the native common file dialog API GetOpenFileNameW as a feasibility check. The production integration should use COM IFileOpenDialog / IFileSaveDialog as specified in GUI_ARCHITECTURE.md.
+- Android G0 builds debug-signed APKs only. They are test artifacts and are not update-compatible production releases.
+- Android emulator smoke uses an x86_64 system image with an x86_64 JNI library. The required arm64-v8a APK is built separately in CI; a real arm64 physical-device install remains a release gate.
+- The current Cargo core has path-oriented PDF APIs. Full SAF operation for content:// URIs requires a deliberate stream/file-descriptor adapter before Android document import/signing can be marked complete.

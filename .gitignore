@@ -7,3 +7,14 @@ payvand-metadata.json.tmp
 .DS_Store
 .vscode/
 .idea/
+
+# Native GUI build outputs
+**/build/
+**/.gradle/
+apps/payvand-android/local.properties
+apps/payvand-android/app/src/main/jniLibs/
+*.apk
+*.aab
+*.jks
+*.keystore
+/artifacts/

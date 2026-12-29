@@ -1,16 +1,16 @@
 # Payvand (پیوند) — Core Engine
 
-Offline-first, private-by-default Rust engine for creating,
+Offline-first, private-by-default native application for creating,
 signing, exchanging, and verifying general-purpose electronic
 documents. Payvand is **not** a payment platform and has no
-server, account, telemetry, or cloud component. This repository
-contains the complete core: domain model, use-cases,
-cryptographic/PDF adapters, metadata storage, Persian text
-engineering, and a command-line front end.
+server, account, telemetry, or cloud component. The Rust core
+contains the domain model, use-cases, cryptographic/PDF adapters,
+metadata storage and Persian text engineering. The current G0
+branch adds native UI feasibility shells for Linux, Windows and Android.
 
 > **Repository scope (2026-12-29):** by maintainer decision this
 > repository now contains only the Rust core engine and its CLI.
-> The former Slint GUI application and release pipelines were removed. The current native GUI plan targets Windows x86_64, Linux x86_64 (Arch first-class), and Android arm64-v8a; macOS/iOS are deferred. The GUI is not implemented yet; see the native GUI architecture, agent implementation guide, UI/UX design system, and build/release guide. Full architecture: [`docs/ARCHITECTURE.md`](docs/ARCHITECTURE.md).
+> The former Slint GUI was removed. The new native G0 shells on branch agent/native-gui-g0 target Windows x86_64, Linux x86_64 (Arch first-class), and Android arm64-v8a; macOS/iOS are deferred. These shells are feasibility prototypes, not the finished product UI. See docs/GUI_STATUS.md for the exact state and outstanding release gates. Full architecture: [`docs/ARCHITECTURE.md`](docs/ARCHITECTURE.md).
 
 ## Highlights
 
@@ -89,6 +89,7 @@ the full layering, flows, feature matrix, and engineering rules.
 | Document | Contents |
 |---|---|
 | [`docs/ARCHITECTURE.md`](docs/ARCHITECTURE.md) | Rust core architecture: crates, layers, flows, storage, PDF/crypto engineering, features, build/test |
+| [`docs/GUI_STATUS.md`](docs/GUI_STATUS.md) | Current G0 implementation state and remaining production gates |
 | [`AGENTS.md`](AGENTS.md) | Mandatory instructions for coding agents |
 | [`docs/GUI_ARCHITECTURE.md`](docs/GUI_ARCHITECTURE.md) | Native Windows/Linux/Android UI architecture |
 | [`docs/GUI_IMPLEMENTATION_GUIDE.md`](docs/GUI_IMPLEMENTATION_GUIDE.md) | Phases, visual QA and implementation acceptance gates |

@@ -1,0 +1,44 @@
+# Maintainer: Payvand contributors
+pkgname=payvand
+pkgver=1.0.3
+pkgrel=1
+pkgdesc="Native offline-first electronic document application (پیوند)"
+arch=('x86_64')
+url="https://github.com/srlky0088/payvand"
+license=('GPL-3.0-only')
+depends=('gtk4' 'fontconfig')
+makedepends=('rust' 'cargo' 'pkgconf' 'git')
+source=()
+sha256sums=()
+
+# This PKGBUILD is executed from the repository checkout by the trusted
+# Arch CI job. The source commit is recorded in its build manifest.
+build() {
+    local repo_root
+    repo_root="$(realpath "\${startdir}/../..")"
+    cd "\${repo_root}"
+    cargo build --release --locked -p payvand-linux
+}
+
+package() {
+    local repo_root
+    repo_root="$(realpath "\${startdir}/../..")"
+    install -Dm755 "\${repo_root}/target/release/payvand-linux" \
+        "\${pkgdir}/usr/bin/payvand"
+    install -Dm644 "\${repo_root}/packaging/arch/payvand.desktop" \
+        "\${pkgdir}/usr/share/applications/payvand.desktop"
+    install -Dm644 "\${repo_root}/packaging/arch/payvand.svg" \
+        "\${pkgdir}/usr/share/icons/hicolor/scalable/apps/payvand.svg"
+    install -Dm644 "\${repo_root}/crates/payvand-pdf-create/assets/fonts/Vazirmatn-Regular.ttf" \
+        "\${pkgdir}/usr/share/fonts/TTF/Vazirmatn-Regular.ttf"
+    install -Dm644 "\${repo_root}/crates/payvand-pdf-create/assets/fonts/Vazirmatn-OFL.txt" \
+        "\${pkgdir}/usr/share/licenses/\${pkgname}/Vazirmatn-OFL.txt"
+    install -Dm644 "\${repo_root}/LICENSE" \
+        "\${pkgdir}/usr/share/licenses/\${pkgname}/LICENSE"
+    install -Dm644 "\${repo_root}/THIRD-PARTY-NOTICES.md" \
+        "\${pkgdir}/usr/share/doc/\${pkgname}/THIRD-PARTY-NOTICES.md"
+    install -Dm644 "\${repo_root}/README.md" \
+        "\${pkgdir}/usr/share/doc/\${pkgname}/README.md"
+}
+
+# No daemon, service, autostart entry, boot hook or privileged helper is installed.

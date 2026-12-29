@@ -1,0 +1,400 @@
+
+name: Native GUI G0 and cross-platform CI
+
+on:
+  push:
+    branches: [main, agent/native-gui-g0]
+  pull_request:
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: native-gui-${{ github.ref }}
+  cancel-in-progress: true
+
+env:
+  CARGO_TERM_COLOR: always
+
+jobs:
+  linux:
+    name: Linux GTK 4 / Rust core
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: write
+    steps:
+      - name: Checkout
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          ref: ${{ github.event_name == 'pull_request' && github.event.pull_request.head.sha || github.ref }}
+          persist-credentials: false
+
+      - name: Install GTK, fonts and smoke-test tools
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends libgtk-4-dev pkg-config fontconfig xvfb xauth imagemagick zstd
+          sudo install -Dm644 crates/payvand-pdf-create/assets/fonts/Vazirmatn-Regular.ttf /usr/local/share/fonts/Vazirmatn-Regular.ttf
+          sudo fc-cache -f
+
+      - name: Install Rust toolchain
+        uses: actions-rust-lang/setup-rust-toolchain@3f76200202540b8520e0c156f4476e06c333d410
+        with:
+          components: rustfmt, clippy
+
+      - name: Format and check UI dependency policy
+        run: |
+          cargo fmt --all -- --check
+          python3 tools/ci/check_ui_dependencies.py
+
+      - name: Test and lint the Rust workspace
+        run: |
+          cargo test --workspace
+          cargo clippy --workspace --all-targets -- -D warnings
+
+      - name: Commit refreshed Cargo.lock on the G0 branch only
+        if: (github.event_name == 'push' || github.event_name == 'workflow_dispatch') && github.ref == 'refs/heads/agent/native-gui-g0'
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add Cargo.lock
+          if ! git diff --cached --quiet; then
+            git commit -m "build: lock native GUI dependencies"
+            AUTH="$(printf 'x-access-token:%s' "$GH_TOKEN" | base64 -w0)"
+            git -c http.extraheader="AUTHORIZATION: basic $AUTH" push origin "HEAD:$GITHUB_REF_NAME"
+          fi
+
+      - name: Build native GTK application
+        run: cargo build --release --locked -p payvand-linux
+
+      - name: Run GTK window under Xvfb and capture screenshot
+        shell: bash
+        run: |
+          set -euo pipefail
+          mkdir -p artifacts/linux
+          Xvfb :99 -screen 0 1280x900x24 -ac >/tmp/payvand-xvfb.log 2>&1 &
+          XVFB_PID=$!
+          APP_PID=""
+          cleanup() {
+            if [ -n "$APP_PID" ]; then kill "$APP_PID" 2>/dev/null || true; fi
+            kill "$XVFB_PID" 2>/dev/null || true
+          }
+          trap cleanup EXIT
+          export DISPLAY=:99
+          export GDK_BACKEND=x11
+          ./target/release/payvand-linux >artifacts/linux/gtk.log 2>&1 &
+          APP_PID=$!
+          for attempt in $(seq 1 30); do
+            if ! kill -0 "$APP_PID" 2>/dev/null; then
+              cat artifacts/linux/gtk.log
+              echo "GTK application exited before the smoke window appeared" >&2
+              exit 1
+            fi
+            sleep 0.25
+          done
+          ps -o pid,pcpu,rss,etime -p "$APP_PID" | tee artifacts/linux/process-sample.txt
+          import -window root artifacts/linux/linux-g0.png
+          identify -format '%w x %h; %k colors\n' artifacts/linux/linux-g0.png
+          test "$(stat -c%s artifacts/linux/linux-g0.png)" -gt 1000
+          ldd target/release/payvand-linux | tee artifacts/linux/ldd.txt
+          if grep -q "not found" artifacts/linux/ldd.txt; then exit 1; fi
+
+      - name: Package Linux archive, SBOM, checksums and measurements
+        shell: bash
+        run: |
+          set -euo pipefail
+          ROOT="artifacts/linux/root"
+          install -Dm755 target/release/payvand-linux "$ROOT/usr/bin/payvand"
+          install -Dm644 packaging/arch/payvand.desktop "$ROOT/usr/share/applications/payvand.desktop"
+          install -Dm644 packaging/arch/payvand.svg "$ROOT/usr/share/icons/hicolor/scalable/apps/payvand.svg"
+          install -Dm644 crates/payvand-pdf-create/assets/fonts/Vazirmatn-Regular.ttf "$ROOT/usr/share/fonts/TTF/Vazirmatn-Regular.ttf"
+          install -Dm644 crates/payvand-pdf-create/assets/fonts/Vazirmatn-OFL.txt "$ROOT/usr/share/licenses/payvand/Vazirmatn-OFL.txt"
+          install -Dm644 LICENSE "$ROOT/usr/share/licenses/payvand/LICENSE"
+          install -Dm644 THIRD-PARTY-NOTICES.md "$ROOT/usr/share/doc/payvand/THIRD-PARTY-NOTICES.md"
+          install -Dm644 README.md "$ROOT/usr/share/doc/payvand/README.md"
+          tar --zstd -cf artifacts/linux/payvand-linux-x86_64.tar.zst -C "$ROOT" .
+          cargo metadata --format-version 1 > artifacts/linux/cargo-metadata.json
+          python3 tools/release/generate_sbom.py --metadata artifacts/linux/cargo-metadata.json --platform linux --commit "$(git rev-parse HEAD)" --output artifacts/linux/sbom-cyclonedx.json
+          echo "platform=Linux x86_64" > artifacts/linux/build-report.txt
+          echo "commit=$(git rev-parse HEAD)" >> artifacts/linux/build-report.txt
+          echo "rustc=$(rustc --version)" >> artifacts/linux/build-report.txt
+          echo "gtk4=$(pkg-config --modversion gtk4)" >> artifacts/linux/build-report.txt
+          echo "executable_bytes=$(stat -c%s target/release/payvand-linux)" >> artifacts/linux/build-report.txt
+          echo "archive_bytes=$(stat -c%s artifacts/linux/payvand-linux-x86_64.tar.zst)" >> artifacts/linux/build-report.txt
+          echo "GTK 4 is a dynamically linked system dependency." >> artifacts/linux/build-report.txt
+          echo "Status: G0 feasibility shell only." >> artifacts/linux/build-report.txt
+          (cd artifacts/linux && find . -maxdepth 1 -type f ! -name SHA256SUMS -print0 | sort -z | xargs -0 sha256sum > SHA256SUMS)
+          cp Cargo.lock artifacts/linux/Cargo.lock
+
+      - name: Upload Linux package and evidence
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
+        with:
+          name: payvand-linux-g0-${{ github.sha }}
+          path: artifacts/linux/
+          if-no-files-found: error
+          retention-days: 30
+
+  windows:
+    name: Windows Win32
+    runs-on: windows-2025
+    needs: linux
+    steps:
+      - name: Checkout latest G0 branch
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          ref: ${{ github.event_name == 'pull_request' && github.event.pull_request.head.sha || github.ref_name }}
+          persist-credentials: false
+
+      - name: Install Rust toolchain
+        uses: actions-rust-lang/setup-rust-toolchain@3f76200202540b8520e0c156f4476e06c333d410
+        with:
+          target: x86_64-pc-windows-msvc
+          components: rustfmt, clippy
+
+      - name: Download workspace SBOM
+        uses: actions/download-artifact@70fc10c6e5e1ce46ad2ea6f2b72d43f7d47b13c3
+        with:
+          name: payvand-linux-g0-${{ github.sha }}
+          path: artifacts/linux-evidence
+
+      - name: Build Win32 application
+        shell: pwsh
+        run: |
+          if ("$env:GITHUB_EVENT_NAME" -eq "push") {
+            cargo build --release --locked -p payvand-windows --target x86_64-pc-windows-msvc
+          } else {
+            cargo build --release -p payvand-windows --target x86_64-pc-windows-msvc
+          }
+
+      - name: Launch native window smoke test and create portable ZIP
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = "Stop"
+          $exe = "target/x86_64-pc-windows-msvc/release/payvand-windows.exe"
+          if (!(Test-Path $exe)) { throw "Windows executable missing: $exe" }
+          $process = Start-Process -FilePath $exe -PassThru
+          Start-Sleep -Seconds 3
+          if ($process.HasExited) { throw "Win32 app exited during launch smoke test" }
+          $process.Refresh()
+          "working_set_bytes=$($process.WorkingSet64)" | Set-Content "artifacts/windows/process-sample.txt"
+          "private_bytes=$($process.PrivateMemorySize64)" | Add-Content "artifacts/windows/process-sample.txt"
+          "cpu_time=$($process.TotalProcessorTime)" | Add-Content "artifacts/windows/process-sample.txt"
+          $stage = "artifacts/windows"
+          New-Item -ItemType Directory -Force -Path $stage | Out-Null
+          Copy-Item $exe "$stage/payvand.exe"
+          Copy-Item "LICENSE" "$stage/LICENSE"
+          Copy-Item "THIRD-PARTY-NOTICES.md" "$stage/THIRD-PARTY-NOTICES.md"
+          Copy-Item "apps/payvand-windows/README.md" "$stage/README.txt"
+          Copy-Item "crates/payvand-pdf-create/assets/fonts/Vazirmatn-Regular.ttf" "$stage/Vazirmatn-Regular.ttf"
+          Copy-Item "crates/payvand-pdf-create/assets/fonts/Vazirmatn-OFL.txt" "$stage/Vazirmatn-OFL.txt"
+          Copy-Item "artifacts/linux-evidence/sbom-cyclonedx.json" "$stage/SBOM-cyclonedx.json"
+          Add-Type -AssemblyName System.Drawing
+          $bitmap = New-Object System.Drawing.Bitmap(1280, 800)
+          $graphics = [System.Drawing.Graphics]::FromImage($bitmap)
+          $graphics.CopyFromScreen(0, 0, 0, 0, $bitmap.Size)
+          $bitmap.Save("artifacts/windows/windows-g0.png", [System.Drawing.Imaging.ImageFormat]::Png)
+          $graphics.Dispose()
+          $bitmap.Dispose()
+          Stop-Process -Id $process.Id -Force
+          Compress-Archive -Path "$stage/*" -DestinationPath "artifacts/payvand-windows-x86_64-g0.zip" -Force
+          $exeBytes = (Get-Item $exe).Length
+          $zipBytes = (Get-Item "artifacts/payvand-windows-x86_64-g0.zip").Length
+          @(
+            "platform=Windows x86_64",
+            "commit=$((git rev-parse HEAD).Trim())",
+            "executable_bytes=$exeBytes",
+            "archive_bytes=$zipBytes",
+            "runtime=Windows system APIs",
+            "status=G0 feasibility shell only"
+          ) | Set-Content "artifacts/windows/build-report.txt"
+          if (!(Test-Path "artifacts/windows/windows-g0.png")) { throw "Windows screenshot missing" }
+          Get-FileHash "artifacts/payvand-windows-x86_64-g0.zip" -Algorithm SHA256 |
+            ForEach-Object { "$($_.Hash.ToLower())  payvand-windows-x86_64-g0.zip" } |
+            Set-Content "artifacts/SHA256SUMS-windows.txt"
+
+      - name: Upload Windows package and evidence
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
+        with:
+          name: payvand-windows-g0-${{ github.sha }}
+          path: |
+            artifacts/windows/
+            artifacts/payvand-windows-x86_64-g0.zip
+            artifacts/SHA256SUMS-windows.txt
+          if-no-files-found: error
+          retention-days: 30
+
+  arch:
+    name: Arch Linux makepkg
+    runs-on: ubuntu-24.04
+    needs: linux
+    if: (github.event_name == 'push' && (github.ref == 'refs/heads/agent/native-gui-g0' || github.ref == 'refs/heads/main')) || (github.event_name == 'workflow_dispatch' && (github.ref == 'refs/heads/agent/native-gui-g0' || github.ref == 'refs/heads/main'))
+    steps:
+      - name: Checkout updated G0 branch
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          ref: ${{ github.ref_name }}
+          persist-credentials: false
+
+      - name: Build package in a real Arch Linux container
+        shell: bash
+        run: |
+          set -euo pipefail
+          mkdir -p artifacts/arch
+          docker run --rm -v "$GITHUB_WORKSPACE:/workspace" -w /workspace archlinux:base-devel bash -euo pipefail -c '
+            pacman -Syu --noconfirm --needed rust cargo gtk4 pkgconf namcap fontconfig
+            useradd --create-home builder
+            chown -R builder:builder /workspace
+            su builder -c "cd /workspace/packaging/arch && makepkg --syncdeps --cleanbuild --force --noconfirm"
+            namcap /workspace/packaging/arch/*.pkg.tar.zst
+            pacman -U --noconfirm /workspace/packaging/arch/*.pkg.tar.zst
+            test -x /usr/bin/payvand
+            pacman -Qi payvand > /workspace/artifacts/arch/package-info.txt
+            pacman -Rns --noconfirm payvand
+            test ! -e /usr/bin/payvand
+            cp /workspace/packaging/arch/*.pkg.tar.zst /workspace/artifacts/arch/
+            stat -c "%n %s bytes" /workspace/artifacts/arch/*.pkg.tar.zst > /workspace/artifacts/arch/build-report.txt
+            cd /workspace/artifacts/arch && sha256sum *.pkg.tar.zst > SHA256SUMS
+          '
+
+      - name: Upload real Arch package
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
+        with:
+          name: payvand-arch-g0-${{ github.sha }}
+          path: artifacts/arch/
+          if-no-files-found: error
+          retention-days: 30
+
+  android:
+    name: Android Views + Rust JNI
+    runs-on: ubuntu-24.04
+    needs: linux
+    steps:
+      - name: Checkout latest G0 branch
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          ref: ${{ github.event_name == 'pull_request' && github.event.pull_request.head.sha || github.ref_name }}
+          persist-credentials: false
+
+      - name: Download workspace SBOM
+        uses: actions/download-artifact@70fc10c6e5e1ce46ad2ea6f2b72d43f7d47b13c3
+        with:
+          name: payvand-linux-g0-${{ github.sha }}
+          path: artifacts/linux-evidence
+
+      - name: Set up Java 17
+        uses: actions/setup-java@77dd5b2ce225ea11469928ac317850245a74ae78
+        with:
+          distribution: temurin
+          java-version: '17'
+
+      - name: Set up Android SDK, NDK and API 36
+        uses: android-actions/setup-android@be39fa834029ff78f1a44aa3bb0819b8fc2bd8fd
+        with:
+          packages: 'platform-tools emulator platforms;android-36 build-tools;36.0.0 ndk;28.2.13676358 system-images;android-36;google_apis;x86_64'
+
+      - name: Set up Gradle 9.6.0
+        uses: gradle/actions/setup-gradle@e8fca55a592a1b6a1217db26eec54c8faaf5aceb
+        with:
+          gradle-version: '9.6.0'
+          cache-provider: basic
+
+      - name: Install Android Rust targets and configure NDK linkers
+        shell: bash
+        run: |
+          set -euo pipefail
+          rustup target add aarch64-linux-android x86_64-linux-android
+          NDK_BIN="$ANDROID_HOME/ndk/28.2.13676358/toolchains/llvm/prebuilt/linux-x86_64/bin"
+          test -x "$NDK_BIN/aarch64-linux-android26-clang"
+          test -x "$NDK_BIN/x86_64-linux-android26-clang"
+          echo "CARGO_TARGET_AARCH64_LINUX_ANDROID_LINKER=$NDK_BIN/aarch64-linux-android26-clang" >> "$GITHUB_ENV"
+          echo "CARGO_TARGET_X86_64_LINUX_ANDROID_LINKER=$NDK_BIN/x86_64-linux-android26-clang" >> "$GITHUB_ENV"
+
+      - name: Build arm64 Rust JNI library and APK
+        shell: bash
+        run: |
+          set -euo pipefail
+          if [ "$GITHUB_EVENT_NAME" = "push" ]; then
+            cargo build --release --locked -p payvand-android-bridge --target aarch64-linux-android
+          else
+            cargo build --release -p payvand-android-bridge --target aarch64-linux-android
+          fi
+          mkdir -p apps/payvand-android/app/src/main/jniLibs/arm64-v8a
+          install -m755 target/aarch64-linux-android/release/libpayvand_android_bridge.so apps/payvand-android/app/src/main/jniLibs/arm64-v8a/
+          cd apps/payvand-android
+          gradle --no-daemon -Ppayvand.abi=arm64-v8a :app:assembleDebug
+          mkdir -p ../../artifacts/android
+          cp app/build/outputs/apk/debug/app-debug.apk ../../artifacts/android/payvand-android-arm64-v8a-g0-debug-test-only.apk
+          stat -c '%n %s bytes' app/build/outputs/apk/debug/app-debug.apk > ../../artifacts/android/arm64-build-report.txt
+
+      - name: Build x86_64 emulator JNI library and APK
+        shell: bash
+        run: |
+          set -euo pipefail
+          if [ "$GITHUB_EVENT_NAME" = "push" ]; then
+            cargo build --release --locked -p payvand-android-bridge --target x86_64-linux-android
+          else
+            cargo build --release -p payvand-android-bridge --target x86_64-linux-android
+          fi
+          mkdir -p apps/payvand-android/app/src/main/jniLibs/x86_64
+          install -m755 target/x86_64-linux-android/release/libpayvand_android_bridge.so apps/payvand-android/app/src/main/jniLibs/x86_64/
+          cd apps/payvand-android
+          gradle --no-daemon -Ppayvand.abi=x86_64 :app:assembleDebug
+          cp app/build/outputs/apk/debug/app-debug.apk ../../artifacts/android/payvand-android-x86_64-emulator-smoke.apk
+          stat -c '%n %s bytes' app/build/outputs/apk/debug/app-debug.apk > ../../artifacts/android/x86_64-emulator-build-report.txt
+
+      - name: Build Android Emulator and verify JNI result in the UI
+        uses: ReactiveCircus/android-emulator-runner@a421e43855164a8197daf9d8d40fe71c6996bb0d
+        with:
+          api-level: 36
+          target: google_apis
+          arch: x86_64
+          profile: pixel_2
+          disable-animations: true
+          emulator-options: -no-window -gpu swiftshader_indirect -no-snapshot -noaudio -no-boot-anim
+          script: |
+            adb install -r artifacts/android/payvand-android-x86_64-emulator-smoke.apk
+            adb shell am start -n com.srlky0088.payvand.debug/.MainActivity
+            sleep 4
+            adb shell uiautomator dump /sdcard/payvand-window.xml
+            adb pull /sdcard/payvand-window.xml artifacts/android/payvand-window.xml
+            grep -q "اتصال JNI موفق" artifacts/android/payvand-window.xml
+            adb shell screencap -p /sdcard/payvand-g0.png
+            adb pull /sdcard/payvand-g0.png artifacts/android/android-emulator-g0.png
+            test -s artifacts/android/android-emulator-g0.png
+            adb shell dumpsys meminfo com.srlky0088.payvand.debug > artifacts/android/emulator-meminfo.txt
+            adb shell top -b -n 1 | grep -i payvand > artifacts/android/emulator-cpu-sample.txt || true
+
+      - name: Generate Android SBOM, checksums and report
+        shell: bash
+        run: |
+          set -euo pipefail
+          cp artifacts/linux-evidence/sbom-cyclonedx.json artifacts/android/sbom-cyclonedx.json
+          {
+            echo "platform=Android arm64-v8a"
+            echo "commit=$(git rev-parse HEAD)"
+            echo "abi=arm64-v8a"
+            echo "min_sdk=26"
+            echo "compile_sdk=36"
+            echo "target_sdk=36"
+            echo "gradle=9.6.0"
+            echo "agp=9.4.0"
+            echo "ndk=28.2.13676358"
+            echo "release_signing=not configured; Gradle debug signing is ephemeral and test-only"
+            echo "arm64_test=Rust cross-build and APK packaging; no physical arm64 device test in this job"
+            echo "emulator_test=x86_64 API 36; JNI UI result must be visible"
+            echo "status=G0 feasibility only"
+          } > artifacts/android/build-report.txt
+          (cd artifacts/android && find . -maxdepth 1 -type f ! -name SHA256SUMS -print0 | sort -z | xargs -0 sha256sum > SHA256SUMS)
+
+      - name: Upload Android evidence and APKs
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
+        with:
+          name: payvand-android-g0-${{ github.sha }}
+          path: artifacts/android/
+          if-no-files-found: error
+          retention-days: 30

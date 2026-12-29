@@ -1,0 +1,15 @@
+[Desktop Entry]
+Type=Application
+Version=1.0
+Name=پیوند
+Name[en]=Payvand
+GenericName=مدیریت اسناد الکترونیکی
+GenericName[en]=Electronic Document Manager
+Comment=ایجاد و بررسی اسناد الکترونیکی
+Comment[en]=Create and verify electronic documents
+Exec=payvand %F
+Icon=payvand
+Terminal=false
+Categories=Office;Utility;
+MimeType=application/pdf;
+Keywords=document;signature;pades;پیوند;امضا;اسناد;

@@ -6,18 +6,20 @@ and the project aims to follow [Semantic Versioning](https://semver.org/spec/v2.
 
 ## [Unreleased]
 
+### Added
+
+- G0 native GUI feasibility shells for GTK 4/Linux, Win32/Windows, and Android Views + Rust JNI; platform CI, emulator smoke, Linux tar.zst and Arch makepkg packaging are being established. These are feasibility prototypes, not a complete product GUI or production release.
+
+
 ### Removed
 
 - Repository scope reduced to the Rust core engine and its CLI
   (`apps/payvand-cli`) by maintainer decision on 2026-12-28. The
-  Slint GUI application (`apps/payvand-app`), Android/iOS
-  packaging, Arch packaging, all GitHub Actions workflows, and
-  the UI/release documentation have been removed from this
-  repository. The published v1.0.0–v1.0.3 GitHub releases and
-  tags were deleted as part of the same cleanup. The core
-  crates, their tests, and the specification/security documents
-  are unchanged; see `docs/ARCHITECTURE.md` for the full
-  architecture of what remains.
+  prior Slint GUI and its packaging/workflows were removed.
+  The old v1.0.0–v1.0.3 releases/tags were also deleted. The new
+  native GUI architecture is recorded in ADR-0002. The current
+  agent/native-gui-g0 branch adds feasibility shells only; the
+  complete product UI and production releases remain outstanding.
 
 ## [1.0.3] — 2026-12-28
 

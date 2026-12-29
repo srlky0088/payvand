@@ -7,23 +7,30 @@ engineering constraint, as built. The product specification is
 [`SECURITY.md`](SECURITY.md); the Persian product specification
 is [`PAYVAND_SPEC_FA.md`](PAYVAND_SPEC_FA.md).
 
-## 1. Scope of this repository
+## 1. Scope of this document
 
-This repository contains one thing: the **Payvand core engine** —
-the pure-Rust workspace that creates general documents, manages
-PKCS#12 identities, signs PDFs (PAdES/CMS), verifies signatures
-across eight independently reported dimensions, manages local
-fingerprint trust, and exports evidence bundles. `apps/payvand-cli`
-is the engine's command-line front end.
+This document describes the pure-Rust Payvand core engine and its
+layering: domain model, application use-cases and ports, cryptographic
+and identity adapters, PDF/PAdES adapters, storage, localization and
+the diagnostic CLI.
 
-On 2026-12-28 the maintainer removed everything else from this
-repository — the Slint GUI application, Android/iOS packaging,
-Arch packaging, all GitHub Actions workflows, and the
-UI/release documentation — and deleted the published
-v1.0.0–v1.0.3 GitHub releases and tags. The core code and its
-tests were not changed by that cleanup. Earlier decisions (for
-example [`adr/0001-rust-slint-over-rattle.md`](adr/0001-rust-slint-over-rattle.md))
-remain in `docs/adr/` as the historical decision record.
+The repository also contains platform-specific G0 GUI feasibility
+shells under:
+- apps/payvand-linux (GTK 4 / Rust);
+- apps/payvand-windows (Win32 / Rust);
+- apps/payvand-android (Android Views / Java);
+- crates/payvand-android-bridge (JNI boundary).
+
+Those front ends are presentation and operating-system integration
+only. They must call the existing application/use-case layer and must
+not move GTK, Win32, Java, JNI or Android types into the domain or
+application crates. The complete GUI workflows are not implemented
+yet; see GUI_STATUS.md.
+
+The previous Slint GUI and its associated packaging/workflows were
+removed on 2026-12-28. ADR-0002 records the replacement native
+per-platform GUI decision. ADR-0001 remains a historical record of
+the earlier Rust + Slint / Rattle decision.
 
 ## 2. Principles and invariants
 

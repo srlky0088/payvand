@@ -1,0 +1,41 @@
+window.payvand-page,
+.payvand-page {
+    font-family: "Vazirmatn", sans-serif;
+    background: #060807;
+    color: #EEF4F0;
+}
+.payvand-title {
+    color: #24EA87;
+    font-size: 28px;
+    font-weight: 700;
+}
+.payvand-subtitle {
+    color: #8D9A92;
+    font-size: 14px;
+}
+.payvand-page entry {
+    background: #101411;
+    color: #EEF4F0;
+    border: 1px solid #232B26;
+    border-radius: 9px;
+    padding: 10px 12px;
+}
+.payvand-page button {
+    background: #101411;
+    color: #EEF4F0;
+    border: 1px solid #232B26;
+    border-radius: 9px;
+    padding: 9px 16px;
+}
+.payvand-page button.suggested-action {
+    background: #24EA87;
+    color: #032313;
+    border-color: #24EA87;
+}
+.payvand-status {
+    color: #8D9A92;
+    background: #0A0D0B;
+    border: 1px solid #232B26;
+    border-radius: 9px;
+    padding: 12px;
+}

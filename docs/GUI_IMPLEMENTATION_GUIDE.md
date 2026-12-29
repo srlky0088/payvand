@@ -1,6 +1,6 @@
 # Payvand — GUI Implementation Guide for Coding Agents
 
-This document turns docs/GUI_ARCHITECTURE.md into an incremental engineering plan. It is intentionally strict about visual QA because a successful build does not prove that a responsive interface works.
+This document turns docs/GUI_ARCHITECTURE.md into an incremental engineering plan. The G0 feasibility shells have now been added on agent/native-gui-g0; their current evidence and limitations are listed in docs/GUI_STATUS.md. It remains intentionally strict about visual QA because a successful build does not prove that a usable interface works.
 
 ## 1. First task: inventory, do not rewrite
 

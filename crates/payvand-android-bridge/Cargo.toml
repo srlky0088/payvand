@@ -1,0 +1,17 @@
+[package]
+name = "payvand-android-bridge"
+edition.workspace = true
+license.workspace = true
+version.workspace = true
+authors.workspace = true
+description = "Small JNI boundary for the Payvand Android native UI"
+
+[lib]
+crate-type = ["cdylib"]
+
+[dependencies]
+payvand-domain = { path = "../payvand-domain" }
+payvand-localization = { path = "../payvand-localization" }
+
+[lints]
+workspace = true
