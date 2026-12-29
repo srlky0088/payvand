@@ -154,12 +154,7 @@ mod tests {
         let runtime = PayvandRuntime::open(&dir).unwrap();
 
         let created = runtime
-            .create_document(
-                "قرارداد همکاری",
-                "موضوع آزمایشی",
-                "متن سند",
-                "agreement",
-            )
+            .create_document("قرارداد همکاری", "موضوع آزمایشی", "متن سند", "agreement")
             .unwrap();
         assert_eq!(created.kind, DocumentKind::Agreement);
         assert!(created.id.starts_with("doc-"));

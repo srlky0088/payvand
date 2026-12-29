@@ -22,7 +22,9 @@ impl ListDocuments<'_> {
     pub fn execute(&self) -> Result<Vec<Document>, String> {
         let mut documents = self.store.list_documents()?;
         documents.sort_by(|a, b| {
-            a.created_unix.cmp(&b.created_unix).then_with(|| a.id.cmp(&b.id))
+            a.created_unix
+                .cmp(&b.created_unix)
+                .then_with(|| a.id.cmp(&b.id))
         });
         Ok(documents)
     }
