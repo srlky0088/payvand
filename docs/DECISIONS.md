@@ -53,11 +53,11 @@ Build `pkg.tar.zst` on an Arch environment and validate with `makepkg` plus clea
 Reuse the dark/emerald palette, Persian RTL typography, compact cards, right-side desktop navigation, bottom mobile navigation, forms, status pills, and dialog patterns from the user-provided ZED Pay reference. Do not copy its donation/payment domain or web implementation.
 
 
-## ADR-0009 — Open-source license and private development repository
+## ADR-0009 — GPL-3.0-only project license and public repository
 
-**Status:** Provisional; owner confirmation required before first public binary distribution
+**Status:** Project license accepted; repository visibility confirmed Public by the owner on 2026-12-29
 
-The user wants an open-source core while keeping the GitHub repository private during development. If the chosen Slint and PDF-signing dependencies are used under GPL-compatible licenses, the provisional application license is GPL-3.0-or-later. A private repository does not remove source obligations when distributing binaries. If proprietary distribution is later required, replace GPL dependencies or obtain a suitable alternative license before release.
+The GitHub repository is intentionally Public. The project is licensed GPL-3.0-only as recorded in `docs/LICENSING.md` and the root `LICENSE`. Before distributing binaries, verify the complete direct/transitive dependency license report and include corresponding source and notices as required by the applicable licenses. If proprietary distribution is ever desired, record a new decision and replace or separately license GPL-incompatible components before distribution.
 
 ## ADR-0010 — ZED Pay archive is a visual-only reference
 

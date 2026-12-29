@@ -24,7 +24,7 @@ Planned package names (keep consistent once created):
 | Package | Cargo/Gradle target | Output |
 |---|---|---|
 | Linux GUI | payvand-linux, x86_64-unknown-linux-gnu | target/release/payvand-linux |
-| Windows GUI | payvand-windows, x86_64-pc-windows-msvc | payvand.exe |
+| Windows GUI | payvand-windows, x86_64-pc-windows-msvc | payvand-windows.exe (renamed to payvand.exe inside the portable ZIP) |
 | Android bridge | payvand-android-bridge, aarch64-linux-android | libpayvand_android_bridge.so |
 | Android shell | Gradle :app | APK with arm64-v8a native library |
 
@@ -32,7 +32,7 @@ Keep the existing CLI available as a diagnostic/developer tool unless the owner 
 
 ## 3. Local build commands
 
-These commands apply to the G0 feasibility front ends already present in the native-gui-g0 branch. They build feasibility shells only, not the finished product UI. Do not add fake package stubs merely to make a command appear to exist.
+These commands apply to the G0 feasibility front ends already present in the `work/native-gui-validated` branch. They build feasibility shells only, not the finished product UI. Do not add fake package stubs merely to make a command appear to exist.
 
 ### Linux
 
@@ -82,6 +82,7 @@ Build on a Windows runner with the MSVC Rust target and Windows SDK:
 ~~~powershell
 rustup target add x86_64-pc-windows-msvc
 cargo build --release --locked -p payvand-windows --target x86_64-pc-windows-msvc
+# Produced executable: target/x86_64-pc-windows-msvc/release/payvand-windows.exe
 ~~~
 
 Package the executable, license, third-party notices and concise installation/readme text into a portable ZIP. Prefer OS-provided DLLs; inspect PE imports and do not include arbitrary DLLs copied from the build machine. If a tested installer is later added, it is an additional artifact, not a prerequisite for the first portable release.

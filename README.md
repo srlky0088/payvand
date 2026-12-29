@@ -5,12 +5,11 @@ signing, exchanging, and verifying general-purpose electronic
 documents. Payvand is **not** a payment platform and has no
 server, account, telemetry, or cloud component. The Rust core
 contains the domain model, use-cases, cryptographic/PDF adapters,
-metadata storage and Persian text engineering. The current G0
-branch adds native UI feasibility shells for Linux, Windows and Android.
+metadata storage and Persian text engineering. The current working branch adds native UI feasibility shells for Linux, Windows and Android; `main` remains unchanged until the reviewed work is ready.
 
 > **Repository scope (2026-12-29):** by maintainer decision this
 > repository now contains only the Rust core engine and its CLI.
-> The former Slint GUI was removed. The new native G0 shells on branch agent/native-gui-g0 target Windows x86_64, Linux x86_64 (Arch first-class), and Android arm64-v8a; macOS/iOS are deferred. These shells are feasibility prototypes, not the finished product UI. See docs/GUI_STATUS.md for the exact state and outstanding release gates. Full architecture: [`docs/ARCHITECTURE.md`](docs/ARCHITECTURE.md).
+> The former Slint GUI was removed. The native G0 shells on branch `work/native-gui-validated` target Windows x86_64, Linux x86_64 (Arch first-class), and Android arm64-v8a; macOS/iOS are deferred. These shells are feasibility prototypes, not the finished product UI. See docs/GUI_STATUS.md for the exact state and outstanding release gates. Full architecture: [`docs/ARCHITECTURE.md`](docs/ARCHITECTURE.md).
 
 ## Highlights
 

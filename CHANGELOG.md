@@ -18,7 +18,7 @@ and the project aims to follow [Semantic Versioning](https://semver.org/spec/v2.
   prior Slint GUI and its packaging/workflows were removed.
   The old v1.0.0–v1.0.3 releases/tags were also deleted. The new
   native GUI architecture is recorded in ADR-0002. The current
-  agent/native-gui-g0 branch adds feasibility shells only; the
+  work/native-gui-validated branch adds feasibility shells only; the
   complete product UI and production releases remain outstanding.
 
 ## [1.0.3] — 2026-12-28
