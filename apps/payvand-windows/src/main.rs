@@ -20,9 +20,9 @@ mod native {
     use windows_sys::Win32::UI::WindowsAndMessaging::{
         BN_CLICKED, CS_HREDRAW, CS_VREDRAW, CreateWindowExW, DefWindowProcW, DispatchMessageW,
         ES_AUTOHSCROLL, ES_RIGHT, GetMessageW, IDC_ARROW, LoadCursorW, PostQuitMessage,
-        RegisterClassW, SW_SHOW, SetWindowTextW, ShowWindow, TranslateMessage,
-        WM_COMMAND, WM_DESTROY, WNDCLASSW, WS_CHILD, WS_EX_LAYOUTRTL, WS_EX_RTLREADING,
-        WS_OVERLAPPEDWINDOW, WS_VISIBLE,
+        RegisterClassW, SW_SHOW, SetWindowTextW, ShowWindow, TranslateMessage, WM_COMMAND,
+        WM_DESTROY, WNDCLASSW, WS_CHILD, WS_EX_LAYOUTRTL, WS_EX_RTLREADING, WS_OVERLAPPEDWINDOW,
+        WS_VISIBLE,
     };
 
     const WINDOW_CLASS: &[u16] = &[
