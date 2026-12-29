@@ -1,0 +1,153 @@
+name: Native GUI G0
+
+on:
+  push:
+    branches:
+      - work/native-gui-g0
+  pull_request:
+    branches:
+      - main
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: native-gui-g0-${ github.workflow }}-${ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  resolve-lock-and-linux:
+    name: Resolve lockfile, test core and build GTK
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    steps:
+      - name: Checkout
+        uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
+        with:
+          persist-credentials: false
+
+      - name: Install GTK 4 development libraries and Xvfb
+        run: |
+          sudo apt-get update
+          sudo apt-get install --yes libgtk-4-dev pkg-config xvfb
+
+      - name: Show Rust toolchain
+        run: rustup show
+
+      - name: Format check
+        run: cargo fmt --all -- --check
+
+      - name: Resolve and build GTK app
+        run: cargo build --release --package payvand-linux
+
+      - name: Test workspace
+        run: cargo test --workspace
+
+      - name: Clippy workspace
+        run: cargo clippy --workspace --all-targets -- -D warnings
+
+      - name: Upload resolved Cargo.lock for other platform jobs
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        with:
+          name: resolved-cargo-lock
+          path: Cargo.lock
+          if-no-files-found: error
+          retention-days: 1
+
+      - name: GTK runtime smoke test
+        shell: bash
+        run: |
+          set +e
+          timeout 8s xvfb-run -a ./target/release/payvand
+          code=$?
+          if [ "$code" -ne 124 ]; then
+            echo "GTK app did not remain open for the smoke-test window (exit=$code)"
+            exit 1
+          fi
+
+  windows:
+    name: Native Win32 build
+    needs: resolve-lock-and-linux
+    runs-on: windows-latest
+    timeout-minutes: 30
+    steps:
+      - name: Checkout
+        uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
+        with:
+          persist-credentials: false
+
+      - name: Download resolved Cargo.lock
+        uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4.3.0
+        with:
+          name: resolved-cargo-lock
+          path: lockfile
+
+      - name: Install resolved lockfile
+        shell: pwsh
+        run: Copy-Item lockfile/Cargo.lock Cargo.lock -Force
+
+      - name: Build native Win32 executable
+        run: cargo build --release --locked --package payvand-windows --target x86_64-pc-windows-msvc
+
+  android:
+    name: Android Views + Rust JNI build
+    needs: resolve-lock-and-linux
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    steps:
+      - name: Checkout
+        uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
+        with:
+          persist-credentials: false
+
+      - name: Download resolved Cargo.lock
+        uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4.3.0
+        with:
+          name: resolved-cargo-lock
+          path: lockfile
+
+      - name: Install resolved lockfile
+        run: cp lockfile/Cargo.lock Cargo.lock
+
+      - name: Set up Java 17
+        uses: actions/setup-java@dded0888837ed1f317902acf8a20df0ad188d165 # v5.0.0
+        with:
+          distribution: temurin
+          java-version: "17"
+
+      - name: Set up Android SDK
+        uses: android-actions/setup-android@be39fa834029ff78f1a44aa3bb0819b8fc2bd8fd # v4.0.4
+        with:
+          packages: |
+            platform-tools
+            platforms;android-36
+            build-tools;36.0.0
+            ndk;28.2.13676358
+
+      - name: Install Android Rust target and cargo-ndk
+        run: |
+          rustup target add aarch64-linux-android
+          cargo install cargo-ndk --version 4.1.2 --locked
+
+      - name: Build Rust JNI library
+        run: |
+          cargo ndk -t arm64-v8a -o apps/payvand-android/app/src/main/jniLibs build \
+            --release --locked --package payvand-android-bridge
+
+      - name: Set up Gradle 9.6.0
+        uses: gradle/actions/setup-gradle@e8fca55a592a1b6a1217db26eec54c8faaf5aceb # v6.5.0
+        with:
+          gradle-version: "9.6.0"
+
+      - name: Assemble Android debug APK
+        working-directory: apps/payvand-android
+        run: gradle --no-daemon :app:assembleDebug
+
+      - name: Upload Android G0 APK
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        with:
+          name: payvand-android-g0-apk
+          path: apps/payvand-android/app/build/outputs/apk/debug/*.apk
+          if-no-files-found: error
+          retention-days: 7
