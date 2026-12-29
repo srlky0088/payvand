@@ -3,7 +3,7 @@ name: Native GUI G0 and cross-platform CI
 
 on:
   push:
-    branches: [main, agent/native-gui-g0]
+    branches: [main, agent/native-gui-g0, work/native-gui-validated]
   pull_request:
     branches: [main]
   workflow_dispatch:
@@ -220,7 +220,7 @@ jobs:
     name: Arch Linux makepkg
     runs-on: ubuntu-24.04
     needs: linux
-    if: (github.event_name == 'push' && (github.ref == 'refs/heads/agent/native-gui-g0' || github.ref == 'refs/heads/main')) || (github.event_name == 'workflow_dispatch' && (github.ref == 'refs/heads/agent/native-gui-g0' || github.ref == 'refs/heads/main'))
+    if: (github.event_name == 'push' && (github.ref == 'refs/heads/agent/native-gui-g0' || github.ref == 'refs/heads/work/native-gui-validated' || github.ref == 'refs/heads/main')) || (github.event_name == 'workflow_dispatch' && (github.ref == 'refs/heads/agent/native-gui-g0' || github.ref == 'refs/heads/main'))
     steps:
       - name: Checkout updated G0 branch
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
@@ -327,6 +327,24 @@ jobs:
           cp app/build/outputs/apk/debug/app-debug.apk ../../artifacts/android/payvand-android-x86_64-emulator-smoke.apk
           stat -c '%n %s bytes' app/build/outputs/apk/debug/app-debug.apk > ../../artifacts/android/x86_64-emulator-build-report.txt
 
+      - name: Enable KVM access for Android Emulator (or allow TCG fallback)
+        shell: bash
+        run: |
+          set -euo pipefail
+          if [ -e /dev/kvm ]; then
+            echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm4all.rules
+            sudo udevadm control --reload-rules
+            sudo udevadm trigger --name-match=kvm
+            sudo chmod 0666 /dev/kvm || true
+            if [ -r /dev/kvm ] && [ -w /dev/kvm ]; then
+              echo "KVM is accessible to the runner."
+            else
+              echo "::warning:: /dev/kvm exists but is not accessible; emulator will use TCG."
+            fi
+          else
+            echo "::warning:: /dev/kvm is unavailable on this runner; emulator will use TCG."
+          fi
+
       - name: Build Android Emulator and verify JNI result in the UI
         uses: ReactiveCircus/android-emulator-runner@a421e43855164a8197daf9d8d40fe71c6996bb0d
         with:
@@ -336,6 +354,10 @@ jobs:
           profile: pixel_2
           disable-animations: true
           emulator-options: -no-window -gpu swiftshader_indirect -no-snapshot -noaudio -no-boot-anim
+          disable-linux-hw-accel: auto
+          emulator-boot-timeout: 1200
+          env:
+            ANDROID_I_WANT_MY_TCG: yes
           script: |
             adb install -r artifacts/android/payvand-android-x86_64-emulator-smoke.apk
             adb shell am start -n com.srlky0088.payvand.debug/com.srlky0088.payvand.MainActivity
