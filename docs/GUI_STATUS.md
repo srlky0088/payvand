@@ -12,38 +12,43 @@ G0 does not constitute a complete Payvand GUI. It does not yet expose the full d
 
 ## CI evidence (2026-12-29)
 
-The GitHub Actions run on commit `b8f19e240f0ae94f58df9ae665fb27eb84077267`
-(`Native GUI G0 and cross-platform CI`, run
-[52524429750](https://github.com/srlky0088/payvand/actions/runs/52524429750))
-produced these verified results:
+The GitHub Actions run on commit `a754256867baa1fbcfd78998f344f9ae6e2b9606`
+(`Native GUI G0 and cross-platform CI`,
+[run 52590387020](https://github.com/srlky0088/payvand/actions/runs/52590387020))
+completed with **success for all four jobs**:
 
-| Target | Build | Package / launch evidence | Result |
-|---|---|---|---|
-| Linux x86_64 | GTK4 build, core tests, Clippy and dependency policy passed | GTK window stayed alive under Xvfb; screenshot, ldd report, SBOM, checksums and tar.zst uploaded | Passed G0 CI |
-| Windows x86_64 | Win32 executable compiled | Process launched with a nonzero main-window handle; screenshot, portable ZIP, SBOM and checksum uploaded | Passed G0 CI |
-| Arch Linux x86_64 | Native build via `makepkg` in an Arch Linux container | `namcap`, pacman install/query/uninstall test passed; pkg.tar.zst uploaded | Passed G0 CI |
-| Android arm64-v8a | Rust JNI library and debug APK built | APK size report created in runner but artifact upload did not run | Build passed; artifact not retained by that run |
-| Android x86_64 emulator | Rust JNI library and emulator APK built | Emulator never registered with adb; UI assertion and screenshot did not run | Blocked by emulator boot, not by APK build |
+| Target | Verified evidence | CI result |
+|---|---|---|
+| Linux x86_64 | GTK 4 build; Rust workspace tests and Clippy; dependency policy; app stayed open under Xvfb; screenshot, ldd report, tar.zst, SBOM and checksums uploaded | Passed |
+| Windows x86_64 | Win32 executable built; app launched with a valid window handle; screenshot, portable ZIP, SBOM and checksum uploaded | Passed |
+| Arch Linux x86_64 | Real `makepkg` build inside Arch Linux; `namcap`; Pacman install/query/uninstall smoke; package, metadata and checksum uploaded | Passed |
+| Android arm64-v8a | Rust JNI library and arm64 APK cross-built; APK is debug-signed and test-only | Build/package passed |
+| Android x86_64 API 36 emulator | APK installed and launched; UI hierarchy contained the successful JNI message; screenshot and `dumpsys meminfo` uploaded | Passed emulator smoke |
 
-The Android emulator log identifies Android Emulator `37.3.10.0` and reports:
-`Software CPU emulation (-accel off) is not supported. A hardware CPU accelerator is required (or set ANDROID_I_WANT_MY_TCG=yes to force TCG software emulation).`
-The follow-up workflow sets that explicit TCG opt-in, attempts to make KVM accessible, and increases the boot timeout. The rerun result is still pending and must be recorded before Android G0 is called passed.
+**Android scope caveat:** the successful UI smoke ran on an x86_64 API 36 emulator using an x86_64 JNI library. The required arm64-v8a JNI library and APK were built separately, but this run did not install the arm64 APK on a physical arm64 phone. That remains an explicit device-release gate. Android APKs in this run are debug-signed test artifacts; no persistent release keystore was configured.
 
-### Measured G0 artifact sizes (commit b8f19e2)
+### Measured G0 artifact sizes (commit a754256)
 
 | Item | Bytes | Notes |
 |---|---:|---|
 | Linux executable | 372,392 | Stripped GTK4-linked executable |
-| Linux tar.zst | 274,931 | Application payload only; GTK remains a system runtime dependency |
-| Arch pkg.tar.zst | 281,345 | Package manager reported installed size 532.32 KiB |
+| Linux tar.zst | 274,967 | Application payload; GTK remains a system runtime dependency |
+| Arch pkg.tar.zst | 281,360 | Package metadata reports installed size 532.38 KiB; built with makepkg |
 | Windows executable | 131,072 | PE executable |
-| Windows portable ZIP | 354,940 | Includes executable, Vazirmatn font and notices |
+| Windows portable ZIP | 354,743 | Includes executable, Vazirmatn font and license notices |
+| Android arm64 debug APK | 1,270,380 | Test-only APK; debug signature is ephemeral |
+| Android x86_64 emulator APK | 1,296,865 | Test-only emulator artifact |
 
-Windows launch snapshot after approximately 3 seconds: working set 16,281,600 bytes; private bytes 2,265,088 bytes. This is a startup snapshot, not a five-minute idle benchmark.
+### Initial process snapshots (not five-minute idle benchmarks)
 
-Linux snapshot after approximately 7 seconds: RSS 238,848 KiB and process-average CPU 11.7%. This is an early startup snapshot, not a settled idle measurement; it currently exceeds the desktop memory target and requires a proper five-minute measurement and investigation.
+- Windows runner, after approximately 3 seconds: working set 16,277,504 bytes; private bytes 2,289,664 bytes; process CPU time 0.046875 seconds.
+- Linux Xvfb runner, after approximately 7 seconds: RSS 238,040 KiB and process-average CPU 11.9%. This is an early GTK startup snapshot and requires investigation; it is not settled idle usage.
+- Android x86_64 emulator, at approximately 52 seconds system uptime: TOTAL PSS 36,996 KiB, TOTAL RSS 156,816 KiB, and one `top` sample showed 0.0% CPU. This is a startup snapshot, not an average over five idle minutes.
 
-These results describe feasibility shells only. They are not measurements of the completed Payvand application and do not demonstrate final performance targets.
+All these measurements describe the G0 feasibility shells, not the finished Payvand application. The Linux RSS figure includes shared GTK/GLib/Pango mappings; the next performance workflow records both RSS and PSS. No sub-10-MiB or near-zero-idle target is claimed as achieved.
+
+GitHub Actions evidence and artifacts:
+[Run 52590387020](https://github.com/srlky0088/payvand/actions/runs/52590387020).
 
 ## Evidence states
 

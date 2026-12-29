@@ -8,6 +8,7 @@ url="https://github.com/srlky0088/payvand"
 license=('GPL-3.0-only')
 depends=('gtk4' 'fontconfig')
 makedepends=('rust' 'cargo' 'pkgconf' 'git')
+options=('!debug')
 source=()
 sha256sums=()
 
