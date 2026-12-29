@@ -6,7 +6,6 @@ mod native {
     use std::ptr::null_mut;
 
     use windows_sys::Win32::Foundation::{HWND, LPARAM, LRESULT, WPARAM};
-    use windows_sys::Win32::Graphics::Gdi::{GetSysColorBrush, COLOR_WINDOW};
     use windows_sys::Win32::System::LibraryLoader::GetModuleHandleW;
     use windows_sys::Win32::UI::WindowsAndMessaging::{
         CreateWindowExW, DefWindowProcW, DispatchMessageW, GetMessageW, LoadCursorW,
@@ -64,7 +63,7 @@ mod native {
             lpfnWndProc: Some(window_proc),
             hInstance: instance,
             hCursor: unsafe { LoadCursorW(null_mut(), IDC_ARROW) },
-            hbrBackground: unsafe { GetSysColorBrush(COLOR_WINDOW) },
+            hbrBackground: 6usize as _, // COLOR_WINDOW + 1 (system brush handle),
             lpszClassName: class_name.as_ptr(),
             ..unsafe { zeroed() }
         };

@@ -1,6 +1,8 @@
 #[cfg(target_os = "linux")]
 mod native {
     use gtk::prelude::*;
+    use payvand_domain::DocumentKind;
+    use payvand_localization::kind_label;
     use gtk::{Application, ApplicationWindow, Box as GtkBox, Button, Entry, Label, Orientation, TextDirection};
 
     const APP_ID: &str = "org.payvand.PayvandLinux";
@@ -30,7 +32,8 @@ mod native {
         heading.set_xalign(1.0);
         heading.set_wrap(true);
 
-        let hint = Label::new(Some("این پنجره با GTK 4 و Rust ساخته شده است."));
+        let sample_kind = kind_label(&DocumentKind::Request);
+        let hint = Label::new(Some(&format!("نوع سند نمونه: {sample_kind} — GTK 4 / Rust")));
         hint.set_xalign(1.0);
         hint.set_wrap(true);
 
