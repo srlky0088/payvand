@@ -230,7 +230,7 @@ mod native {
                 WS_EX_LAYOUTRTL | WS_EX_RTLREADING,
                 edit_class.as_ptr(),
                 empty.as_ptr(),
-                WS_CHILD | WS_VISIBLE | WS_BORDER | WS_TABSTOP | ES_RIGHT | ES_AUTOHSCROLL,
+                WS_CHILD | WS_VISIBLE | WS_BORDER | WS_TABSTOP | (ES_RIGHT | ES_AUTOHSCROLL) as u32,
                 24, 166, 800, 34,
                 parent, 0, instance, null(),
             )
