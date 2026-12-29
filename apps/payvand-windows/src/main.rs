@@ -8,12 +8,11 @@ mod native {
     use windows_sys::Win32::Foundation::{HWND, LPARAM, LRESULT, WPARAM};
     use windows_sys::Win32::System::LibraryLoader::GetModuleHandleW;
     use windows_sys::Win32::UI::WindowsAndMessaging::{
-        CreateWindowExW, DefWindowProcW, DispatchMessageW, GetMessageW, LoadCursorW,
-        MessageBoxW, PostQuitMessage, RegisterClassW, ShowWindow, TranslateMessage,
-        UpdateWindow, WNDCLASSW, MSG, BS_PUSHBUTTON, CW_USEDEFAULT, IDC_ARROW,
-        MB_ICONINFORMATION, MB_OK, SS_RIGHT, SW_SHOW, WM_COMMAND, WM_DESTROY,
-        WS_BORDER, WS_CHILD, WS_EX_LAYOUTRTL, WS_EX_RTLREADING, WS_OVERLAPPEDWINDOW,
-        WS_TABSTOP, WS_VISIBLE, ES_AUTOHSCROLL, ES_RIGHT,
+        BS_PUSHBUTTON, CW_USEDEFAULT, CreateWindowExW, DefWindowProcW, DispatchMessageW,
+        ES_AUTOHSCROLL, ES_RIGHT, GetMessageW, IDC_ARROW, LoadCursorW, MB_ICONINFORMATION, MB_OK,
+        MSG, MessageBoxW, PostQuitMessage, RegisterClassW, SS_RIGHT, SW_SHOW, ShowWindow,
+        TranslateMessage, UpdateWindow, WM_COMMAND, WM_DESTROY, WNDCLASSW, WS_BORDER, WS_CHILD,
+        WS_EX_LAYOUTRTL, WS_EX_RTLREADING, WS_OVERLAPPEDWINDOW, WS_TABSTOP, WS_VISIBLE,
     };
 
     const BUTTON_ID: usize = 1001;
@@ -34,7 +33,12 @@ mod native {
             // SAFETY: Both strings are null-terminated UTF-16 buffers that remain alive
             // for the duration of MessageBoxW, and hwnd is the live parent window.
             unsafe {
-                MessageBoxW(hwnd, text.as_ptr(), caption.as_ptr(), MB_OK | MB_ICONINFORMATION);
+                MessageBoxW(
+                    hwnd,
+                    text.as_ptr(),
+                    caption.as_ptr(),
+                    MB_OK | MB_ICONINFORMATION,
+                );
             }
             return 0;
         }
@@ -108,8 +112,14 @@ mod native {
                 static_class.as_ptr(),
                 heading.as_ptr(),
                 WS_CHILD | WS_VISIBLE | SS_RIGHT,
-                24, 24, 440, 42,
-                hwnd, null_mut(), instance, std::ptr::null(),
+                24,
+                24,
+                440,
+                42,
+                hwnd,
+                null_mut(),
+                instance,
+                std::ptr::null(),
             )
         };
         let edit = unsafe {
@@ -118,8 +128,14 @@ mod native {
                 edit_class.as_ptr(),
                 placeholder.as_ptr(),
                 WS_CHILD | WS_VISIBLE | WS_BORDER | WS_TABSTOP | ES_RIGHT | ES_AUTOHSCROLL,
-                24, 82, 440, 34,
-                hwnd, null_mut(), instance, std::ptr::null(),
+                24,
+                82,
+                440,
+                34,
+                hwnd,
+                null_mut(),
+                instance,
+                std::ptr::null(),
             )
         };
         let button = unsafe {
@@ -128,8 +144,14 @@ mod native {
                 button_class.as_ptr(),
                 button_text.as_ptr(),
                 WS_CHILD | WS_VISIBLE | WS_TABSTOP | BS_PUSHBUTTON,
-                24, 140, 220, 38,
-                hwnd, BUTTON_ID as _, instance, std::ptr::null(),
+                24,
+                140,
+                220,
+                38,
+                hwnd,
+                BUTTON_ID as _,
+                instance,
+                std::ptr::null(),
             )
         };
         if label.is_null() || edit.is_null() || button.is_null() {

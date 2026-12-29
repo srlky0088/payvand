@@ -800,66 +800,42 @@ fn identity_share(args: &[String]) -> Result<String, String> {
 
 #[cfg(not(feature = "signing"))]
 fn documents_import(_args: &[String]) -> Result<String, String> {
-    Err(
-        "this build was compiled without the `signing` feature (see `docs/ARCHITECTURE.md`)"
-            .into(),
-    )
+    Err("this build was compiled without the `signing` feature (see `docs/ARCHITECTURE.md`)".into())
 }
 
 #[cfg(not(feature = "signing"))]
 fn evidence_export(_args: &[String]) -> Result<String, String> {
-    Err(
-        "this build was compiled without the `signing` feature (see `docs/ARCHITECTURE.md`)"
-            .into(),
-    )
+    Err("this build was compiled without the `signing` feature (see `docs/ARCHITECTURE.md`)".into())
 }
 
 #[cfg(not(feature = "signing"))]
 fn identity_register(_args: &[String]) -> Result<String, String> {
-    Err(
-        "this build was compiled without the `signing` feature (see `docs/ARCHITECTURE.md`)"
-            .into(),
-    )
+    Err("this build was compiled without the `signing` feature (see `docs/ARCHITECTURE.md`)".into())
 }
 
 #[cfg(not(feature = "signing"))]
 fn identity_share(_args: &[String]) -> Result<String, String> {
-    Err(
-        "this build was compiled without the `signing` feature (see `docs/ARCHITECTURE.md`)"
-            .into(),
-    )
+    Err("this build was compiled without the `signing` feature (see `docs/ARCHITECTURE.md`)".into())
 }
 
 #[cfg(not(feature = "signing"))]
 fn identity_create(_args: &[String]) -> Result<String, String> {
-    Err(
-        "this build was compiled without the `signing` feature (see `docs/ARCHITECTURE.md`)"
-            .into(),
-    )
+    Err("this build was compiled without the `signing` feature (see `docs/ARCHITECTURE.md`)".into())
 }
 
 #[cfg(not(feature = "signing"))]
 fn identity_import(_args: &[String]) -> Result<String, String> {
-    Err(
-        "this build was compiled without the `signing` feature (see `docs/ARCHITECTURE.md`)"
-            .into(),
-    )
+    Err("this build was compiled without the `signing` feature (see `docs/ARCHITECTURE.md`)".into())
 }
 
 #[cfg(not(feature = "signing"))]
 fn cmd_sign(_args: &[String]) -> Result<String, String> {
-    Err(
-        "this build was compiled without the `signing` feature (see `docs/ARCHITECTURE.md`)"
-            .into(),
-    )
+    Err("this build was compiled without the `signing` feature (see `docs/ARCHITECTURE.md`)".into())
 }
 
 #[cfg(not(feature = "signing"))]
 fn cmd_verify(_args: &[String]) -> Result<String, String> {
-    Err(
-        "this build was compiled without the `signing` feature (see `docs/ARCHITECTURE.md`)"
-            .into(),
-    )
+    Err("this build was compiled without the `signing` feature (see `docs/ARCHITECTURE.md`)".into())
 }
 
 fn run(args: &[String]) -> Result<String, String> {
