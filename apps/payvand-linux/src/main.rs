@@ -94,7 +94,7 @@ fn build_window(app: &Application) {
         .hexpand(true)
         .build();
     title_entry.set_direction(TextDirection::Rtl);
-    title_entry.set_alignment(1.0);
+    gtk::prelude::EditableExt::set_alignment(&title_entry, 1.0);
     form.append(&title_entry);
 
     form.append(&label("موضوع", None));
@@ -103,7 +103,7 @@ fn build_window(app: &Application) {
         .hexpand(true)
         .build();
     subject_entry.set_direction(TextDirection::Rtl);
-    subject_entry.set_alignment(1.0);
+    gtk::prelude::EditableExt::set_alignment(&subject_entry, 1.0);
     form.append(&subject_entry);
 
     form.append(&label("متن سند", None));
