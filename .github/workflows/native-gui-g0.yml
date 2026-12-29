@@ -383,7 +383,7 @@ jobs:
             sleep 4
             adb shell uiautomator dump /sdcard/payvand-window.xml
             adb pull /sdcard/payvand-window.xml artifacts/android/payvand-window.xml
-            grep -q "اتصال JNI موفق" artifacts/android/payvand-window.xml
+            grep -q "هسته Rust فعال است" artifacts/android/payvand-window.xml
             adb shell screencap -p /sdcard/payvand-g0.png
             adb pull /sdcard/payvand-g0.png artifacts/android/android-emulator-g0.png
             test -s artifacts/android/android-emulator-g0.png
