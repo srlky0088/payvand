@@ -361,7 +361,7 @@ jobs:
           emulator-options: -no-window -gpu swiftshader_indirect -no-snapshot -noaudio -no-boot-anim
           script: |
             adb install -r artifacts/android/payvand-android-x86_64-emulator-smoke.apk
-            adb shell am start -n com.srlky0088.payvand.debug/.MainActivity
+            adb shell am start -n com.srlky0088.payvand.debug/com.srlky0088.payvand.MainActivity
             sleep 4
             adb shell uiautomator dump /sdcard/payvand-window.xml
             adb pull /sdcard/payvand-window.xml artifacts/android/payvand-window.xml

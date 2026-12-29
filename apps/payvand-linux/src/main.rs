@@ -51,7 +51,7 @@ fn build_window(app: &Application) {
         .hexpand(true)
         .build();
     entry.set_direction(TextDirection::Rtl);
-    entry.set_alignment(1.0);
+    gtk::prelude::EntryExt::set_alignment(&entry, 1.0);
 
     let status = Label::new(Some("نمونه اولیه رابط بومی لینوکس آماده است."));
     status.add_css_class("payvand-status");
