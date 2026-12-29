@@ -1,0 +1,17 @@
+[package]
+name = "payvand-android-bridge"
+edition.workspace = true
+license.workspace = true
+version.workspace = true
+authors.workspace = true
+description = "Narrow JNI bridge for Payvand Android frontend"
+
+[lib]
+crate-type = ["cdylib"]
+
+[dependencies]
+payvand-application = { path = "../payvand-application" }
+payvand-storage = { path = "../payvand-storage" }
+
+[lints]
+workspace = true
