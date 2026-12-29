@@ -206,7 +206,7 @@ mod native {
                 WS_EX_LAYOUTRTL | WS_EX_RTLREADING,
                 edit_class.as_ptr(),
                 title_edit.as_ptr(),
-                WS_CHILD | WS_VISIBLE | WS_BORDER | WS_TABSTOP | ES_RIGHT | ES_AUTOHSCROLL,
+                WS_CHILD | WS_VISIBLE | WS_BORDER | WS_TABSTOP | (ES_RIGHT | ES_AUTOHSCROLL) as u32,
                 24, 94, 800, 34,
                 parent, 0, instance, null(),
             )
@@ -254,7 +254,7 @@ mod native {
                 edit_class.as_ptr(),
                 empty.as_ptr(),
                 WS_CHILD | WS_VISIBLE | WS_BORDER | WS_TABSTOP | WS_VSCROLL
-                    | ES_RIGHT | ES_MULTILINE | ES_AUTOVSCROLL | ES_WANTRETURN,
+                    | (ES_RIGHT | ES_MULTILINE | ES_AUTOVSCROLL | ES_WANTRETURN) as u32,
                 24, 238, 800, 110,
                 parent, 0, instance, null(),
             )
