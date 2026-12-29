@@ -9,6 +9,7 @@ description = "Payvand native Windows front end (Win32)"
 [target.'cfg(windows)'.dependencies]
 payvand-domain = { path = "../../crates/payvand-domain" }
 payvand-localization = { path = "../../crates/payvand-localization" }
+payvand-runtime = { path = "../../crates/payvand-runtime" }
 windows-sys = { version = "0.52.0", default-features = false, features = [
     "Win32_Foundation",
     "Win32_Graphics_Gdi",
