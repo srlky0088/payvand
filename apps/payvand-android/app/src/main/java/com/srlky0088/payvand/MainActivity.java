@@ -192,9 +192,11 @@ public final class MainActivity extends Activity {
         try {
             boolean healthy = NativeBridge.nativeCoreSelfCheck();
             int identityCount = NativeBridge.nativeIdentityCount(getFilesDir().getAbsolutePath());
-            status.setText(healthy
-                    ? "هسته Rust فعال است؛ تعداد هویت‌های ثبت‌شده: " + identityCount
-                    : "آزمایش هسته Rust ناموفق بود.");
+            if (!healthy || identityCount < 0) {
+                status.setText("بررسی هسته یا دفتر ثبت هویت ناموفق بود؛ تعداد هویت‌ها نامشخص است.");
+            } else {
+                status.setText("هسته Rust فعال است؛ تعداد هویت‌های ثبت‌شده: " + identityCount);
+            }
         } catch (UnsatisfiedLinkError error) {
             status.setText("کتابخانهٔ بومی هسته بارگذاری نشد.");
         }

@@ -18,6 +18,8 @@ windows-sys = { version = "0.52.0", default-features = false, features = [
     "Win32_UI_Controls_Dialogs",
     "Win32_UI_HiDpi",
     "Win32_UI_WindowsAndMessaging",
+    "Win32_UI_Controls_Dialogs",
+    "Win32_UI_HiDpi",
 ] }
 
 

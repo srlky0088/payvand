@@ -80,7 +80,7 @@ pub extern "system" fn Java_com_srlky0088_payvand_NativeBridge_nativeIdentityCou
         let data_dir: String = data_dir.to_string();
         let count = PayvandRuntime::open(data_dir)
             .and_then(|runtime| runtime.list_identities())
-            .unwrap_or(0);
+            .map_err(|_| jni::errors::Error::JavaException)?;
         Ok(i32::try_from(count).unwrap_or(i32::MAX))
     });
     outcome.resolve::<jni::errors::ThrowRuntimeExAndDefault>()
