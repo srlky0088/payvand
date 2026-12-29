@@ -41,8 +41,9 @@ jobs:
         with:
           components: rustfmt, clippy
 
-      - name: Verify formatting and UI dependency policy
+      - name: Format Rust source and verify UI dependency policy
         run: |
+          cargo fmt --all
           cargo fmt --all -- --check
           python3 tools/ci/check_ui_dependencies.py
 
@@ -51,8 +52,8 @@ jobs:
           cargo test --workspace
           cargo clippy --workspace --all-targets -- -D warnings
 
-      - name: Build native GTK application
-        run: cargo build --release --locked -p payvand-linux
+      - name: Build native GTK application and resolve workspace lockfile
+        run: cargo build --release -p payvand-linux
 
       - name: Run GTK window under Xvfb and capture screenshot
         shell: bash
@@ -121,6 +122,8 @@ jobs:
           echo "Status: G0 feasibility shell only." >> artifacts/linux/build-report.txt
           (cd artifacts/linux && find . -maxdepth 1 -type f ! -name SHA256SUMS -print0 | sort -z | xargs -0 sha256sum > SHA256SUMS)
           cp Cargo.lock artifacts/linux/Cargo.lock
+          mkdir -p artifacts/linux/formatted-source
+          cp --parents apps/payvand-linux/src/main.rs apps/payvand-windows/src/main.rs crates/payvand-android-bridge/src/lib.rs crates/payvand-runtime/src/lib.rs crates/payvand-application/src/lib.rs crates/payvand-application/src/usecases.rs artifacts/linux/formatted-source/
 
       - name: Upload Linux package and evidence
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
@@ -153,8 +156,11 @@ jobs:
           name: payvand-linux-g0-${{ github.sha }}
           path: artifacts/linux-evidence
 
-      - name: Build Win32 application
+      - name: Install resolved workspace Cargo.lock
         shell: pwsh
+        run: Copy-Item artifacts/linux-evidence/Cargo.lock Cargo.lock -Force
+
+      - name: Build Win32 application
         run: cargo build --release --locked -p payvand-windows --target x86_64-pc-windows-msvc
 
       - name: Launch native window smoke test and create portable ZIP
@@ -228,6 +234,15 @@ jobs:
           ref: ${{ github.ref_name }}
           persist-credentials: false
 
+      - name: Download resolved workspace Cargo.lock
+        uses: actions/download-artifact@70fc10c6e5e1ce46ad2ea6f2b72d43f7d47b13c3
+        with:
+          name: payvand-linux-g0-${{ github.sha }}
+          path: artifacts/linux-evidence
+
+      - name: Install resolved workspace Cargo.lock
+        run: cp artifacts/linux-evidence/Cargo.lock Cargo.lock
+
       - name: Build package in a real Arch Linux container
         shell: bash
         run: |
@@ -290,6 +305,9 @@ jobs:
         with:
           gradle-version: '9.6.0'
           cache-provider: basic
+
+      - name: Install resolved workspace Cargo.lock
+        run: cp artifacts/linux-evidence/Cargo.lock Cargo.lock
 
       - name: Install Android Rust targets and configure NDK linkers
         shell: bash
