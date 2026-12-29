@@ -7,6 +7,9 @@ mod native {
 
     use windows_sys::Win32::Foundation::{HWND, LPARAM, LRESULT, WPARAM};
     use windows_sys::Win32::System::LibraryLoader::GetModuleHandleW;
+    use windows_sys::Win32::UI::Controls::Dialogs::{
+        GetOpenFileNameW, OPENFILENAMEW, OFN_FILEMUSTEXIST, OFN_PATHMUSTEXIST,
+    };
     use windows_sys::Win32::UI::WindowsAndMessaging::{
         BS_PUSHBUTTON, CW_USEDEFAULT, CreateWindowExW, DefWindowProcW, DispatchMessageW,
         ES_AUTOHSCROLL, ES_RIGHT, GetMessageW, IDC_ARROW, LoadCursorW, MB_ICONINFORMATION, MB_OK,
@@ -16,9 +19,46 @@ mod native {
     };
 
     const BUTTON_ID: usize = 1001;
+    const PICK_PDF_BUTTON_ID: usize = 1002;
 
     fn wide(value: &str) -> Vec<u16> {
         value.encode_utf16().chain(std::iter::once(0)).collect()
+    }
+
+
+    fn open_pdf_dialog(hwnd: HWND) {
+        let filter: Vec<u16> =
+            "PDF files (*.pdf)\0*.pdf\0All files (*.*)\0*.*\0\0".encode_utf16().collect();
+        let title = wide("انتخاب سند PDF");
+        let mut selected = vec![0u16; 32_768];
+        // SAFETY: OPENFILENAMEW is a plain C ABI structure; zero initializes optional fields.
+        let mut dialog: OPENFILENAMEW = unsafe { zeroed() };
+        dialog.lStructSize = std::mem::size_of::<OPENFILENAMEW>() as u32;
+        dialog.hwndOwner = hwnd;
+        dialog.lpstrFilter = filter.as_ptr();
+        dialog.lpstrFile = selected.as_mut_ptr();
+        dialog.nMaxFile = selected.len() as u32;
+        dialog.lpstrTitle = title.as_ptr();
+        dialog.Flags = OFN_FILEMUSTEXIST | OFN_PATHMUSTEXIST;
+
+        // SAFETY: All buffers and the dialog structure remain alive and writable
+        // for the duration of the system common-dialog call.
+        let opened = unsafe { GetOpenFileNameW(&mut dialog) };
+        if opened == 0 {
+            return;
+        }
+
+        let end = selected
+            .iter()
+            .position(|value| *value == 0)
+            .unwrap_or(selected.len());
+        let path = String::from_utf16_lossy(&selected[..end]);
+        let message = wide(&format!("فایل انتخاب‌شده:\n{path}"));
+        let caption = wide("Payvand");
+        // SAFETY: UTF-16 buffers are null-terminated and live through MessageBoxW.
+        unsafe {
+            MessageBoxW(hwnd, message.as_ptr(), caption.as_ptr(), MB_OK | MB_ICONINFORMATION);
+        }
     }
 
     unsafe extern "system" fn window_proc(
@@ -27,6 +67,11 @@ mod native {
         wparam: WPARAM,
         lparam: LPARAM,
     ) -> LRESULT {
+        if message == WM_COMMAND && (wparam & 0xffff) == PICK_PDF_BUTTON_ID {
+            open_pdf_dialog(hwnd);
+            return 0;
+        }
+
         if message == WM_COMMAND && (wparam & 0xffff) == BUTTON_ID {
             let text = wide("این پیام از یک کنترل بومی Win32 ارسال شده است.");
             let caption = wide("Payvand");
@@ -154,7 +199,26 @@ mod native {
                 std::ptr::null(),
             )
         };
-        if label.is_null() || edit.is_null() || button.is_null() {
+
+        let pick_button_text = wide("انتخاب PDF با Windows");
+        let pick_button = unsafe {
+            CreateWindowExW(
+                WS_EX_RTLREADING,
+                button_class.as_ptr(),
+                pick_button_text.as_ptr(),
+                WS_CHILD | WS_VISIBLE | WS_TABSTOP | BS_PUSHBUTTON,
+                24,
+                194,
+                220,
+                38,
+                hwnd,
+                PICK_PDF_BUTTON_ID as _,
+                instance,
+                std::ptr::null(),
+            )
+        };
+
+        if label.is_null() || edit.is_null() || button.is_null() || pick_button.is_null() {
             return Err(io::Error::last_os_error().into());
         }
 
