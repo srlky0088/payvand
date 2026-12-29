@@ -2,15 +2,19 @@
 
 These links are starting points. Re-check current versions, license terms, mobile support, and API compatibility before pinning dependencies.
 
-## Rust and GUI
+## Rust and native GUI
 - Rust targets: https://doc.rust-lang.org/rustc/platform-support.html
 - Cargo profiles: https://doc.rust-lang.org/cargo/reference/profiles.html
-- Slint: https://slint.dev/
-- Slint Rust repository: https://github.com/slint-ui/slint
-- Slint Winit backend/renderers: https://docs.slint.dev/latest/docs/slint/guide/backends-and-renderers/backend_winit/
-- Slint Android: https://docs.slint.dev/latest/docs/slint/guide/platforms/mobile/android/
-- Slint iOS: https://docs.slint.dev/latest/docs/slint/guide/platforms/mobile/ios/
-- Slint licenses: https://github.com/slint-ui/slint/blob/master/LICENSE.md
+- gtk4-rs: https://gtk-rs.org/gtk4-rs/stable/latest/docs/gtk4/
+- GTK 4 API reference: https://docs.gtk.org/gtk4/
+- Windows API bindings for Rust: https://github.com/microsoft/windows-rs
+- Win32 desktop application documentation: https://learn.microsoft.com/windows/win32/
+- Android Activity and View APIs: https://developer.android.com/develop/ui/views
+- Android JNI/NDK: https://developer.android.com/ndk/guides/jni
+- Android Storage Access Framework: https://developer.android.com/guide/topics/providers/document-provider
+- Android Gradle Plugin: https://developer.android.com/build
+- Android SDK platform and target API policy: https://developer.android.com/google/play/requirements/target-sdk
+- GitHub Actions security hardening: https://docs.github.com/actions/security-guides/security-hardening-for-github-actions
 
 ## PDF candidates
 - pdf_signer: https://docs.rs/pdf_signer/latest/pdf_signer/

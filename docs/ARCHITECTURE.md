@@ -16,14 +16,15 @@ across eight independently reported dimensions, manages local
 fingerprint trust, and exports evidence bundles. `apps/payvand-cli`
 is the engine's command-line front end.
 
-On 2026-12-28 the maintainer removed everything else from this
-repository — the Slint GUI application, Android/iOS packaging,
-Arch packaging, all GitHub Actions workflows, and the
-UI/release documentation — and deleted the published
-v1.0.0–v1.0.3 GitHub releases and tags. The core code and its
-tests were not changed by that cleanup. Earlier decisions (for
-example [`adr/0001-rust-slint-over-rattle.md`](adr/0001-rust-slint-over-rattle.md))
-remain in `docs/adr/` as the historical decision record.
+On 2026-12-28 the maintainer reduced the repository to the Rust
+core engine and CLI, removing the former Slint GUI application,
+platform packaging, GitHub Actions workflows and old GUI/release
+implementation. The published v1.0.0–v1.0.3 releases and tags were
+also deleted. The core code and its tests were not changed by that
+cleanup. On 2026-12-29, ADR-0002 and the new native GUI/build guides
+were added. Those documents describe planned work; the three native
+front ends and release workflows are still not implemented. Earlier
+decisions remain in `docs/adr/` as historical records.
 
 ## 2. Principles and invariants
 

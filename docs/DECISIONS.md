@@ -4,21 +4,25 @@
 
 **Status:** Accepted
 
-All application/domain/security/PDF/storage/platform code is Rust. This is required for a small native application with predictable resource use and no heavy managed runtime.
+All application/domain/security/PDF/storage/platform code is Rust. The Android presentation shell is deliberately thin Java and delegates product logic to the Rust engine through a narrow JNI boundary.
 
-## ADR-0002 — Slint instead of WebView-based UI
+## ADR-0002 — Native platform-specific UI
 
-**Status:** Accepted, subject to Phase 0 target validation
+**Status:** Accepted — see [docs/adr/0002-native-platform-ui.md](adr/0002-native-platform-ui.md)
 
-Slint provides one compiled native UI codebase for desktop and mobile and avoids HTML/CSS/JavaScript/WebView runtimes. UI declarations use the `.slint` DSL; application logic remains Rust.
+- Linux x86_64: Rust + GTK 4 / gtk4-rs.
+- Windows x86_64: Rust + Win32 native controls / windows-rs.
+- Android arm64-v8a: Java Activity/Views + Rust JNI bridge.
+- macOS and iOS are deferred.
+- No Slint, WebView, Electron, Tauri, Qt, .NET, Flutter, Compose, Material Components, or other cross-platform UI runtime.
 
-Trade-off: Slint renders custom controls rather than using the OS's native widget toolkit. This preserves the supplied visual reference consistently. OS-native services such as dialogs, safe areas, file import/export, and lifecycle integration should be implemented through platform adapters.
+ADR-0002 supersedes the former Slint decision and five-platform GUI scope in ADR-0001. The Rust core decision remains accepted.
 
 ## ADR-0003 — The document is the primary domain object
 
 **Status:** Accepted
 
-Payvand is not limited to financial contracts. Agreement, commitment, request, consent, declaration, notice, and other documents are first-class. Financial fields are optional extensions only.
+Payvand is not limited to financial contracts. Agreement, commitment, request, consent, declaration, notice, minutes, and other documents are first-class. Financial fields are optional extensions only.
 
 ## ADR-0004 — File-based identity using PKCS#12
 
@@ -50,12 +54,11 @@ Build `pkg.tar.zst` on an Arch environment and validate with `makepkg` plus clea
 
 Reuse the dark/emerald palette, Persian RTL typography, compact cards, right-side desktop navigation, bottom mobile navigation, forms, status pills, and dialog patterns from the user-provided ZED Pay reference. Do not copy its donation/payment domain or web implementation.
 
+## ADR-0009 — Open-source license and repository visibility
 
-## ADR-0009 — Open-source license and private development repository
+**Status:** GPL-3.0-only project license accepted; repository visibility is currently reported by GitHub as public
 
-**Status:** Provisional; owner confirmation required before first public binary distribution
-
-The user wants an open-source core while keeping the GitHub repository private during development. If the chosen Slint and PDF-signing dependencies are used under GPL-compatible licenses, the provisional application license is GPL-3.0-or-later. A private repository does not remove source obligations when distributing binaries. If proprietary distribution is later required, replace GPL dependencies or obtain a suitable alternative license before release.
+The project license is GPL-3.0-only as recorded in docs/LICENSING.md. Repository visibility is an independent GitHub setting and must not be inferred from the license. Confirm visibility with the owner before adding non-public material.
 
 ## ADR-0010 — ZED Pay archive is a visual-only reference
 

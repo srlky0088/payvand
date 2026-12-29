@@ -6,6 +6,18 @@ and the project aims to follow [Semantic Versioning](https://semver.org/spec/v2.
 
 ## [Unreleased]
 
+### Added
+
+- Accepted ADR-0002 for separate native Windows/Win32, Linux/GTK 4 and
+  Android Java Views + Rust/JNI front ends. The former Slint GUI decision
+  and macOS/iOS scope are superseded; the Rust core remains unchanged.
+- Restored the native GUI architecture, implementation gates, Persian-first
+  UI design system and three-platform build/release guides. These are plans,
+  not claims that GUI applications or release artifacts already exist.
+- Added an initial read-only-permission Rust core baseline workflow on the
+  native GUI working branch; its result must be observed before treating
+  the baseline as passing.
+
 ### Removed
 
 - Repository scope reduced to the Rust core engine and its CLI
