@@ -20,7 +20,7 @@ mod native {
     use windows_sys::Win32::UI::WindowsAndMessaging::{
         BN_CLICKED, CS_HREDRAW, CS_VREDRAW, CreateWindowExW, DefWindowProcW, DispatchMessageW,
         ES_AUTOHSCROLL, ES_RIGHT, GetMessageW, IDC_ARROW, LoadCursorW, PostQuitMessage,
-        RegisterClassW, SW_SHOW, SetWindowTextW, ShowWindow, TranslateMessage, UpdateWindow,
+        RegisterClassW, SW_SHOW, SetWindowTextW, ShowWindow, TranslateMessage,
         WM_COMMAND, WM_DESTROY, WNDCLASSW, WS_CHILD, WS_EX_LAYOUTRTL, WS_EX_RTLREADING,
         WS_OVERLAPPEDWINDOW, WS_VISIBLE,
     };
@@ -93,7 +93,6 @@ mod native {
         // SAFETY: window is a valid HWND returned by CreateWindowExW.
         unsafe {
             ShowWindow(window, SW_SHOW);
-            UpdateWindow(window);
         }
 
         // SAFETY: the message loop owns a properly initialized MSG on this thread.
@@ -240,7 +239,7 @@ mod native {
         match message {
             WM_COMMAND => {
                 let command_id = (wparam & 0xFFFF) as usize;
-                let notification = ((wparam >> 16) & 0xFFFF) as u16;
+                let notification = ((wparam >> 16) & 0xFFFF) as u32;
                 if notification == BN_CLICKED && command_id == ID_CORE_CHECK {
                     let text = wide(&format!(
                         "هسته Rust فعال است؛ نوع سند: {}",
