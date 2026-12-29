@@ -1,4 +1,5 @@
 
+# Native G0 validates GTK4, Win32, Arch makepkg and Android JNI vertical slices.
 name: Native GUI G0 and cross-platform CI
 
 on:
