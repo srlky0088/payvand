@@ -1,12 +1,12 @@
 # Phase G0 — initial repository inventory
 
-**Status:** In progress — inventory completed; native spikes not yet built or exercised.
+**Status:** In progress — all three G0 source spikes are present. Linux GTK release build and Rust formatting have passed in GitHub Actions; the current end-to-end run is still executing. Windows compilation and Android APK build are gated on Linux/test/lockfile completion. Real target-device and RTL review remain outstanding.
 **Base:** `main` at `6cf6cd7db498079d3bd7592f5f3f24963e3a2778`
 **Working branch:** `work/native-gui-g0`
 
 ## 1. Repository facts confirmed
 
-- The workspace currently contains the Rust core and CLI only. There are no GTK, Win32, Android Activity, JNI bridge, Gradle app, packaging, or release workflow sources.
+- The workspace now contains G0 source spikes for GTK/Linux, Win32/Windows, and Android Java Views + Rust JNI, plus two initial CI workflows. These are feasibility samples, not production GUI screens or release packages.
 - Existing core crates and their dependency direction match the architecture document: domain, application/use-cases, crypto, identity, PDF, PDF creation, evidence, storage, platform ports, localization, and CLI.
 - The workspace is Rust edition 2024, uses a committed Cargo.lock and a stable rust-toolchain channel.
 - Existing application use-cases are synchronous. Platform composition roots must run expensive PDF, crypto and storage work off the UI thread.
@@ -24,18 +24,18 @@
 
 ## 3. Work started on this branch
 
-- Added `.github/workflows/core-ci.yml` to establish a reproducible baseline for formatting, Clippy, default-feature tests and all-feature tests. It uses a full-SHA-pinned checkout action and read-only repository permissions.
-- The workflow file is present on this branch. At the time of this report, GitHub's workflow-run listing returned no run for the commit. Therefore no test result is claimed.
+- Added `.github/workflows/core-ci.yml` for the shared Rust core checks and `.github/workflows/native-gui-g0.yml` for Linux build/test/smoke plus Windows and Android build jobs.
+- The first GTK native Linux release build completed successfully in GitHub Actions, and `cargo fmt --all -- --check` passed. A prior baseline run failed because Cargo.lock did not yet include the new UI workspace dependencies; the G0 workflow is being updated to commit the resolved lockfile on this working branch before locked tests and downstream target builds.
 
 ## 4. G0 evidence still missing
 
 The following are **not yet completed**:
 
-- GTK4 native window build and launch on Arch/Mabox X11 and Wayland.
-- Win32 native window build and launch on Windows x86_64.
-- Android Activity + JNI load/call on arm64 emulator and physical device.
-- Actual screenshots, interaction logs, RTL/BiDi review, dependency inspection, size, CPU and memory measurements.
-- Baseline Rust CI result.
+- GTK4 launch on Arch/Mabox X11 and Wayland (only an Xvfb smoke test is planned in CI so far).
+- Win32 app launch and visual/interaction review on Windows x86_64.
+- Android APK install/launch and JNI call on arm64 emulator and physical device.
+- Actual target screenshots, RTL/BiDi review, dependency inspection, size, CPU and memory measurements.
+- Passing Clippy and test baseline after the lockfile is reconciled.
 
 A source commit or cross-compile alone will not satisfy these gates.
 
@@ -51,7 +51,7 @@ A source commit or cross-compile alone will not satisfy these gates.
 
 ## 6. Repository visibility
 
-The GitHub repository metadata currently reports visibility as **public**. This report does not change repository visibility. Confirm whether public visibility is intentional before placing any non-public material, signing configuration, or sensitive project data in the repository.
+The GitHub repository metadata reports visibility as **public**, and the owner has explicitly confirmed that public visibility is intentional. Never commit keystores, signing credentials, private keys, passwords, customer documents, or other secrets.
 
 ## 7. Next G0 actions
 

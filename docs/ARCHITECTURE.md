@@ -9,22 +9,21 @@ is [`PAYVAND_SPEC_FA.md`](PAYVAND_SPEC_FA.md).
 
 ## 1. Scope of this repository
 
-This repository contains one thing: the **Payvand core engine** —
-the pure-Rust workspace that creates general documents, manages
-PKCS#12 identities, signs PDFs (PAdES/CMS), verifies signatures
-across eight independently reported dimensions, manages local
+This repository contains the shared **Payvand core engine** and
+three platform-specific native UI front ends. The core is the
+Rust workspace that creates general documents, manages PKCS#12
+identities, signs PDFs (PAdES/CMS), verifies signatures across
+eight independently reported dimensions, manages local
 fingerprint trust, and exports evidence bundles. `apps/payvand-cli`
-is the engine's command-line front end.
+remains a diagnostic/operational command-line front end.
 
-On 2026-12-28 the maintainer reduced the repository to the Rust
-core engine and CLI, removing the former Slint GUI application,
-platform packaging, GitHub Actions workflows and old GUI/release
-implementation. The published v1.0.0–v1.0.3 releases and tags were
-also deleted. The core code and its tests were not changed by that
-cleanup. On 2026-12-29, ADR-0002 and the new native GUI/build guides
-were added. Those documents describe planned work; the three native
-front ends and release workflows are still not implemented. Earlier
-decisions remain in `docs/adr/` as historical records.
+On 2026-12-28 the former Slint UI and old release implementation
+were removed. ADR-0002 now defines the replacement architecture:
+Linux uses GTK 4, Windows uses Win32, and Android uses Java
+Activity/Views with a narrow Rust JNI bridge. The current native
+front ends are G0 feasibility spikes, not feature-complete
+applications. macOS and iOS are deferred. The G0 report records
+what has actually built and what still needs target-device proof.
 
 ## 2. Principles and invariants
 
@@ -68,7 +67,12 @@ payvand/
 ├── CHANGELOG.md
 ├── README.md                entry point and quick start
 ├── apps/
-│   └── payvand-cli/         command-line front end (src/main.rs)
+│   ├── payvand-cli/         diagnostic/operational CLI
+│   ├── payvand-linux/       GTK 4 native frontend
+│   ├── payvand-windows/     Win32 native frontend
+│   └── payvand-android/     Java Views Activity + Gradle app
+│
+│   (Android Rust JNI boundary is in crates/payvand-android-bridge)
 ├── crates/
 │   ├── payvand-domain/      pure domain model (no dependencies)
 │   ├── payvand-application/ use-cases and ports
@@ -87,6 +91,9 @@ payvand/
 
 ```text
 apps/payvand-cli ──────────────┐
+apps/payvand-linux (GTK4) ─────┤
+apps/payvand-windows (Win32) ──┤
+apps/payvand-android (Java/JNI)┤
                                ▼
                     payvand-application (use-cases + ports)
                       │            ▲
@@ -115,6 +122,9 @@ Actual crate dependencies (path dependencies):
 | `payvand-storage` | `payvand-domain`, `payvand-application`, `payvand-evidence` |
 | `payvand-platform` | *(nothing; `rfd` behind `native-picker`)* |
 | `payvand-cli` | `payvand-application`, `payvand-domain`, `payvand-crypto`, `payvand-evidence`, `payvand-localization`, `payvand-pdf-create`, `payvand-platform`; `payvand-identity` + `payvand-pdf` behind `signing` |
+| `payvand-linux` | GTK4, `payvand-domain`, `payvand-localization` (G0 sample only) |
+| `payvand-windows` | `windows-sys` on Windows targets only (G0 sample only) |
+| `payvand-android-bridge` | `payvand-application`, `payvand-storage` (G0 JNI smoke only); platform-independent Activity is Java in `apps/payvand-android` |
 
 Rules:
 
@@ -511,3 +521,17 @@ technical facts only; never claim unhackable. The full threat
 model, mitigations, PDF rules, and required security tests
 are in [`SECURITY.md`](SECURITY.md) and are part of this
 architecture, not an appendix to it.
+
+
+## 14. Native front-end architecture (ADR-0002)
+
+The supported UI targets are defined in [\`GUI_ARCHITECTURE.md\`](GUI_ARCHITECTURE.md):
+- Linux x86_64: GTK 4 / gtk4-rs, linked dynamically to system GTK/GLib/Pango.
+- Windows x86_64: Win32 native windows/common controls/COM through windows-rs.
+- Android arm64-v8a: Java Activity/Views, a narrow Rust JNI \`cdylib\`, and Android Storage Access Framework integration.
+
+The UI front ends must call the shared application use-cases. The domain model and application layer remain unaware of GTK, Win32, Android, JNI, and Gradle. Current G0 screens deliberately contain only feasibility controls; they are not yet product workflows.
+
+For Android, do not pass \`content://\` URIs to path-based core APIs. Before document import/export can ship, add a tested reader/writer or file-descriptor adapter with bounded app-private temporary copies and guaranteed cleanup. The JNI boundary must remain narrow, versioned, panic-contained and free of cross-boundary Rust references/pointers.
+
+The full visual, RTL, platform API and release acceptance requirements are in \`GUI_IMPLEMENTATION_GUIDE.md\`, \`UI_UX.md\`, \`GUI_ARCHITECTURE.md\` and \`BUILD_AND_RELEASE.md\`.
