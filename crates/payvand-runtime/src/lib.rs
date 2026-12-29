@@ -8,7 +8,7 @@ use std::fmt::Write as _;
 use std::path::{Path, PathBuf};
 use std::time::{SystemTime, UNIX_EPOCH};
 
-use payvand_application::{CreateDocument, DocumentStore as _, ListDocuments, ListIdentities};
+use payvand_application::{CreateDocument, ListDocuments, ListIdentities};
 use payvand_domain::{Document, DocumentKind, Participant};
 use payvand_localization::{kind_label, status_label};
 use payvand_storage::{JsonFileDocumentStore, JsonFileIdentityRegistry};
