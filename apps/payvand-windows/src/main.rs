@@ -408,7 +408,7 @@ mod native {
                                 .position(|value| *value == 0)
                                 .unwrap_or(file_buffer.len());
                             let path = String::from_utf16_lossy(&file_buffer[..end]);
-                            set_text(&STATUS_HWND, &format!("فایل انتخاب‌شده: ⁦{path}⁩"));
+                            set_text(&STATUS_HWND, &format!("فایل انتخاب‌شده: \u{2066}{path}\u{2069}"));
                         } else {
                             set_text(&STATUS_HWND, "انتخاب فایل لغو شد.");
                         }
