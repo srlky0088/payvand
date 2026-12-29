@@ -220,7 +220,7 @@ jobs:
           disable-linux-hw-accel: auto
           emulator-boot-timeout: 1200
           script: |
-            set -euo pipefail
+            set -eu
             mkdir -p artifacts/performance
             adb install -r apps/payvand-android/app/build/outputs/apk/debug/app-debug.apk
             adb shell am start -n com.srlky0088.payvand.debug/com.srlky0088.payvand.MainActivity
