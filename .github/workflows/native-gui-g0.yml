@@ -22,8 +22,6 @@ jobs:
   linux:
     name: Linux GTK 4 / Rust core
     runs-on: ubuntu-24.04
-    permissions:
-      contents: write
     steps:
       - name: Checkout
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
@@ -43,9 +41,6 @@ jobs:
         with:
           components: rustfmt, clippy
 
-      - name: Format workspace Rust sources
-        run: cargo fmt --all
-
       - name: Verify formatting and UI dependency policy
         run: |
           cargo fmt --all -- --check
@@ -55,22 +50,6 @@ jobs:
         run: |
           cargo test --workspace
           cargo clippy --workspace --all-targets -- -D warnings
-
-      - name: Commit formatted Rust sources and refreshed Cargo.lock on the G0 branch only
-        if: (github.event_name == 'push' || github.event_name == 'workflow_dispatch') && github.ref == 'refs/heads/agent/native-gui-g0'
-        env:
-          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
-        shell: bash
-        run: |
-          set -euo pipefail
-          git config user.name "github-actions[bot]"
-          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
-          git add -A -- '*.rs' Cargo.lock
-          if ! git diff --cached --quiet; then
-            git commit -m "style: format native GUI sources and lock dependencies"
-            AUTH="$(printf 'x-access-token:%s' "$GH_TOKEN" | base64 -w0)"
-            git -c http.extraheader="AUTHORIZATION: basic $AUTH" push origin "HEAD:$GITHUB_REF_NAME"
-          fi
 
       - name: Build native GTK application
         run: cargo build --release --locked -p payvand-linux
@@ -176,12 +155,7 @@ jobs:
 
       - name: Build Win32 application
         shell: pwsh
-        run: |
-          if ("$env:GITHUB_EVENT_NAME" -eq "push") {
-            cargo build --release --locked -p payvand-windows --target x86_64-pc-windows-msvc
-          } else {
-            cargo build --release -p payvand-windows --target x86_64-pc-windows-msvc
-          }
+        run: cargo build --release --locked -p payvand-windows --target x86_64-pc-windows-msvc
 
       - name: Launch native window smoke test and create portable ZIP
         shell: pwsh
@@ -189,15 +163,15 @@ jobs:
           $ErrorActionPreference = "Stop"
           $exe = "target/x86_64-pc-windows-msvc/release/payvand-windows.exe"
           if (!(Test-Path $exe)) { throw "Windows executable missing: $exe" }
-          $process = Start-Process -FilePath $exe -PassThru
-          Start-Sleep -Seconds 3
-          if ($process.HasExited) { throw "Win32 app exited during launch smoke test" }
-          $process.Refresh()
-          "working_set_bytes=$($process.WorkingSet64)" | Set-Content "artifacts/windows/process-sample.txt"
-          "private_bytes=$($process.PrivateMemorySize64)" | Add-Content "artifacts/windows/process-sample.txt"
-          "cpu_time=$($process.TotalProcessorTime)" | Add-Content "artifacts/windows/process-sample.txt"
           $stage = "artifacts/windows"
           New-Item -ItemType Directory -Force -Path $stage | Out-Null
+          $process = Start-Process -FilePath $exe -PassThru
+          Start-Sleep -Seconds 3
+          $process.Refresh()
+          if ($process.HasExited -or $process.MainWindowHandle -eq 0) { throw "Win32 window did not appear during launch smoke test" }
+          "working_set_bytes=$($process.WorkingSet64)" | Set-Content "$stage/process-sample.txt"
+          "private_bytes=$($process.PrivateMemorySize64)" | Add-Content "artifacts/windows/process-sample.txt"
+          "cpu_time=$($process.TotalProcessorTime)" | Add-Content "artifacts/windows/process-sample.txt"
           Copy-Item $exe "$stage/payvand.exe"
           Copy-Item "LICENSE" "$stage/LICENSE"
           Copy-Item "THIRD-PARTY-NOTICES.md" "$stage/THIRD-PARTY-NOTICES.md"
@@ -206,9 +180,11 @@ jobs:
           Copy-Item "crates/payvand-pdf-create/assets/fonts/Vazirmatn-OFL.txt" "$stage/Vazirmatn-OFL.txt"
           Copy-Item "artifacts/linux-evidence/sbom-cyclonedx.json" "$stage/SBOM-cyclonedx.json"
           Add-Type -AssemblyName System.Drawing
-          $bitmap = New-Object System.Drawing.Bitmap(1280, 800)
+          Add-Type -AssemblyName System.Windows.Forms
+          $bounds = [System.Windows.Forms.Screen]::PrimaryScreen.Bounds
+          $bitmap = New-Object System.Drawing.Bitmap($bounds.Width, $bounds.Height)
           $graphics = [System.Drawing.Graphics]::FromImage($bitmap)
-          $graphics.CopyFromScreen(0, 0, 0, 0, $bitmap.Size)
+          $graphics.CopyFromScreen($bounds.Left, $bounds.Top, 0, 0, $bitmap.Size)
           $bitmap.Save("artifacts/windows/windows-g0.png", [System.Drawing.Imaging.ImageFormat]::Png)
           $graphics.Dispose()
           $bitmap.Dispose()
@@ -258,7 +234,7 @@ jobs:
           set -euo pipefail
           mkdir -p artifacts/arch
           docker run --rm -v "$GITHUB_WORKSPACE:/workspace" -w /workspace archlinux:base-devel bash -euo pipefail -c '
-            pacman -Syu --noconfirm --needed rust cargo gtk4 pkgconf namcap fontconfig
+            pacman -Syu --noconfirm --needed rust cargo gtk4 pkgconf git namcap fontconfig
             useradd --create-home builder
             chown -R builder:builder /workspace
             su builder -c "cd /workspace/packaging/arch && makepkg --syncdeps --cleanbuild --force --noconfirm"
@@ -330,11 +306,7 @@ jobs:
         shell: bash
         run: |
           set -euo pipefail
-          if [ "$GITHUB_EVENT_NAME" = "push" ]; then
-            cargo build --release --locked -p payvand-android-bridge --target aarch64-linux-android
-          else
-            cargo build --release -p payvand-android-bridge --target aarch64-linux-android
-          fi
+          cargo build --release --locked -p payvand-android-bridge --target aarch64-linux-android
           mkdir -p apps/payvand-android/app/src/main/jniLibs/arm64-v8a
           install -m755 target/aarch64-linux-android/release/libpayvand_android_bridge.so apps/payvand-android/app/src/main/jniLibs/arm64-v8a/
           cd apps/payvand-android
@@ -347,11 +319,7 @@ jobs:
         shell: bash
         run: |
           set -euo pipefail
-          if [ "$GITHUB_EVENT_NAME" = "push" ]; then
-            cargo build --release --locked -p payvand-android-bridge --target x86_64-linux-android
-          else
-            cargo build --release -p payvand-android-bridge --target x86_64-linux-android
-          fi
+          cargo build --release --locked -p payvand-android-bridge --target x86_64-linux-android
           mkdir -p apps/payvand-android/app/src/main/jniLibs/x86_64
           install -m755 target/x86_64-linux-android/release/libpayvand_android_bridge.so apps/payvand-android/app/src/main/jniLibs/x86_64/
           cd apps/payvand-android
