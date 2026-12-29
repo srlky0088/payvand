@@ -220,7 +220,7 @@ jobs:
     name: Arch Linux makepkg
     runs-on: ubuntu-24.04
     needs: linux
-    if: (github.event_name == 'push' && (github.ref == 'refs/heads/agent/native-gui-g0' || github.ref == 'refs/heads/work/native-gui-validated' || github.ref == 'refs/heads/main')) || (github.event_name == 'workflow_dispatch' && (github.ref == 'refs/heads/agent/native-gui-g0' || github.ref == 'refs/heads/main'))
+    if: (github.event_name == 'push' && (github.ref == 'refs/heads/agent/native-gui-g0' || github.ref == 'refs/heads/work/native-gui-validated' || github.ref == 'refs/heads/main')) || (github.event_name == 'workflow_dispatch' && (github.ref == 'refs/heads/agent/native-gui-g0' || github.ref == 'refs/heads/work/native-gui-validated' || github.ref == 'refs/heads/main'))
     steps:
       - name: Checkout updated G0 branch
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
@@ -353,11 +353,17 @@ jobs:
           arch: x86_64
           profile: pixel_2
           disable-animations: true
+        env:
+          ANDROID_I_WANT_MY_TCG: "yes"
+        with:
+          api-level: 36
+          target: google_apis
+          arch: x86_64
+          profile: pixel_2
+          disable-animations: true
           emulator-options: -no-window -gpu swiftshader_indirect -no-snapshot -noaudio -no-boot-anim
           disable-linux-hw-accel: auto
           emulator-boot-timeout: 1200
-          env:
-            ANDROID_I_WANT_MY_TCG: yes
           script: |
             adb install -r artifacts/android/payvand-android-x86_64-emulator-smoke.apk
             adb shell am start -n com.srlky0088.payvand.debug/com.srlky0088.payvand.MainActivity
