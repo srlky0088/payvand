@@ -23,6 +23,10 @@ pub struct PayvandRuntime {
 
 impl PayvandRuntime {
     /// Open a local data directory. No network activity is performed.
+    ///
+    /// # Errors
+    /// Returns an error if the directory cannot be created or the local stores
+    /// cannot be initialized.
     pub fn open(data_dir: impl Into<PathBuf>) -> Result<Self, String> {
         let data_dir = data_dir.into();
         std::fs::create_dir_all(&data_dir)
@@ -45,6 +49,10 @@ impl PayvandRuntime {
     }
 
     /// Create a general-purpose document through the application use-case.
+    ///
+    /// # Errors
+    /// Returns an error if the kind is unsupported, the domain document fails
+    /// validation, an identifier/time value cannot be created, or persistence fails.
     pub fn create_document(
         &self,
         title: &str,
@@ -80,6 +88,9 @@ impl PayvandRuntime {
     }
 
     /// List documents through the application use-case.
+    ///
+    /// # Errors
+    /// Returns an error if the document metadata store cannot be read.
     pub fn list_documents(&self) -> Result<Vec<Document>, String> {
         ListDocuments {
             store: &self.documents,
@@ -88,6 +99,9 @@ impl PayvandRuntime {
     }
 
     /// A compact Persian summary for simple native list controls.
+    ///
+    /// # Errors
+    /// Returns an error if the document metadata store cannot be read.
     pub fn documents_summary(&self) -> Result<String, String> {
         let documents = self.list_documents()?;
         if documents.is_empty() {
@@ -108,6 +122,9 @@ impl PayvandRuntime {
     }
 
     /// List registered public identity metadata using the application use-case.
+    ///
+    /// # Errors
+    /// Returns an error if the local identity registry cannot be read.
     pub fn list_identities(&self) -> Result<usize, String> {
         let identities = ListIdentities {
             store: &self.identities,
