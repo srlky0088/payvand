@@ -34,7 +34,7 @@ jobs:
       - name: Install GTK, fonts and smoke-test tools
         run: |
           sudo apt-get update
-          sudo apt-get install -y --no-install-recommends libgtk-4-dev pkg-config fontconfig xvfb xauth imagemagick zstd
+          sudo apt-get install -y --no-install-recommends libgtk-4-dev pkg-config fontconfig xvfb xauth x11-utils imagemagick zstd
           sudo install -Dm644 crates/payvand-pdf-create/assets/fonts/Vazirmatn-Regular.ttf /usr/local/share/fonts/Vazirmatn-Regular.ttf
           sudo fc-cache -f
 
@@ -88,6 +88,15 @@ jobs:
             kill "$XVFB_PID" 2>/dev/null || true
           }
           trap cleanup EXIT
+          for attempt in $(seq 1 50); do
+            if xdpyinfo -display :99 >/dev/null 2>&1; then break; fi
+            sleep 0.2
+          done
+          if ! xdpyinfo -display :99 >/dev/null 2>&1; then
+            cat /tmp/payvand-xvfb.log
+            echo "Xvfb did not become ready" >&2
+            exit 1
+          fi
           export DISPLAY=:99
           export GDK_BACKEND=x11
           ./target/release/payvand-linux >artifacts/linux/gtk.log 2>&1 &
