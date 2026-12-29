@@ -10,9 +10,11 @@ All application/domain/security/PDF/storage/platform code is Rust. This is requi
 
 **Status:** Accepted
 
-The active GUI targets are Windows x86_64, Linux x86_64 (Arch Linux first-class), and Android arm64-v8a. Use Rust + GTK 4 on Linux, Rust + Win32 native controls on Windows, and a thin Java Activity/View shell with a Rust JNI bridge on Android. Keep the existing application/domain/security/PDF engine in Rust.
+Active GUI targets are Windows x86_64, Linux x86_64 (Arch Linux first-class), and Android arm64-v8a. Use Rust + GTK 4 on Linux, Rust + Win32 native controls on Windows, and a thin Java Activity/View shell with a Rust JNI bridge on Android. Keep the existing application/domain/security/PDF engine in Rust.
 
-Slint, egui, Iced, Makepad, WebView, Electron, Tauri, Qt, Flutter, WinUI 3, .NET, Jetpack Compose and other extra GUI runtimes are not part of this architecture. macOS/iOS are deferred. See docs/adr/0002-native-platform-ui.md and docs/GUI_ARCHITECTURE.md for the binding technical decision.
+Slint, egui, Iced, Makepad, WebView, Electron, Tauri, Qt, Flutter, WinUI 3, .NET and Jetpack Compose are not part of this architecture. macOS/iOS are deferred. See docs/adr/0002-native-platform-ui.md and docs/GUI_ARCHITECTURE.md for the binding technical decision.
+
+The G0 shells prove native window creation, Persian input, file-picker invocation and Android JNI loading only. They are not the finished product UI; see docs/GUI_STATUS.md.
 
 ## ADR-0003 — The document is the primary domain object
 
