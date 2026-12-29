@@ -11,6 +11,23 @@ use payvand_domain::{
 use std::fmt;
 use std::path::Path;
 
+/// List local documents through the application boundary.
+pub struct ListDocuments<'a> {
+    pub store: &'a dyn DocumentStore,
+}
+
+impl ListDocuments<'_> {
+    /// # Errors
+    /// Returns a safe storage error when the document metadata store cannot be read.
+    pub fn execute(&self) -> Result<Vec<Document>, String> {
+        let mut documents = self.store.list_documents()?;
+        documents.sort_by(|a, b| {
+            a.created_unix.cmp(&b.created_unix).then_with(|| a.id.cmp(&b.id))
+        });
+        Ok(documents)
+    }
+}
+
 /// Create and persist a general document (metadata only).
 pub struct CreateDocument<'a> {
     pub store: &'a dyn DocumentStore,

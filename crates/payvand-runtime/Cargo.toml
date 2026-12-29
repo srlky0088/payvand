@@ -1,0 +1,17 @@
+[package]
+name = "payvand-runtime"
+edition.workspace = true
+license.workspace = true
+version.workspace = true
+authors.workspace = true
+description = "Shared application composition and local runtime services for Payvand frontends"
+
+[dependencies]
+getrandom = "0.3"
+payvand-application = { path = "../payvand-application" }
+payvand-domain = { path = "../payvand-domain" }
+payvand-localization = { path = "../payvand-localization" }
+payvand-storage = { path = "../payvand-storage" }
+
+[lints]
+workspace = true

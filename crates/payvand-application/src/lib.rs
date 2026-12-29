@@ -16,7 +16,7 @@ pub use ports::{
 pub use usecases::{
     AppendSignature, AppendSignatureError, AppendSignatureOutcome, ConfirmSigning, CreateDocument,
     CreateDocumentError, ExportEvidenceBundle, ExportEvidenceError, IdentityRegistryError,
-    ImportExternalPdf, ImportExternalPdfError, ListIdentities, ListTrustedContacts,
+    ImportExternalPdf, ImportExternalPdfError, ListDocuments, ListIdentities, ListTrustedContacts,
     RecordSigningProgress, RegisterIdentity, RemoveIdentity, ReviseDocument, ReviseDocumentError,
     RevokeTrustedContact, SignDocument, SignDocumentError, TrustContactByFingerprint,
     TrustStoreError, VerifyDocument, VerifyDocumentError,

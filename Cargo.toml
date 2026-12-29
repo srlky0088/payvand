@@ -5,6 +5,7 @@ members = [
     "apps/payvand-linux",
     "apps/payvand-windows",
     "crates/payvand-android-bridge",
+    "crates/payvand-runtime",
     "crates/payvand-domain",
     "crates/payvand-application",
     "crates/payvand-crypto",
