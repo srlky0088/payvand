@@ -64,7 +64,7 @@ pub extern "system" fn Java_com_srlky0088_payvand_NativeBridge_nativeListDocumen
             Ok(summary) => summary,
             Err(error) => format!("خواندن فهرست اسناد ناموفق بود: {error}"),
         };
-        JNIString::from(message).into_string(env)
+        JString::from_str(env, message)
     });
     outcome.resolve::<jni::errors::ThrowRuntimeExAndDefault>()
 }
