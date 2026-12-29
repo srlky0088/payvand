@@ -5,7 +5,7 @@
 //! UI and passes only its app-private data directory to this boundary.
 
 use jni::objects::{JClass, JString};
-use jni::{EnvUnowned, strings::JNIString};
+use jni::EnvUnowned;
 use payvand_domain::DocumentKind;
 use payvand_localization::kind_label;
 use payvand_runtime::PayvandRuntime;
@@ -44,7 +44,7 @@ pub extern "system" fn Java_com_srlky0088_payvand_NativeBridge_nativeCreateDocum
             Err(error) => format!("ذخیرهٔ سند ناموفق بود: {error}"),
         };
 
-        JNIString::from(message).into_string(env)
+        JString::from_str(env, message)
     });
     outcome.resolve::<jni::errors::ThrowRuntimeExAndDefault>()
 }
