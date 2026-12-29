@@ -9,8 +9,11 @@ final class NativeBridge {
     }
 
     static native boolean nativeCoreSelfCheck();
+
     static native String nativeCreateDocument(
             String dataDirectory, String title, String subject, String body, String kind);
+
     static native String nativeListDocuments(String dataDirectory);
+
     static native int nativeIdentityCount(String dataDirectory);
 }

@@ -1,8 +1,8 @@
 //! Narrow JNI boundary for the Android presentation shell.
 //!
-//! The bridge exposes typed document operations. Product validation,
-//! identifiers, persistence and ordering remain in the Rust application
-//! and runtime layers. Android owns the UI and supplies its private data path.
+//! Product validation, random identifiers, persistence and ordering remain
+//! in the existing Rust application/runtime layers. Android owns the native
+//! UI and passes only its app-private data directory to this boundary.
 
 use jni::objects::{JClass, JString};
 use jni::{EnvUnowned, strings::JNIString};
@@ -10,9 +10,6 @@ use payvand_domain::DocumentKind;
 use payvand_localization::kind_label;
 use payvand_runtime::PayvandRuntime;
 
-/// Convert a successful Rust response into a Java String. The JNI crate
-/// catches panics at the EnvUnowned boundary and resolves JNI errors into
-/// a Java RuntimeException rather than unwinding into the VM.
 #[allow(non_snake_case)]
 #[unsafe(no_mangle)]
 pub extern "system" fn Java_com_srlky0088_payvand_NativeBridge_nativeCoreSelfCheck(
@@ -22,7 +19,6 @@ pub extern "system" fn Java_com_srlky0088_payvand_NativeBridge_nativeCoreSelfChe
     u8::from(kind_label(&DocumentKind::Agreement) == "قرارداد")
 }
 
-/// Create a document through PayvandRuntime and the existing application use-case.
 #[allow(non_snake_case)]
 #[unsafe(no_mangle)]
 pub extern "system" fn Java_com_srlky0088_payvand_NativeBridge_nativeCreateDocument<'caller>(
@@ -53,7 +49,6 @@ pub extern "system" fn Java_com_srlky0088_payvand_NativeBridge_nativeCreateDocum
     outcome.resolve::<jni::errors::ThrowRuntimeExAndDefault>()
 }
 
-/// Return the persisted local document list through the application use-case.
 #[allow(non_snake_case)]
 #[unsafe(no_mangle)]
 pub extern "system" fn Java_com_srlky0088_payvand_NativeBridge_nativeListDocuments<'caller>(
@@ -74,7 +69,6 @@ pub extern "system" fn Java_com_srlky0088_payvand_NativeBridge_nativeListDocumen
     outcome.resolve::<jni::errors::ThrowRuntimeExAndDefault>()
 }
 
-/// Return the number of registered public identity records.
 #[allow(non_snake_case)]
 #[unsafe(no_mangle)]
 pub extern "system" fn Java_com_srlky0088_payvand_NativeBridge_nativeIdentityCount<'caller>(
