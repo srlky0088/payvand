@@ -1,0 +1,40 @@
+[package]
+name = "payvand-app-services"
+edition.workspace = true
+license.workspace = true
+version.workspace = true
+authors.workspace = true
+description = "UI-agnostic orchestration of Payvand use-cases (shared by the native front ends)"
+
+[features]
+default = []
+# Signing / verification / identity paths. Mirrors the CLI `signing`
+# feature so the same engine adapters and safeguards are in play.
+signing = [
+    "dep:payvand-identity",
+    "dep:payvand-pdf",
+    "payvand-crypto/sha256",
+    "payvand-identity/rustcrypto",
+    "payvand-pdf/pdf-signer",
+]
+
+[dependencies]
+payvand-application = { path = "../payvand-application" }
+payvand-domain = { path = "../payvand-domain" }
+payvand-localization = { path = "../payvand-localization" }
+payvand-storage = { path = "../payvand-storage" }
+payvand-platform = { path = "../payvand-platform" }
+payvand-crypto = { path = "../payvand-crypto" }
+payvand-identity = { path = "../payvand-identity", optional = true }
+payvand-pdf = { path = "../payvand-pdf", optional = true }
+
+# Serialization for the data-transfer objects returned across the
+# Android JNI boundary. A UI-support crate only; the core stays free
+# of any serialization dependency.
+serde = { version = "1", features = ["derive"] }
+
+[dev-dependencies]
+payvand-crypto = { path = "../payvand-crypto", features = ["sha256"] }
+
+[lints]
+workspace = true

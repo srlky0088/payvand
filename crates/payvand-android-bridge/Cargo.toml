@@ -1,0 +1,19 @@
+[package]
+name = "payvand-android-bridge"
+edition.workspace = true
+license.workspace = true
+version.workspace = true
+authors.workspace = true
+description = "JNI bridge exposing Payvand use-cases to the Android Java shell (arm64-v8a cdylib)"
+
+[lib]
+# A JNI cdylib loaded by the Android app. Built for aarch64-linux-android.
+crate-type = ["cdylib"]
+
+[dependencies]
+payvand-app-services = { path = "../payvand-app-services", features = ["signing"] }
+jni = { version = "0.21", default-features = false }
+serde_json = "1"
+
+[lints]
+workspace = true
