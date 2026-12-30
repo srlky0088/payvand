@@ -23,6 +23,8 @@ jobs:
   linux:
     name: Linux GTK 4 / Rust core
     runs-on: ubuntu-24.04
+    permissions:
+      contents: write
     steps:
       - name: Checkout
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
@@ -55,6 +57,26 @@ jobs:
 
       - name: Build native GTK application and resolve workspace lockfile
         run: cargo build --release -p payvand-linux
+
+
+      - name: Persist resolved Cargo.lock on trusted G0 branch
+        if: github.event_name == 'push' && github.ref == 'refs/heads/work/native-gui-validated'
+        env:
+          GH_TOKEN: ${{ github.token }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          if git diff --quiet -- Cargo.lock; then
+            echo "Cargo.lock is already in sync."
+            exit 0
+          fi
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add Cargo.lock
+          git commit -m "build: persist resolved native GUI Cargo.lock [skip ci]"
+          auth="$(printf 'x-access-token:%s' "$GH_TOKEN" | base64 -w0)"
+          git -c "http.extraheader=AUTHORIZATION: basic $auth" \
+            push origin "HEAD:refs/heads/work/native-gui-validated"
 
       - name: Run GTK window under Xvfb and capture screenshot
         shell: bash
