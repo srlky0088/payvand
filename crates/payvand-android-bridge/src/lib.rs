@@ -157,7 +157,7 @@ fn parse_participants(spec: &str) -> Result<Vec<(String, String)>, AppError> {
 // Native methods (explicit, versioned contract).
 // ---------------------------------------------------------------------------
 
-#[no_mangle]
+#[unsafe(no_mangle)]
 pub extern "system" fn Java_ir_payvand_Native_bridgeVersion(
     env: JNIEnv,
     _class: JClass,
@@ -167,7 +167,7 @@ pub extern "system" fn Java_ir_payvand_Native_bridgeVersion(
     })
 }
 
-#[no_mangle]
+#[unsafe(no_mangle)]
 pub extern "system" fn Java_ir_payvand_Native_openSession(
     env: JNIEnv,
     _class: JClass,
@@ -188,7 +188,7 @@ pub extern "system" fn Java_ir_payvand_Native_openSession(
     })
 }
 
-#[no_mangle]
+#[unsafe(no_mangle)]
 pub extern "system" fn Java_ir_payvand_Native_closeSession(
     env: JNIEnv,
     _class: JClass,
@@ -203,7 +203,7 @@ pub extern "system" fn Java_ir_payvand_Native_closeSession(
     })
 }
 
-#[no_mangle]
+#[unsafe(no_mangle)]
 pub extern "system" fn Java_ir_payvand_Native_listDocuments(
     env: JNIEnv,
     _class: JClass,
@@ -218,7 +218,7 @@ pub extern "system" fn Java_ir_payvand_Native_listDocuments(
     })
 }
 
-#[no_mangle]
+#[unsafe(no_mangle)]
 pub extern "system" fn Java_ir_payvand_Native_templates(
     env: JNIEnv,
     _class: JClass,
@@ -231,7 +231,7 @@ pub extern "system" fn Java_ir_payvand_Native_templates(
     })
 }
 
-#[no_mangle]
+#[unsafe(no_mangle)]
 pub extern "system" fn Java_ir_payvand_Native_createDocument(
     env: JNIEnv,
     _class: JClass,
@@ -270,7 +270,7 @@ pub extern "system" fn Java_ir_payvand_Native_createDocument(
     })
 }
 
-#[no_mangle]
+#[unsafe(no_mangle)]
 pub extern "system" fn Java_ir_payvand_Native_reviseDocument(
     env: JNIEnv,
     _class: JClass,
@@ -305,7 +305,7 @@ pub extern "system" fn Java_ir_payvand_Native_reviseDocument(
     })
 }
 
-#[no_mangle]
+#[unsafe(no_mangle)]
 pub extern "system" fn Java_ir_payvand_Native_listIdentities(
     env: JNIEnv,
     _class: JClass,
@@ -320,7 +320,7 @@ pub extern "system" fn Java_ir_payvand_Native_listIdentities(
     })
 }
 
-#[no_mangle]
+#[unsafe(no_mangle)]
 pub extern "system" fn Java_ir_payvand_Native_createIdentity(
     env: JNIEnv,
     _class: JClass,
@@ -351,7 +351,7 @@ pub extern "system" fn Java_ir_payvand_Native_createIdentity(
     })
 }
 
-#[no_mangle]
+#[unsafe(no_mangle)]
 pub extern "system" fn Java_ir_payvand_Native_registerIdentity(
     env: JNIEnv,
     _class: JClass,
@@ -372,7 +372,7 @@ pub extern "system" fn Java_ir_payvand_Native_registerIdentity(
     })
 }
 
-#[no_mangle]
+#[unsafe(no_mangle)]
 pub extern "system" fn Java_ir_payvand_Native_unregisterIdentity(
     env: JNIEnv,
     _class: JClass,
@@ -387,7 +387,7 @@ pub extern "system" fn Java_ir_payvand_Native_unregisterIdentity(
     })
 }
 
-#[no_mangle]
+#[unsafe(no_mangle)]
 pub extern "system" fn Java_ir_payvand_Native_listTrustedContacts(
     env: JNIEnv,
     _class: JClass,
@@ -402,7 +402,7 @@ pub extern "system" fn Java_ir_payvand_Native_listTrustedContacts(
     })
 }
 
-#[no_mangle]
+#[unsafe(no_mangle)]
 pub extern "system" fn Java_ir_payvand_Native_addTrustedContact(
     env: JNIEnv,
     _class: JClass,
@@ -425,7 +425,7 @@ pub extern "system" fn Java_ir_payvand_Native_addTrustedContact(
     })
 }
 
-#[no_mangle]
+#[unsafe(no_mangle)]
 pub extern "system" fn Java_ir_payvand_Native_revokeTrustedContact(
     env: JNIEnv,
     _class: JClass,
@@ -440,7 +440,7 @@ pub extern "system" fn Java_ir_payvand_Native_revokeTrustedContact(
     })
 }
 
-#[no_mangle]
+#[unsafe(no_mangle)]
 pub extern "system" fn Java_ir_payvand_Native_importPdf(
     env: JNIEnv,
     _class: JClass,
@@ -461,7 +461,7 @@ pub extern "system" fn Java_ir_payvand_Native_importPdf(
     })
 }
 
-#[no_mangle]
+#[unsafe(no_mangle)]
 pub extern "system" fn Java_ir_payvand_Native_verifyPdf(
     env: JNIEnv,
     _class: JClass,
@@ -481,7 +481,7 @@ pub extern "system" fn Java_ir_payvand_Native_verifyPdf(
     })
 }
 
-#[no_mangle]
+#[unsafe(no_mangle)]
 pub extern "system" fn Java_ir_payvand_Native_signPdf(
     env: JNIEnv,
     _class: JClass,
@@ -541,7 +541,7 @@ pub extern "system" fn Java_ir_payvand_Native_signPdf(
     })
 }
 
-#[no_mangle]
+#[unsafe(no_mangle)]
 pub extern "system" fn Java_ir_payvand_Native_exportEvidence(
     env: JNIEnv,
     _class: JClass,
