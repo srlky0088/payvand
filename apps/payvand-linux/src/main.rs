@@ -539,7 +539,8 @@ fn open_pdf_chooser(ui: &Ui) {
     );
     let filter = gtk::FileFilter::new();
     filter.set_name(Some("PDF"));
-    filter.add_suffix("pdf");
+    filter.add_pattern("*.pdf");
+    filter.add_pattern("*.PDF");
     dialog.add_filter(&filter);
     dialog.set_modal(true);
 
