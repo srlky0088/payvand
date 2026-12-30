@@ -24,7 +24,7 @@ WRAP=$!
 # Wait for the GUI process (the dbus wrapper's child) to appear.
 PID=""
 for _ in $(seq 1 50); do
-  PID=$(pgrep -n -f -- "$BIN --db $DB" || true)
+  PID=$(pgrep -x payvand | tail -n 1 || true)
   [ -n "$PID" ] && break
   sleep 0.2
 done

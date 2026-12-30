@@ -11,10 +11,19 @@ pub fn pad(widget: &impl IsA<gtk::Widget>, px: i32) {
     widget.set_margin_end(px);
 }
 
+/// Persian (RTL) label: fills the row and right-aligns its text, so the
+/// line start is the right edge. Start/End alignment is not used because it
+/// was not reliable for these labels under GTK 4.14.
+pub fn rtl_label(label: &gtk::Label) {
+    label.set_halign(gtk::Align::Fill);
+    label.set_xalign(1.0);
+    label.set_justify(gtk::Justification::Right);
+}
+
 /// Wrapping text label aligned to the start edge (the right edge in RTL).
 pub fn text(content: &str) -> gtk::Label {
     let label = gtk::Label::new(Some(content));
-    label.set_halign(gtk::Align::Start);
+    rtl_label(&label);
     label.set_wrap(true);
     label.set_selectable(true);
     label
@@ -29,7 +38,7 @@ pub fn hint(content: &str) -> gtk::Label {
 
 pub fn heading(content: &str) -> gtk::Label {
     let label = gtk::Label::new(Some(content));
-    label.set_halign(gtk::Align::Start);
+    rtl_label(&label);
     label.add_css_class("title-2");
     label
 }

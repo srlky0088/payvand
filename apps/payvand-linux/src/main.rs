@@ -164,7 +164,7 @@ fn build_window(app: &gtk::Application, session: &Session, exit_after_ms: Option
     stack.set_vexpand(true);
 
     let status = gtk::Label::new(None);
-    status.set_halign(gtk::Align::Start);
+    widgets::rtl_label(&status);
     status.set_wrap(true);
     status.set_selectable(true);
     widgets::pad(&status, 8);
