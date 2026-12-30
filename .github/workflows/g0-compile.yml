@@ -1,0 +1,55 @@
+name: G0 compile check
+
+# Manual compile check for the new native-UI bridge crates. Runs on a GitHub
+# runner because the agent sandbox cannot reach crates.io or static.rust-lang.org.
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  compile:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 60
+    steps:
+      - name: Check out
+        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          persist-credentials: false
+
+      - name: Install Rust toolchain
+        uses: dtolnay/rust-toolchain@e3de266d830a87de7ef0d2a8fd0427848d6e58f1 # stable
+        with:
+          toolchain: stable
+
+      - name: Show toolchain
+        run: |
+          rustc --version
+          cargo --version
+
+      # No --locked yet: jni is new and Cargo.lock must be regenerated once.
+      - name: Build app-services and Android bridge
+        run: |
+          cargo build -p payvand-app-services -p payvand-android-bridge 2>&1 | tee build.log
+
+      - name: Test app-services
+        run: |
+          cargo test -p payvand-app-services 2>&1 | tee test.log
+
+      - name: Export regenerated lockfile
+        if: always()
+        run: cp Cargo.lock cargo-lock-generated.txt || true
+
+      - name: Upload logs and lockfile
+        if: always()
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        with:
+          name: g0-compile-logs
+          path: |
+            build.log
+            test.log
+            cargo-lock-generated.txt
+          if-no-files-found: warn
+          retention-days: 14
