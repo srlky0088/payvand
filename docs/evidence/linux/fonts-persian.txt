@@ -1,0 +1,7 @@
+DejaVu Sans
+DejaVu Sans Mono
+DejaVu Sans,DejaVu Sans Condensed
+Noto Kufi Arabic
+Noto Naskh Arabic
+Noto Nastaliq Urdu
+Noto Sans Arabic
