@@ -18,16 +18,14 @@ concurrency:
 
 jobs:
   resolve-lock-and-linux:
-    name: Resolve lockfile, test core and build GTK
+    name: Test core and build GTK
     runs-on: ubuntu-latest
-    permissions:
-      contents: write
     timeout-minutes: 45
     steps:
       - name: Checkout
         uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
         with:
-          persist-credentials: true
+          persist-credentials: false
 
       - name: Install GTK 4 development libraries and Xvfb
         run: |
@@ -40,20 +38,8 @@ jobs:
       - name: Format check
         run: cargo fmt --all -- --check
 
-      - name: Resolve and build GTK app
-        run: cargo build --release --package payvand-linux
-
-      - name: Commit resolved lockfile to the G0 branch
-        if: github.event_name == 'push' && github.ref == 'refs/heads/work/native-gui-g0'
-        shell: bash
-        run: |
-          if ! git diff --quiet -- Cargo.lock; then
-            git config user.name "github-actions[bot]"
-            git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
-            git add Cargo.lock
-            git commit -m "build: update Cargo.lock for native GUI targets"
-            git push origin "HEAD:refs/heads/work/native-gui-g0"
-          fi
+      - name: Build GTK app
+        run: cargo build --release --locked --package payvand-linux
 
       - name: Test workspace
         run: cargo test --workspace --locked

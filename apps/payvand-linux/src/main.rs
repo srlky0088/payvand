@@ -71,10 +71,10 @@ mod native {
                 dialog.connect_response({
                     let result = result.clone();
                     move |dialog, response| {
-                        if response == ResponseType::Accept {
-                            if let Some(file) = dialog.file() {
-                                result.set_text(&format!("سند انتخاب شد: {}", file.uri()));
-                            }
+                        if response == ResponseType::Accept
+                            && let Some(file) = dialog.file()
+                        {
+                            result.set_text(&format!("سند انتخاب شد: {}", file.uri()));
                         }
                         dialog.destroy();
                     }
