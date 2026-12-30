@@ -29,6 +29,7 @@ public final class MainActivity extends Activity {
     private LinearLayout root;
     private TextView status;
     private TextView documents;
+    private Button coreButton;
     private EditText titleInput;
     private EditText subjectInput;
     private EditText bodyInput;
@@ -81,9 +82,33 @@ public final class MainActivity extends Activity {
             "توافق‌نامه / قرارداد", "تعهدنامه", "درخواست", "رضایت‌نامه",
             "اظهارنامه", "اطلاعیه", "صورت‌جلسه", "سایر"
         };
-        ArrayAdapter<String> adapter = new ArrayAdapter<>(
-                this, android.R.layout.simple_spinner_item, kindLabels);
-        adapter.setDropDownViewResource(android.R.layout.simple_spinner_dropdown_item);
+        ArrayAdapter<String> adapter = new ArrayAdapter<String>(
+                this, android.R.layout.simple_spinner_item, kindLabels) {
+            private TextView styleItem(View view, boolean dropdown) {
+                TextView label = (TextView) view;
+                label.setTextColor(Color.rgb(238, 244, 240));
+                label.setTextSize(15);
+                label.setGravity(Gravity.RIGHT | Gravity.CENTER_VERTICAL);
+                label.setTypeface(persianTypeface);
+                label.setPadding(dp(12), dp(8), dp(12), dp(8));
+                label.setBackgroundColor(dropdown
+                        ? Color.rgb(24, 29, 25) : Color.rgb(16, 20, 17));
+                label.setTextDirection(View.TEXT_DIRECTION_RTL);
+                label.setLayoutDirection(View.LAYOUT_DIRECTION_RTL);
+                return label;
+            }
+
+            @Override
+            public View getView(int position, View convertView, android.view.ViewGroup parent) {
+                return styleItem(super.getView(position, convertView, parent), false);
+            }
+
+            @Override
+            public View getDropDownView(
+                    int position, View convertView, android.view.ViewGroup parent) {
+                return styleItem(super.getDropDownView(position, convertView, parent), true);
+            }
+        };
         kindSpinner.setAdapter(adapter);
         root.addView(kindSpinner, fieldLayout());
 
@@ -107,7 +132,8 @@ public final class MainActivity extends Activity {
         refreshButton.setOnClickListener(view -> refreshDocuments());
         root.addView(refreshButton, buttonLayout());
 
-        Button coreButton = button("بررسی هسته Rust و تعداد هویت‌ها");
+        coreButton = button("بررسی هسته Rust و تعداد هویت‌ها");
+        coreButton.setContentDescription("payvand-jni-pending");
         coreButton.setOnClickListener(view -> checkCore());
         root.addView(coreButton, buttonLayout());
 
@@ -196,6 +222,7 @@ public final class MainActivity extends Activity {
         } catch (LinkageError error) {
             status.setText("کتابخانهٔ بومی هسته بارگذاری نشد.");
             status.setContentDescription("payvand-jni-link-error");
+            coreButton.setContentDescription("payvand-jni-link-error");
             Log.e("PayvandG0", "PAYVAND_G0_JNI_LINK_ERROR");
             return;
         }
@@ -203,6 +230,7 @@ public final class MainActivity extends Activity {
         if (!healthy) {
             status.setText("آزمایش سلامت هسته Rust ناموفق بود.");
             status.setContentDescription("payvand-jni-failed");
+            coreButton.setContentDescription("payvand-jni-failed");
             Log.e("PayvandG0", "PAYVAND_G0_JNI_SELF_CHECK_FAILED");
             return;
         }
@@ -214,15 +242,18 @@ public final class MainActivity extends Activity {
             if (identityCount < 0) {
                 status.setText("هسته Rust فعال است؛ دفتر هویت فعلاً در دسترس نیست.");
                 status.setContentDescription("payvand-jni-registry-unavailable");
+                coreButton.setContentDescription("payvand-jni-registry-unavailable");
                 Log.e("PayvandG0", "PAYVAND_G0_IDENTITY_REGISTRY_UNAVAILABLE");
             } else {
                 status.setText("هسته Rust فعال است؛ تعداد هویت‌های ثبت‌شده: " + identityCount);
                 status.setContentDescription("payvand-jni-ok");
+                coreButton.setContentDescription("payvand-jni-ok");
                 Log.i("PayvandG0", "PAYVAND_G0_JNI_OK");
             }
         } catch (RuntimeException error) {
             status.setText("هسته Rust فعال است؛ خواندن دفتر هویت با خطا روبه‌رو شد.");
             status.setContentDescription("payvand-jni-registry-error");
+            coreButton.setContentDescription("payvand-jni-registry-error");
             Log.e("PayvandG0", "PAYVAND_G0_IDENTITY_REGISTRY_EXCEPTION");
         }
     }

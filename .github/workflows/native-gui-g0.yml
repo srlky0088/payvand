@@ -438,6 +438,8 @@ jobs:
             test -s artifacts/android/android-emulator-g0.png
             grep -q 'MainActivity' artifacts/android/activities.txt
             grep -q 'PAYVAND_G0_JNI_CORE_OK' artifacts/android/emulator-logcat.txt
+            test -s artifacts/android/payvand-window.xml
+            grep -q 'content-desc="payvand-jni-ok"' artifacts/android/payvand-window.xml
 
                         # UiAutomator is an additional accessibility diagnostic, not the
             # JNI smoke-test gate. Keep each command self-contained because
