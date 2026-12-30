@@ -4,6 +4,8 @@ name: G0 compile check
 # runner because the agent sandbox cannot reach crates.io or static.rust-lang.org.
 
 on:
+  push:
+    branches: [arena/a43914dd-payvand]
   workflow_dispatch:
 
 permissions:
