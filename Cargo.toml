@@ -2,8 +2,6 @@
 resolver = "2"
 members = [
     "apps/payvand-cli",
-    "apps/payvand-linux",
-    "apps/payvand-windows",
     "crates/payvand-domain",
     "crates/payvand-application",
     "crates/payvand-crypto",
