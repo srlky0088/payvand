@@ -383,12 +383,26 @@ jobs:
             sleep 4
             adb shell uiautomator dump /sdcard/payvand-window.xml
             adb pull /sdcard/payvand-window.xml artifacts/android/payvand-window.xml
-            grep -q "هسته Rust فعال است" artifacts/android/payvand-window.xml
+            grep -q 'content-desc="payvand-jni-ok"' artifacts/android/payvand-window.xml
             adb shell screencap -p /sdcard/payvand-g0.png
             adb pull /sdcard/payvand-g0.png artifacts/android/android-emulator-g0.png
             test -s artifacts/android/android-emulator-g0.png
             adb shell dumpsys meminfo com.srlky0088.payvand.debug > artifacts/android/emulator-meminfo.txt
             adb shell top -b -n 1 | grep -i payvand > artifacts/android/emulator-cpu-sample.txt || true
+
+ 
+      - name: Upload Android smoke diagnostics (even on assertion failure)
+        if: always()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
+        with:
+          name: payvand-android-smoke-diagnostics-${{ github.sha }}
+          path: |
+            artifacts/android/payvand-window.xml
+            artifacts/android/android-emulator-g0.png
+            artifacts/android/emulator-meminfo.txt
+            artifacts/android/emulator-cpu-sample.txt
+          if-no-files-found: ignore
+          retention-days: 7
 
       - name: Generate Android SBOM, checksums and report
         shell: bash

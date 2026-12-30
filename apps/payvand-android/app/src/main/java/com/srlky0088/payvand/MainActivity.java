@@ -194,11 +194,14 @@ public final class MainActivity extends Activity {
             int identityCount = NativeBridge.nativeIdentityCount(getFilesDir().getAbsolutePath());
             if (!healthy || identityCount < 0) {
                 status.setText("بررسی هسته یا دفتر ثبت هویت ناموفق بود؛ تعداد هویت‌ها نامشخص است.");
+                status.setContentDescription("payvand-jni-failed");
             } else {
                 status.setText("هسته Rust فعال است؛ تعداد هویت‌های ثبت‌شده: " + identityCount);
+                status.setContentDescription("payvand-jni-ok");
             }
         } catch (UnsatisfiedLinkError error) {
             status.setText("کتابخانهٔ بومی هسته بارگذاری نشد.");
+            status.setContentDescription("payvand-jni-link-error");
         }
     }
 
