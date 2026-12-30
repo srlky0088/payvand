@@ -23,8 +23,9 @@ pub extern "system" fn Java_org_payvand_app_MainActivity_nativeListIdentityCount
         let registry = InMemoryIdentityRegistry::new();
         ListIdentities { store: &registry }
             .execute()
-            .map(|identities| i32::try_from(identities.len()).unwrap_or(i32::MAX))
-            .unwrap_or(-1)
+            .map_or(-1, |identities| {
+                i32::try_from(identities.len()).unwrap_or(i32::MAX)
+            })
     })
     .unwrap_or(-1)
 }

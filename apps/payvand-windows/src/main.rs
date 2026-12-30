@@ -8,7 +8,7 @@ mod native {
     use windows_sys::Win32::Foundation::{HWND, LPARAM, LRESULT, WPARAM};
     use windows_sys::Win32::System::LibraryLoader::GetModuleHandleW;
     use windows_sys::Win32::UI::Controls::Dialogs::{
-        GetOpenFileNameW, OPENFILENAMEW, OFN_FILEMUSTEXIST, OFN_PATHMUSTEXIST,
+        GetOpenFileNameW, OFN_FILEMUSTEXIST, OFN_PATHMUSTEXIST, OPENFILENAMEW,
     };
     use windows_sys::Win32::UI::WindowsAndMessaging::{
         BS_PUSHBUTTON, CW_USEDEFAULT, CreateWindowExW, DefWindowProcW, DispatchMessageW,
@@ -25,10 +25,10 @@ mod native {
         value.encode_utf16().chain(std::iter::once(0)).collect()
     }
 
-
     fn open_pdf_dialog(hwnd: HWND) {
-        let filter: Vec<u16> =
-            "PDF files (*.pdf)\0*.pdf\0All files (*.*)\0*.*\0\0".encode_utf16().collect();
+        let filter: Vec<u16> = "PDF files (*.pdf)\0*.pdf\0All files (*.*)\0*.*\0\0"
+            .encode_utf16()
+            .collect();
         let title = wide("انتخاب سند PDF");
         let mut selected = vec![0u16; 32_768];
         // SAFETY: OPENFILENAMEW is a plain C ABI structure; zero initializes optional fields.
@@ -57,7 +57,12 @@ mod native {
         let caption = wide("Payvand");
         // SAFETY: UTF-16 buffers are null-terminated and live through MessageBoxW.
         unsafe {
-            MessageBoxW(hwnd, message.as_ptr(), caption.as_ptr(), MB_OK | MB_ICONINFORMATION);
+            MessageBoxW(
+                hwnd,
+                message.as_ptr(),
+                caption.as_ptr(),
+                MB_OK | MB_ICONINFORMATION,
+            );
         }
     }
 
