@@ -10,6 +10,7 @@ import android.net.Uri;
 import android.os.Build;
 import android.os.Bundle;
 import android.provider.OpenableColumns;
+import android.util.Log;
 import android.view.Gravity;
 import android.view.View;
 import android.view.WindowInsets;
@@ -195,13 +196,16 @@ public final class MainActivity extends Activity {
             if (!healthy || identityCount < 0) {
                 status.setText("بررسی هسته یا دفتر ثبت هویت ناموفق بود؛ تعداد هویت‌ها نامشخص است.");
                 status.setContentDescription("payvand-jni-failed");
+                Log.e("PayvandG0", "PAYVAND_G0_JNI_SELF_CHECK_FAILED");
             } else {
                 status.setText("هسته Rust فعال است؛ تعداد هویت‌های ثبت‌شده: " + identityCount);
                 status.setContentDescription("payvand-jni-ok");
+                Log.i("PayvandG0", "PAYVAND_G0_JNI_OK");
             }
         } catch (UnsatisfiedLinkError error) {
             status.setText("کتابخانهٔ بومی هسته بارگذاری نشد.");
             status.setContentDescription("payvand-jni-link-error");
+            Log.e("PayvandG0", "PAYVAND_G0_JNI_LINK_ERROR");
         }
     }
 
