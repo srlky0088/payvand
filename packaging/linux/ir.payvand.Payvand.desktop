@@ -1,0 +1,15 @@
+[Desktop Entry]
+Type=Application
+Version=1.0
+Name=Payvand
+Name[fa]=پیوند
+GenericName=Document signing
+GenericName[fa]=امضای سند
+Comment=Create, sign and verify Persian PDF documents locally
+Comment[fa]=ایجاد، امضا و بررسی اسناد PDF فارسی به‌صورت محلی
+Exec=payvand
+Icon=ir.payvand.Payvand
+Terminal=false
+Categories=Office;Utility;
+Keywords=PDF;signature;امضا;سند;
+StartupWMClass=payvand

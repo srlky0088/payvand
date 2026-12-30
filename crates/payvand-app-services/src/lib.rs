@@ -165,6 +165,7 @@ impl DocumentDto {
 #[derive(Debug, Clone, Serialize)]
 pub struct TemplateDto {
     pub id: String,
+    pub kind_key: String,
     pub kind_label: String,
     pub title: String,
     pub subject: String,
@@ -915,6 +916,7 @@ pub fn builtin_template_dtos() -> Vec<TemplateDto> {
         .iter()
         .map(|template| TemplateDto {
             id: template.id.to_owned(),
+            kind_key: template.kind.key().to_owned(),
             kind_label: l10n::kind_label(&template.kind),
             title: template.title.to_owned(),
             subject: template.subject.to_owned(),

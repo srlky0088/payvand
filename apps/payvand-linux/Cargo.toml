@@ -1,0 +1,20 @@
+[package]
+name = "payvand-linux"
+edition.workspace = true
+license.workspace = true
+version.workspace = true
+authors.workspace = true
+description = "Payvand native GTK 4 front end for Linux x86_64 (presentation only)"
+
+[[bin]]
+name = "payvand"
+path = "src/main.rs"
+
+[dependencies]
+# GTK 4 is linked dynamically against the system libraries (ADR-0002).
+# gtk4-rs builds against the installed GTK 4 via pkg-config.
+gtk = { package = "gtk4", version = "0.9" }
+payvand-app-services = { path = "../../crates/payvand-app-services", features = ["signing"] }
+
+[lints]
+workspace = true

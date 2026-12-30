@@ -1,0 +1,201 @@
+name: Linux GTK 4 build and package
+
+# Builds the GTK 4 Linux front end, runs a headless X11 smoke test under
+# Xvfb, packages payvand-linux-x86_64.tar.zst, and tests the extracted
+# archive. Evidence (screenshot, ldd, sizes, checksums, license report) is
+# committed under docs/evidence/linux/ so it can be read without artifact
+# download access.
+
+on:
+  push:
+    branches: [arena/a43914dd-payvand]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  linux:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 90
+    permissions:
+      contents: write
+    env:
+      PKG: payvand-linux-x86_64
+      EVIDENCE: docs/evidence/linux
+    steps:
+      - name: Check out
+        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          persist-credentials: true
+
+      - name: Install GTK 4 and test tools
+        shell: bash
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends \
+            libgtk-4-dev pkg-config xvfb xauth imagemagick dbus-x11 \
+            zstd fonts-noto-core desktop-file-utils binutils
+
+      - name: Install Rust toolchain
+        uses: dtolnay/rust-toolchain@e3de266d830a87de7ef0d2a8fd0427848d6e58f1 # stable
+        with:
+          toolchain: stable
+
+      - name: Show toolchain and GTK
+        shell: bash
+        run: |
+          rustc --version
+          cargo --version
+          pkg-config --modversion gtk4
+
+      # Refresh Cargo.lock for the new GTK dependency, commit it back, then
+      # build strictly with --locked.
+      - name: Refresh and commit Cargo.lock
+        shell: bash
+        run: |
+          cargo metadata --format-version 1 >/dev/null
+          if ! git diff --quiet -- Cargo.lock; then
+            git config user.name "payvand-ci"
+            git config user.email "ci@payvand.invalid"
+            git add Cargo.lock
+            git commit -m "chore(lock): add GTK 4 dependencies for payvand-linux"
+            git pull -q --rebase origin "$GITHUB_REF_NAME" || true
+            git push origin "HEAD:$GITHUB_REF_NAME"
+          else
+            echo "Cargo.lock unchanged"
+          fi
+
+      - name: Build release binary (locked)
+        shell: bash
+        run: |
+          cargo build --release --locked -p payvand-linux 2>&1 | tee build.log
+
+      - name: Record linkage and sizes
+        shell: bash
+        run: |
+          mkdir -p "$EVIDENCE" dist
+          BIN=target/release/payvand
+          ldd "$BIN" | tee "$EVIDENCE/ldd.txt"
+          readelf -d "$BIN" | grep NEEDED | tee "$EVIDENCE/needed.txt"
+          cp "$BIN" dist/payvand
+          strip --strip-unneeded dist/payvand
+          {
+            echo "unstripped_bytes=$(stat -c %s "$BIN")"
+            echo "stripped_bytes=$(stat -c %s dist/payvand)"
+            echo "rustc=$(rustc --version)"
+            echo "gtk4=$(pkg-config --modversion gtk4)"
+          } | tee "$EVIDENCE/sizes.txt"
+
+      - name: Assemble package layout
+        shell: bash
+        run: |
+          D="dist/$PKG"
+          mkdir -p "$D/bin" \
+            "$D/share/applications" \
+            "$D/share/icons/hicolor/scalable/apps" \
+            "$D/share/doc/payvand"
+          install -m755 dist/payvand "$D/bin/payvand"
+          install -m644 packaging/linux/ir.payvand.Payvand.desktop "$D/share/applications/"
+          install -m644 packaging/linux/ir.payvand.Payvand.svg "$D/share/icons/hicolor/scalable/apps/"
+          install -m644 packaging/linux/README.txt "$D/share/doc/payvand/README.txt"
+          install -m644 LICENSE "$D/share/doc/payvand/LICENSE"
+          install -m644 THIRD-PARTY-NOTICES.md "$D/share/doc/payvand/THIRD-PARTY-NOTICES.md"
+          install -m644 "$EVIDENCE/ldd.txt" "$D/share/doc/payvand/ldd.txt"
+          desktop-file-validate "$D/share/applications/ir.payvand.Payvand.desktop"
+
+      - name: Generate SBOM and license report
+        shell: bash
+        run: |
+          VERSION=$(cargo metadata --format-version 1 --no-deps --locked \
+            | python3 -c 'import json,sys; print(next(p["version"] for p in json.load(sys.stdin)["packages"] if p["name"]=="payvand-linux"))')
+          cargo metadata --locked --format-version 1 --filter-platform x86_64-unknown-linux-gnu \
+            | python3 packaging/tools/sbom.py --root payvand-linux --version "$VERSION" \
+                --out-dir "dist/$PKG/share/doc/payvand"
+          cp "dist/$PKG/share/doc/payvand/sbom.cdx.json" "$EVIDENCE/"
+          cp "dist/$PKG/share/doc/payvand/licenses.md" "$EVIDENCE/"
+          echo "$VERSION" > dist/VERSION
+
+      - name: Create tar.zst and checksums
+        shell: bash
+        run: |
+          tar -C dist -cf - "$PKG" | zstd -19 -T0 -q -o "dist/$PKG.tar.zst"
+          (cd dist && sha256sum "$PKG.tar.zst" > "$PKG.tar.zst.sha256")
+          cat dist/"$PKG.tar.zst.sha256"
+          {
+            echo "tar_zst_bytes=$(stat -c %s "dist/$PKG.tar.zst")"
+            echo "payload_bytes=$(du -sb "dist/$PKG" | cut -f1)"
+          } | tee -a "$EVIDENCE/sizes.txt"
+          cp "dist/$PKG.tar.zst.sha256" "$EVIDENCE/"
+
+      - name: Install test - extract archive into a clean prefix
+        shell: bash
+        run: |
+          rm -rf /tmp/payvand-install
+          mkdir -p /tmp/payvand-install
+          tar --zstd -xf "dist/$PKG.tar.zst" -C /tmp/payvand-install
+          test -x "/tmp/payvand-install/$PKG/bin/payvand"
+          desktop-file-validate "/tmp/payvand-install/$PKG/share/applications/ir.payvand.Payvand.desktop"
+          "/tmp/payvand-install/$PKG/bin/payvand" --version | tee "$EVIDENCE/install-version.txt"
+
+      - name: Headless GUI smoke test on the extracted package (Xvfb, X11)
+        shell: bash
+        run: |
+          xvfb-run -a -s "-screen 0 1280x800x24" \
+            packaging/linux/smoke.sh "/tmp/payvand-install/$PKG/bin/payvand" "$EVIDENCE/smoke"
+
+      - name: Copy smoke evidence and commit it
+        if: always()
+        shell: bash
+        run: |
+          mkdir -p "$EVIDENCE"
+          if [ -d "$EVIDENCE/smoke" ]; then
+            cp "$EVIDENCE/smoke/screenshot-x11.png" "$EVIDENCE/" 2>/dev/null || true
+            cp "$EVIDENCE/smoke/result.txt" "$EVIDENCE/smoke-result.txt" 2>/dev/null || true
+            cp "$EVIDENCE/smoke/fonts-persian.txt" "$EVIDENCE/" 2>/dev/null || true
+            cp "$EVIDENCE/smoke/app-stderr.txt" "$EVIDENCE/smoke-stderr.txt" 2>/dev/null || true
+            rm -rf "$EVIDENCE/smoke"
+          fi
+          git config user.name "payvand-ci"
+          git config user.email "ci@payvand.invalid"
+          git add "$EVIDENCE" || true
+          if ! git diff --cached --quiet; then
+            git commit -m "evidence(linux): smoke run ${GITHUB_RUN_ID} (${GITHUB_SHA::7})"
+            git pull -q --rebase origin "$GITHUB_REF_NAME" || true
+            git push origin "HEAD:$GITHUB_REF_NAME" || true
+          fi
+
+      - name: Upload package and reports
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        with:
+          name: payvand-linux-x86_64
+          path: |
+            dist/payvand-linux-x86_64.tar.zst
+            dist/payvand-linux-x86_64.tar.zst.sha256
+            dist/payvand-linux-x86_64/share/doc/payvand/sbom.cdx.json
+            dist/payvand-linux-x86_64/share/doc/payvand/licenses.md
+          if-no-files-found: error
+          retention-days: 30
+
+      - name: Report result to commit
+        if: always()
+        env:
+          GH_TOKEN: ${{ github.token }}
+        shell: bash
+        run: |
+          if [ "${{ job.status }}" = "success" ]; then
+            BODY="### Linux GTK build: success (run ${GITHUB_RUN_ID})"
+          else
+            BODY="### Linux GTK build: ${{ job.status }} (run ${GITHUB_RUN_ID})"
+          fi
+          {
+            echo "$BODY"
+            echo '```'
+            tail -c 3000 build.log 2>/dev/null | sed 's/\x1b\[[0-9;]*m//g' || true
+            echo '```'
+            echo '```'
+            cat "$EVIDENCE/smoke-result.txt" 2>/dev/null || true
+            cat "$EVIDENCE/sizes.txt" 2>/dev/null || true
+            echo '```'
+          } > report.md
+          gh api "repos/${GITHUB_REPOSITORY}/commits/${GITHUB_SHA}/comments" -f body="$(cat report.md)" >/dev/null || true
