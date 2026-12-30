@@ -2,8 +2,8 @@
 mod native {
     use gtk::prelude::*;
     use gtk::{
-        Application, ApplicationWindow, Box as GtkBox, Button, Entry, Label, Orientation,
-        TextDirection,
+        Application, ApplicationWindow, Box as GtkBox, Button, Entry, FileChooserAction,
+        FileChooserNative, FileFilter, Label, Orientation, ResponseType, TextDirection,
     };
     use payvand_domain::DocumentKind;
     use payvand_localization::kind_label;
@@ -51,6 +51,38 @@ mod native {
         result.set_xalign(1.0);
         result.set_wrap(true);
 
+        let pick_pdf = Button::with_label("انتخاب PDF با لینوکس");
+        pick_pdf.connect_clicked({
+            let window = window.clone();
+            let result = result.clone();
+            move |_| {
+                let dialog = FileChooserNative::builder()
+                    .title("انتخاب سند PDF")
+                    .action(FileChooserAction::Open)
+                    .accept_label("انتخاب")
+                    .cancel_label("لغو")
+                    .transient_for(&window)
+                    .build();
+                let filter = FileFilter::new();
+                filter.set_name(Some("اسناد PDF"));
+                filter.add_mime_type("application/pdf");
+                filter.add_pattern("*.pdf");
+                dialog.add_filter(&filter);
+                dialog.connect_response({
+                    let result = result.clone();
+                    move |dialog, response| {
+                        if response == ResponseType::Accept {
+                            if let Some(file) = dialog.file() {
+                                result.set_text(&format!("سند انتخاب شد: {}", file.uri()));
+                            }
+                        }
+                        dialog.destroy();
+                    }
+                });
+                dialog.show();
+            }
+        });
+
         let button = Button::with_label("بررسی ورودی");
         button.connect_clicked({
             let entry = entry.clone();
@@ -68,6 +100,7 @@ mod native {
         content.append(&heading);
         content.append(&hint);
         content.append(&entry);
+        content.append(&pick_pdf);
         content.append(&button);
         content.append(&result);
         window.set_child(Some(&content));
