@@ -343,23 +343,6 @@ impl Session {
     pub fn templates(&self) -> Vec<TemplateDto> {
         builtin_template_dtos()
     }
-}
-
-/// Built-in Persian document templates as transfer objects (no session
-/// required). Shared by the front ends and the Android bridge.
-#[must_use]
-pub fn builtin_template_dtos() -> Vec<TemplateDto> {
-    payvand_domain::builtin_templates()
-        .iter()
-        .map(|template| TemplateDto {
-            id: template.id.to_owned(),
-            kind_label: l10n::kind_label(&template.kind),
-            title: template.title.to_owned(),
-            subject: template.subject.to_owned(),
-            body: template.body.to_owned(),
-        })
-        .collect()
-}
 
     /// Create a document from structured inputs.
     ///
@@ -921,4 +904,20 @@ mod tests {
         assert!(kind_from_key("bogus").is_err());
         assert_eq!(role_from_key("signer").unwrap(), ParticipantRole::Signer);
     }
+}
+
+/// Built-in Persian document templates as transfer objects (no session
+/// required). Shared by the front ends and the Android bridge.
+#[must_use]
+pub fn builtin_template_dtos() -> Vec<TemplateDto> {
+    payvand_domain::builtin_templates()
+        .iter()
+        .map(|template| TemplateDto {
+            id: template.id.to_owned(),
+            kind_label: l10n::kind_label(&template.kind),
+            title: template.title.to_owned(),
+            subject: template.subject.to_owned(),
+            body: template.body.to_owned(),
+        })
+        .collect()
 }
