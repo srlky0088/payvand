@@ -11,6 +11,8 @@ default = []
 # Signing / verification / identity paths. Mirrors the CLI `signing`
 # feature so the same engine adapters and safeguards are in play.
 signing = [
+    "dep:payvand-pdf-create",
+    "payvand-pdf-create/printpdf",
     "dep:payvand-identity",
     "dep:payvand-pdf",
     "payvand-crypto/sha256",
@@ -25,6 +27,7 @@ payvand-localization = { path = "../payvand-localization" }
 payvand-storage = { path = "../payvand-storage" }
 payvand-platform = { path = "../payvand-platform" }
 payvand-crypto = { path = "../payvand-crypto" }
+payvand-pdf-create = { path = "../payvand-pdf-create", optional = true }
 payvand-identity = { path = "../payvand-identity", optional = true }
 payvand-pdf = { path = "../payvand-pdf", optional = true }
 

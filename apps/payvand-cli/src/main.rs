@@ -28,6 +28,7 @@ Usage:
       [--body <text>] [--amount <text>] [--currency <text>] [--terms <text>] [--clear-financial]
       (every edit creates a new revision; signed revisions are superseded, never rewritten)
   payvand-cli documents import --db <path> --id <id> --pdf <path>   (signing build)
+  payvand-cli documents pdf --db <path> --id <id> --out <path.pdf>   (signing build; renders the document)
   payvand-cli templates list
   payvand-cli trust add --db <path> --fingerprint <64-hex> --name <text>
       [--trust fingerprint] [--note <text>]
@@ -241,6 +242,26 @@ fn documents_show(args: &[String]) -> Result<String, String> {
         .ok_or_else(|| format!("document not found: {id}"))?;
     let laid_out = payvand_pdf_create::layout_document(&document, 72);
     Ok(laid_out.lines.join("\n"))
+}
+
+/// Render a managed document to PDF (the input that signing consumes).
+#[cfg(feature = "signing")]
+fn documents_pdf(args: &[String]) -> Result<String, String> {
+    let db_path = PathBuf::from(require(args, "--db")?);
+    let id = require(args, "--id")?;
+    let out = PathBuf::from(require(args, "--out")?);
+    let store = payvand_storage::JsonFileDocumentStore::new(&db_path);
+    let document = store
+        .load_document(&id)?
+        .ok_or_else(|| format!("document not found: {id}"))?;
+    let bytes = payvand_pdf_create::adapter::render_pdf(&document).map_err(|err| err.to_string())?;
+    std::fs::write(&out, &bytes).map_err(|err| format!("{}: {err}", out.display()))?;
+    Ok(format!("PDF نوشته شد: {} ({} بایت)", out.display(), bytes.len()))
+}
+
+#[cfg(not(feature = "signing"))]
+fn documents_pdf(_args: &[String]) -> Result<String, String> {
+    Err("this build was compiled without the `signing` feature (see `docs/ARCHITECTURE.md`)".into())
 }
 
 fn documents_revise(args: &[String]) -> Result<String, String> {
@@ -874,7 +895,8 @@ fn run(args: &[String]) -> Result<String, String> {
             Some("show") => documents_show(&args[2..]),
             Some("revise") => documents_revise(&args[2..]),
             Some("import") => documents_import(&args[2..]),
-            _ => Err("usage: payvand-cli documents <create|list|show|revise|import> ...".into()),
+            Some("pdf") => documents_pdf(&args[2..]),
+            _ => Err("usage: payvand-cli documents <create|list|show|revise|import|pdf> ...".into()),
         },
         Some("manifest") => manifest(&args[1..]),
         Some("fingerprint") => fingerprint(&args[1..]),

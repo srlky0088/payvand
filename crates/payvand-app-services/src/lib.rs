@@ -612,7 +612,30 @@ impl Session {
     /// # Errors
     /// [`AppError::Verify`] on an engine or trust-store failure.
     pub fn verify_pdf(&self, path: &Path, use_trust: bool) -> Result<VerifyReportDto, AppError> {
-        let engine = payvand_pdf::adapter::PdfSignerEngine::default();
+        self.verify_pdf_with_roots(path, use_trust, None)
+    }
+
+    /// Verify a PDF, optionally validating certificate chains against a
+    /// PEM trust-roots bundle (`--roots` in the CLI).
+    ///
+    /// # Errors
+    /// [`AppError::Io`] when the roots file cannot be read,
+    /// [`AppError::Verify`] on an engine or trust-store failure.
+    pub fn verify_pdf_with_roots(
+        &self,
+        path: &Path,
+        use_trust: bool,
+        roots_pem: Option<&Path>,
+    ) -> Result<VerifyReportDto, AppError> {
+        let engine = match roots_pem {
+            Some(roots) => {
+                let pem = std::fs::read(roots)
+                    .map_err(|err| AppError::Io(format!("{}: {err}", roots.display())))?;
+                payvand_pdf::adapter::PdfSignerEngine::with_pem_roots(&pem)
+                    .map_err(|err| AppError::Verify(err.to_string()))?
+            }
+            None => payvand_pdf::adapter::PdfSignerEngine::default(),
+        };
         let trust = if use_trust {
             Some(&self.trust_store() as &dyn payvand_application::TrustStore)
         } else {
@@ -923,4 +946,150 @@ pub fn builtin_template_dtos() -> Vec<TemplateDto> {
             body: template.body.to_owned(),
         })
         .collect()
+}
+
+// ---------------------------------------------------------------------------
+// Document export, identity import/share (signing build).
+// ---------------------------------------------------------------------------
+
+/// Result of rendering a managed document to PDF.
+#[cfg(feature = "signing")]
+#[derive(Debug, Clone, Serialize)]
+pub struct PdfExportDto {
+    pub out_path: String,
+    pub sha256_hex: String,
+    pub bytes: usize,
+}
+
+/// Public identity share payload (never contains private key material).
+#[cfg(feature = "signing")]
+#[derive(Debug, Clone, Serialize)]
+pub struct IdentityShareDto {
+    pub subject_name: String,
+    pub fingerprint_sha256_hex: String,
+    pub share_payload: String,
+}
+
+/// SHA-256 (lowercase hex) of a file. Signing confirms this exact hash.
+///
+/// # Errors
+/// [`AppError::Io`] when the file cannot be read.
+#[cfg(feature = "signing")]
+pub fn file_sha256_hex(path: &Path) -> Result<String, AppError> {
+    let bytes = std::fs::read(path)
+        .map_err(|err| AppError::Io(format!("{}: {err}", path.display())))?;
+    Ok(payvand_crypto::hex_lower(&payvand_crypto::sha256_digest(&bytes)))
+}
+
+#[cfg(feature = "signing")]
+impl Session {
+    /// Render a managed document to PDF and write it to `out_path`. This
+    /// is the input that signing consumes; the document record itself is
+    /// unchanged.
+    ///
+    /// # Errors
+    /// [`AppError::Store`] when the document is missing, [`AppError::Pdf`]
+    /// on rendering failure, [`AppError::Io`] on write failure.
+    pub fn export_document_pdf(
+        &self,
+        document_id: &str,
+        out_path: &Path,
+    ) -> Result<PdfExportDto, AppError> {
+        let store = self.document_store();
+        let document = store
+            .load_document(document_id)
+            .map_err(AppError::Store)?
+            .ok_or_else(|| AppError::Store(format!("سند یافت نشد: {document_id}")))?;
+        let bytes = payvand_pdf_create::adapter::render_pdf(&document)
+            .map_err(|err| AppError::Pdf(err.to_string()))?;
+        if let Some(parent) = out_path.parent() {
+            if !parent.as_os_str().is_empty() {
+                std::fs::create_dir_all(parent)
+                    .map_err(|err| AppError::Io(format!("{}: {err}", parent.display())))?;
+            }
+        }
+        std::fs::write(out_path, &bytes)
+            .map_err(|err| AppError::Io(format!("{}: {err}", out_path.display())))?;
+        Ok(PdfExportDto {
+            out_path: out_path.display().to_string(),
+            sha256_hex: payvand_crypto::hex_lower(&payvand_crypto::sha256_digest(&bytes)),
+            bytes: bytes.len(),
+        })
+    }
+
+    /// Import a PKCS#12 identity after the consent policy gate, then
+    /// register its public metadata. The password is used for this call
+    /// only.
+    ///
+    /// # Errors
+    /// [`AppError::Io`] when the file cannot be read, [`AppError::Identity`]
+    /// when policy refuses or parsing fails, [`AppError::Store`] on
+    /// registry failure.
+    pub fn import_identity(
+        &self,
+        id: &str,
+        p12_path: &Path,
+        password: &str,
+        consent_legacy: bool,
+    ) -> Result<IdentityDto, AppError> {
+        let der = std::fs::read(p12_path)
+            .map_err(|err| AppError::Io(format!("{}: {err}", p12_path.display())))?;
+        let class = payvand_identity::adapter::classify_p12(&der);
+        if payvand_identity::import_decision(class, !password.is_empty(), consent_legacy)
+            == payvand_identity::ImportDecision::Deny
+        {
+            return Err(AppError::Identity(format!(
+                "واردسازی توسط سیاست رد شد (کلاس رمزنگاری: {class:?}); بایگانی‌های قدیمی یا ناشناخته نیاز به تأیید صریح دارند"
+            )));
+        }
+        let secret = SecretPassword::from_text(password);
+        let imported = payvand_identity::adapter::import_pkcs12_with_consent(
+            id,
+            &der,
+            &secret,
+            SystemClock.now_unix(),
+            consent_legacy,
+        )
+        .map_err(|err| AppError::Identity(err.to_string()))?;
+        let fingerprint_hex = payvand_crypto::hex_lower(imported.signer.fingerprint());
+        let registered = RegisterIdentity {
+            store: &self.identity_registry(),
+        }
+        .execute(
+            id,
+            &imported.summary.subject_name,
+            &fingerprint_hex,
+            &p12_path.to_string_lossy(),
+            SystemClock.now_unix(),
+        )
+        .map_err(|err| AppError::Store(err.to_string()))?;
+        Ok(IdentityDto::from_registered(&registered))
+    }
+
+    /// Produce the public share payload for an identity, so the other party
+    /// can add its fingerprint to their trust list.
+    ///
+    /// # Errors
+    /// [`AppError::Identity`] when the archive cannot be opened.
+    pub fn identity_share(
+        &self,
+        id: &str,
+        p12_path: &Path,
+        password: &str,
+    ) -> Result<IdentityShareDto, AppError> {
+        let der = std::fs::read(p12_path)
+            .map_err(|err| AppError::Io(format!("{}: {err}", p12_path.display())))?;
+        let secret = SecretPassword::from_text(password);
+        let imported =
+            payvand_identity::adapter::import_pkcs12(id, &der, &secret, SystemClock.now_unix())
+                .map_err(|err| AppError::Identity(err.to_string()))?;
+        let fingerprint_hex = payvand_crypto::hex_lower(imported.signer.fingerprint());
+        let share_payload = payvand_identity::share::identity_share_payload(&fingerprint_hex)
+            .ok_or_else(|| AppError::Identity("اثر انگشت نامعتبر است".to_owned()))?;
+        Ok(IdentityShareDto {
+            subject_name: imported.summary.subject_name,
+            fingerprint_sha256_hex: fingerprint_hex,
+            share_payload,
+        })
+    }
 }

@@ -57,6 +57,17 @@ set -e
   echo "display=$DISPLAY backend=$GDK_BACKEND"
 } | tee "$OUT/result.txt"
 
+# Per-page captures: each page starts the app directly on that page, so every
+# screen is inspected visually (RTL layout, labels, guidance text).
+for PAGE in help documents templates identities trust new verify; do
+  dbus-run-session -- "$BIN" --db "$DB" --page "$PAGE" --exit-after-ms 6000 \
+    >/dev/null 2>"$OUT/page-$PAGE-stderr.txt" &
+  PWRAP=$!
+  sleep 3
+  import -window root "$OUT/page-$PAGE.png" || true
+  wait "$PWRAP" || true
+done
+
 if grep -E "Gtk-(CRITICAL|ERROR)|panicked" "$OUT/app-stderr.txt" >/dev/null; then
   echo "GTK critical errors found:" | tee -a "$OUT/result.txt"
   grep -E "Gtk-(CRITICAL|ERROR)|panicked" "$OUT/app-stderr.txt" | tee -a "$OUT/result.txt"
