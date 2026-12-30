@@ -438,16 +438,16 @@ jobs:
             test -s artifacts/android/android-emulator-g0.png
             grep -q 'MainActivity' artifacts/android/activities.txt
             grep -q 'PAYVAND_G0_JNI_CORE_OK' artifacts/android/emulator-logcat.txt
-            test -s artifacts/android/payvand-window.xml
-            grep -q 'content-desc="payvand-jni-ok"' artifacts/android/payvand-window.xml
 
-                        # UiAutomator is an additional accessibility diagnostic, not the
+            # UiAutomator is an additional accessibility diagnostic, not the
             # JNI smoke-test gate. Keep each command self-contained because
             # android-emulator-runner invokes script lines through /bin/sh.
             adb shell uiautomator dump /sdcard/payvand-window.xml >/dev/null 2>&1 || true
             adb pull /sdcard/payvand-window.xml artifacts/android/payvand-window.xml >/dev/null 2>&1 || true
             test -s artifacts/android/payvand-window.xml && echo 'uiautomator_status=available' > artifacts/android/accessibility-status.txt || echo 'uiautomator_status=unavailable (UiTestAutomationBridge root node failure)' > artifacts/android/accessibility-status.txt
             grep -q 'content-desc="payvand-jni-ok"' artifacts/android/payvand-window.xml && echo 'jni_accessibility_marker=present' >> artifacts/android/accessibility-status.txt || echo 'jni_accessibility_marker=not-found' >> artifacts/android/accessibility-status.txt
+            test -s artifacts/android/payvand-window.xml
+            grep -q 'content-desc="payvand-jni-ok"' artifacts/android/payvand-window.xml
 
       - name: Upload Android smoke diagnostics (even on assertion failure)
         if: always()
