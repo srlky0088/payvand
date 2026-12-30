@@ -26,7 +26,7 @@
 
 - Added `.github/workflows/core-ci.yml` for formatting, Clippy and workspace tests.
 - Added `.github/workflows/native-gui-g0.yml` with Linux GTK, Windows Win32 and Android arm64 build jobs.
-- Linux G0 has a Persian RTL GTK 4 window and text-input interaction.
+- Linux G0 has a Persian RTL GTK 4 window, text-input interaction and a GTK native PDF file chooser.
 - Windows G0 has native Win32 controls and a native PDF file-open dialog.
 - Android G0 has native Android Views, Persian RTL input, a Rust JNI call into the existing `ListIdentities` use-case, and a Storage Access Framework PDF-open/read smoke path.
 - Removed an ad-hoc Java PDF writer from the Android G0 sample. PDF generation must continue to use the existing Rust PDF creation engine, not a second PDF implementation in the UI.
