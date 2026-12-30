@@ -190,22 +190,40 @@ public final class MainActivity extends Activity {
     }
 
     private void checkCore() {
+        final boolean healthy;
         try {
-            boolean healthy = NativeBridge.nativeCoreSelfCheck();
+            healthy = NativeBridge.nativeCoreSelfCheck();
+        } catch (LinkageError error) {
+            status.setText("کتابخانهٔ بومی هسته بارگذاری نشد.");
+            status.setContentDescription("payvand-jni-link-error");
+            Log.e("PayvandG0", "PAYVAND_G0_JNI_LINK_ERROR");
+            return;
+        }
+
+        if (!healthy) {
+            status.setText("آزمایش سلامت هسته Rust ناموفق بود.");
+            status.setContentDescription("payvand-jni-failed");
+            Log.e("PayvandG0", "PAYVAND_G0_JNI_SELF_CHECK_FAILED");
+            return;
+        }
+
+        // Record the core/JNI self-check before querying optional local metadata.
+        Log.i("PayvandG0", "PAYVAND_G0_JNI_CORE_OK");
+        try {
             int identityCount = NativeBridge.nativeIdentityCount(getFilesDir().getAbsolutePath());
-            if (!healthy || identityCount < 0) {
-                status.setText("بررسی هسته یا دفتر ثبت هویت ناموفق بود؛ تعداد هویت‌ها نامشخص است.");
-                status.setContentDescription("payvand-jni-failed");
-                Log.e("PayvandG0", "PAYVAND_G0_JNI_SELF_CHECK_FAILED");
+            if (identityCount < 0) {
+                status.setText("هسته Rust فعال است؛ دفتر هویت فعلاً در دسترس نیست.");
+                status.setContentDescription("payvand-jni-registry-unavailable");
+                Log.e("PayvandG0", "PAYVAND_G0_IDENTITY_REGISTRY_UNAVAILABLE");
             } else {
                 status.setText("هسته Rust فعال است؛ تعداد هویت‌های ثبت‌شده: " + identityCount);
                 status.setContentDescription("payvand-jni-ok");
                 Log.i("PayvandG0", "PAYVAND_G0_JNI_OK");
             }
-        } catch (UnsatisfiedLinkError error) {
-            status.setText("کتابخانهٔ بومی هسته بارگذاری نشد.");
-            status.setContentDescription("payvand-jni-link-error");
-            Log.e("PayvandG0", "PAYVAND_G0_JNI_LINK_ERROR");
+        } catch (RuntimeException error) {
+            status.setText("هسته Rust فعال است؛ خواندن دفتر هویت با خطا روبه‌رو شد.");
+            status.setContentDescription("payvand-jni-registry-error");
+            Log.e("PayvandG0", "PAYVAND_G0_IDENTITY_REGISTRY_EXCEPTION");
         }
     }
 

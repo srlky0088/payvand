@@ -79,9 +79,13 @@ pub extern "system" fn Java_com_srlky0088_payvand_NativeBridge_nativeIdentityCou
     let outcome = unowned_env.with_env(|_env| -> Result<jni::sys::jint, jni::errors::Error> {
         let data_dir: String = data_dir.to_string();
         let count = PayvandRuntime::open(data_dir)
-            .and_then(|runtime| runtime.list_identities())
-            .map_err(|_| jni::errors::Error::JavaException)?;
-        Ok(i32::try_from(count).unwrap_or(i32::MAX))
+            .and_then(|runtime| runtime.list_identities());
+        // A store failure is a typed negative status for the Java UI, not
+        // an exception escaping a JNI callback.
+        Ok(match count {
+            Ok(value) => i32::try_from(value).unwrap_or(i32::MAX),
+            Err(_) => -1,
+        })
     });
     outcome.resolve::<jni::errors::ThrowRuntimeExAndDefault>()
 }

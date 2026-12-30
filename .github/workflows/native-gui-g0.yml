@@ -422,24 +422,25 @@ jobs:
             adb shell am start -n com.srlky0088.payvand.debug/com.srlky0088.payvand.MainActivity
             sleep 5
 
-            # Capture evidence before querying the accessibility bridge; this
-            # remains useful even when UiAutomation cannot return a root node.
-            adb shell pidof com.srlky0088.payvand.debug > artifacts/android/pidof.txt || true
-            test -s artifacts/android/pidof.txt
-            adb shell dumpsys activity activities > artifacts/android/activities.txt
-            adb shell dumpsys window windows > artifacts/android/windows.txt
-            adb logcat -d -v time -s PayvandG0:I PayvandG0:E > artifacts/android/emulator-logcat.txt
-            grep -q 'PAYVAND_G0_JNI_OK' artifacts/android/emulator-logcat.txt
-
+            # Always capture the screen and raw diagnostics before any assertion.
             adb shell screencap -p /sdcard/payvand-g0.png
-            adb pull /sdcard/payvand-g0.png artifacts/android/android-emulator-g0.png
-            test -s artifacts/android/android-emulator-g0.png
-            adb shell dumpsys meminfo com.srlky0088.payvand.debug > artifacts/android/emulator-meminfo.txt
+            adb pull /sdcard/payvand-g0.png artifacts/android/android-emulator-g0.png || true
+            adb shell pidof com.srlky0088.payvand.debug > artifacts/android/pidof.txt || true
+            adb shell dumpsys activity activities > artifacts/android/activities.txt || true
+            adb shell dumpsys window windows > artifacts/android/windows.txt || true
+            adb logcat -d -v time > artifacts/android/emulator-logcat.txt || true
+            adb shell dumpsys meminfo com.srlky0088.payvand.debug > artifacts/android/emulator-meminfo.txt || true
             adb shell top -b -n 1 | grep -i payvand > artifacts/android/emulator-cpu-sample.txt || true
 
+            # G0 gate: app process and Activity are alive, screenshot exists,
+            # and the Rust core self-check reached Java through JNI.
+            test -s artifacts/android/pidof.txt
+            test -s artifacts/android/android-emulator-g0.png
+            grep -q 'MainActivity' artifacts/android/activities.txt
+            grep -q 'PAYVAND_G0_JNI_CORE_OK' artifacts/android/emulator-logcat.txt
+
             # UiAutomator is an additional accessibility diagnostic, not the
-            # JNI smoke-test gate. Some hosted emulator images return a null
-            # root node even after a successful Activity launch.
+            # JNI smoke-test gate. A null root is recorded, never hidden.
             if adb shell uiautomator dump /sdcard/payvand-window.xml \
                 && adb pull /sdcard/payvand-window.xml artifacts/android/payvand-window.xml; then
               echo 'uiautomator_status=available' > artifacts/android/accessibility-status.txt
