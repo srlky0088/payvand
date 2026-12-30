@@ -1,7 +1,9 @@
 name: G0 compile check
 
-# Manual compile check for the new native-UI bridge crates. Runs on a GitHub
-# runner because the agent sandbox cannot reach crates.io or static.rust-lang.org.
+# Compile check for the new native-UI bridge crates. Runs on a GitHub runner
+# because the agent sandbox cannot reach crates.io or static.rust-lang.org.
+# On failure, the log tail is posted as a commit comment so it can be read
+# without blob-storage access.
 
 on:
   push:
@@ -15,6 +17,8 @@ jobs:
   compile:
     runs-on: ubuntu-24.04
     timeout-minutes: 60
+    permissions:
+      contents: write
     steps:
       - name: Check out
         uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
@@ -33,25 +37,45 @@ jobs:
 
       # No --locked yet: jni is new and Cargo.lock must be regenerated once.
       - name: Build app-services and Android bridge
+        shell: bash
         run: |
+          set -o pipefail
           cargo build -p payvand-app-services -p payvand-android-bridge 2>&1 | tee build.log
 
       - name: Test app-services
+        shell: bash
         run: |
+          set -o pipefail
           cargo test -p payvand-app-services 2>&1 | tee test.log
 
-      - name: Export regenerated lockfile
-        if: always()
-        run: cp Cargo.lock cargo-lock-generated.txt || true
+      - name: Report failure log to commit
+        if: failure()
+        env:
+          GH_TOKEN: ${{ github.token }}
+        shell: bash
+        run: |
+          {
+            echo "### G0 compile failure (run ${GITHUB_RUN_ID})"
+            echo '```'
+            tail -c 30000 build.log 2>/dev/null || true
+            tail -c 15000 test.log 2>/dev/null || true
+            echo '```'
+          } > report.md
+          gh api "repos/${GITHUB_REPOSITORY}/commits/${GITHUB_SHA}/comments" -f body="$(cat report.md)" >/dev/null
 
-      - name: Upload logs and lockfile
-        if: always()
-        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
-        with:
-          name: g0-compile-logs
-          path: |
-            build.log
-            test.log
-            cargo-lock-generated.txt
-          if-no-files-found: warn
-          retention-days: 14
+      - name: Report success and lockfile
+        if: success()
+        env:
+          GH_TOKEN: ${{ github.token }}
+        shell: bash
+        run: |
+          {
+            echo "### G0 compile success (run ${GITHUB_RUN_ID})"
+            echo "rustc: $(rustc --version)"
+            echo '```'
+            grep -E "Finished|test result" build.log test.log | tail -20
+            echo '```'
+          } > report.md
+          gh api "repos/${GITHUB_REPOSITORY}/commits/${GITHUB_SHA}/comments" -f body="$(cat report.md)" >/dev/null
+          base64 -w0 Cargo.lock > lock.b64
+          echo "lock size: $(wc -c < Cargo.lock) bytes"
