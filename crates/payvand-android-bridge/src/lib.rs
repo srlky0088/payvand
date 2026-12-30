@@ -21,7 +21,7 @@
 //!   `content://` string into a `PathBuf`.
 
 use jni::objects::{JClass, JString};
-use jni::sys::{jboolean, jlong};
+use jni::sys::{jboolean, jlong, jstring};
 use jni::JNIEnv;
 use payvand_app_services::{AppError, Session};
 use std::collections::HashMap;
@@ -78,9 +78,9 @@ fn ok_json(value: serde_json::Value) -> String {
 
 /// Run a bridge operation inside a panic boundary. A panic is mapped to a
 /// JSON error instead of crossing the FFI boundary.
-fn with_env_json<F>(mut env: JNIEnv, f: F) -> JString
+fn with_env_json<F>(mut env: JNIEnv, f: F) -> jstring
 where
-    F: FnOnce(&mut JNIEnv) -> Result<String, AppError> + std::panic::UnwindSafe,
+    F: FnOnce(&mut JNIEnv) -> Result<String, AppError>,
 {
     let produced = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| f(&mut env)));
     let json = match produced {
@@ -89,9 +89,9 @@ where
         Err(_) => error_json("panic", "عملیات متوقف شد (خطای داخلی)"),
     };
     match env.new_string(&json) {
-        Ok(jstr) => jstr,
+        Ok(jstr) => jstr.into_raw(),
         // The only failure path that cannot return a message: null string.
-        Err(_) => JString::default(),
+        Err(_) => std::ptr::null_mut(),
     }
 }
 
@@ -100,11 +100,11 @@ where
 // ---------------------------------------------------------------------------
 
 /// Decode a `JString` argument into a Rust `String`.
-fn read_str(env: &JNIEnv, value: &JString) -> Result<String, AppError> {
+fn read_str(env: &mut JNIEnv, value: &JString) -> Result<String, AppError> {
     let decoded = env
         .get_string(value)
         .map_err(|err| AppError::Io(format!("خطای رمزگشایی آرگومان: {err}")))?;
-    let text = decoded.to_string();
+    let text: String = decoded.into();
     if text.len() > MAX_ARG_BYTES {
         return Err(AppError::Io("آرگومان بیش از حد طولانی است".to_owned()));
     }
@@ -113,11 +113,12 @@ fn read_str(env: &JNIEnv, value: &JString) -> Result<String, AppError> {
 
 /// Decode a password argument into an owned byte buffer (never a `String`
 /// kept around). The caller must zero it after use.
-fn read_secret(env: &JNIEnv, value: &JString) -> Result<Vec<u8>, AppError> {
+fn read_secret(env: &mut JNIEnv, value: &JString) -> Result<Vec<u8>, AppError> {
     let decoded = env
         .get_string(value)
         .map_err(|err| AppError::Io(format!("خطای رمزگشایی رمزعبور: {err}")))?;
-    let bytes = decoded.to_string().into_bytes();
+    let text: String = decoded.into();
+    let bytes = text.into_bytes();
     if bytes.len() > MAX_ARG_BYTES {
         return Err(AppError::Io("رمزعبور بیش از حد طولانی است".to_owned()));
     }
@@ -160,7 +161,7 @@ fn parse_participants(spec: &str) -> Result<Vec<(String, String)>, AppError> {
 pub extern "system" fn Java_ir_payvand_Native_bridgeVersion(
     env: JNIEnv,
     _class: JClass,
-) -> JString {
+) -> jstring {
     with_env_json(env, |_env| {
         Ok(ok_json(serde_json::json!({ "version": BRIDGE_VERSION, "contract": "v1" })))
     })
@@ -171,7 +172,7 @@ pub extern "system" fn Java_ir_payvand_Native_openSession(
     env: JNIEnv,
     _class: JClass,
     db_path: JString,
-) -> JString {
+) -> jstring {
     with_env_json(env, |env| {
         let db_path = read_str(env, &db_path)?;
         let session = Session::open(&db_path).map_err(|err| {
@@ -192,7 +193,7 @@ pub extern "system" fn Java_ir_payvand_Native_closeSession(
     env: JNIEnv,
     _class: JClass,
     handle: jlong,
-) -> JString {
+) -> jstring {
     with_env_json(env, |_env| {
         let mut guard = registry()
             .lock()
@@ -207,7 +208,7 @@ pub extern "system" fn Java_ir_payvand_Native_listDocuments(
     env: JNIEnv,
     _class: JClass,
     handle: jlong,
-) -> JString {
+) -> jstring {
     with_env_json(env, |_env| {
         let session = take_session(handle)?;
         let documents = session.list_documents().map_err(map_app)?;
@@ -221,7 +222,7 @@ pub extern "system" fn Java_ir_payvand_Native_listDocuments(
 pub extern "system" fn Java_ir_payvand_Native_templates(
     env: JNIEnv,
     _class: JClass,
-) -> JString {
+) -> jstring {
     with_env_json(env, |_env| {
         let templates = payvand_app_services::builtin_template_dtos();
         let value = serde_json::to_value(&templates)
@@ -244,7 +245,7 @@ pub extern "system" fn Java_ir_payvand_Native_createDocument(
     amount: JString,
     currency: JString,
     terms: JString,
-) -> JString {
+) -> jstring {
     with_env_json(env, |env| {
         let session = take_session(handle)?;
         let id = read_str(env, &id)?;
@@ -281,7 +282,7 @@ pub extern "system" fn Java_ir_payvand_Native_reviseDocument(
     amount: JString,
     currency: JString,
     terms: JString,
-) -> JString {
+) -> jstring {
     with_env_json(env, |env| {
         let session = take_session(handle)?;
         let id = read_str(env, &id)?;
@@ -309,7 +310,7 @@ pub extern "system" fn Java_ir_payvand_Native_listIdentities(
     env: JNIEnv,
     _class: JClass,
     handle: jlong,
-) -> JString {
+) -> jstring {
     with_env_json(env, |_env| {
         let session = take_session(handle)?;
         let identities = session.list_identities().map_err(map_app)?;
@@ -327,7 +328,7 @@ pub extern "system" fn Java_ir_payvand_Native_createIdentity(
     id: JString,
     name: JString,
     password: JString,
-) -> JString {
+) -> jstring {
     with_env_json(env, |env| {
         let session = take_session(handle)?;
         let id = read_str(env, &id)?;
@@ -357,7 +358,7 @@ pub extern "system" fn Java_ir_payvand_Native_registerIdentity(
     handle: jlong,
     id: JString,
     p12_path: JString,
-) -> JString {
+) -> jstring {
     with_env_json(env, |env| {
         let session = take_session(handle)?;
         let id = read_str(env, &id)?;
@@ -377,7 +378,7 @@ pub extern "system" fn Java_ir_payvand_Native_unregisterIdentity(
     _class: JClass,
     handle: jlong,
     id: JString,
-) -> JString {
+) -> jstring {
     with_env_json(env, |env| {
         let session = take_session(handle)?;
         let id = read_str(env, &id)?;
@@ -391,7 +392,7 @@ pub extern "system" fn Java_ir_payvand_Native_listTrustedContacts(
     env: JNIEnv,
     _class: JClass,
     handle: jlong,
-) -> JString {
+) -> jstring {
     with_env_json(env, |_env| {
         let session = take_session(handle)?;
         let contacts = session.list_trusted_contacts().map_err(map_app)?;
@@ -409,7 +410,7 @@ pub extern "system" fn Java_ir_payvand_Native_addTrustedContact(
     fingerprint: JString,
     name: JString,
     note: JString,
-) -> JString {
+) -> jstring {
     with_env_json(env, |env| {
         let session = take_session(handle)?;
         let fingerprint = read_str(env, &fingerprint)?;
@@ -430,7 +431,7 @@ pub extern "system" fn Java_ir_payvand_Native_revokeTrustedContact(
     _class: JClass,
     handle: jlong,
     fingerprint: JString,
-) -> JString {
+) -> jstring {
     with_env_json(env, |env| {
         let session = take_session(handle)?;
         let fingerprint = read_str(env, &fingerprint)?;
@@ -446,7 +447,7 @@ pub extern "system" fn Java_ir_payvand_Native_importPdf(
     handle: jlong,
     path: JString,
     id: JString,
-) -> JString {
+) -> jstring {
     with_env_json(env, |env| {
         let session = take_session(handle)?;
         let path = read_str(env, &path)?;
@@ -467,7 +468,7 @@ pub extern "system" fn Java_ir_payvand_Native_verifyPdf(
     handle: jlong,
     path: JString,
     use_trust: jboolean,
-) -> JString {
+) -> jstring {
     with_env_json(env, |env| {
         let session = take_session(handle)?;
         let path = read_str(env, &path)?;
@@ -497,7 +498,7 @@ pub extern "system" fn Java_ir_payvand_Native_signPdf(
     visible: jboolean,
     timestamp_url: JString,
     document_id: JString,
-) -> JString {
+) -> jstring {
     with_env_json(env, |env| {
         let session = take_session(handle)?;
         let input_path = read_str(env, &input_path)?;
@@ -548,7 +549,7 @@ pub extern "system" fn Java_ir_payvand_Native_exportEvidence(
     pdf_path: JString,
     out_path: JString,
     document_id: JString,
-) -> JString {
+) -> jstring {
     with_env_json(env, |env| {
         let session = take_session(handle)?;
         let pdf_path = read_str(env, &pdf_path)?;
