@@ -28,7 +28,7 @@ use serde::Serialize;
 use std::path::{Path, PathBuf};
 
 #[cfg(feature = "signing")]
-use payvand_application::{AppendSignature, ConfirmSigning, SignPdfRequest};
+use payvand_application::{AppendSignature, ConfirmSigning, DocumentSigner, SignPdfRequest};
 #[cfg(feature = "signing")]
 use payvand_crypto::SecretPassword;
 
@@ -384,7 +384,7 @@ impl Session {
             }
             None => None,
         };
-        let document = Document::new(
+        let mut document = Document::new(
             id,
             title,
             subject,
@@ -394,6 +394,7 @@ impl Session {
             SystemClock.now_unix(),
         )
         .map_err(|err| AppError::Domain(err.to_string()))?;
+        document.financial = financial;
         let store = self.document_store();
         CreateDocument { store: &store }
             .execute(document.clone())
@@ -538,7 +539,7 @@ impl Session {
             .execute(
                 id,
                 &created.summary.subject_name,
-                &payvand_crypto::hex_lower(&created.signer.fingerprint()),
+                &payvand_crypto::hex_lower(created.signer.fingerprint()),
                 &p12_path.to_string_lossy(),
                 SystemClock.now_unix(),
             )
