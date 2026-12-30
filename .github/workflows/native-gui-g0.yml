@@ -439,20 +439,14 @@ jobs:
             grep -q 'MainActivity' artifacts/android/activities.txt
             grep -q 'PAYVAND_G0_JNI_CORE_OK' artifacts/android/emulator-logcat.txt
 
-            # UiAutomator is an additional accessibility diagnostic, not the
-            # JNI smoke-test gate. A null root is recorded, never hidden.
-            if adb shell uiautomator dump /sdcard/payvand-window.xml && adb pull /sdcard/payvand-window.xml artifacts/android/payvand-window.xml; then
-              echo 'uiautomator_status=available' > artifacts/android/accessibility-status.txt
-              if grep -q 'content-desc="payvand-jni-ok"' artifacts/android/payvand-window.xml; then
-                echo 'jni_accessibility_marker=present' >> artifacts/android/accessibility-status.txt
-              else
-                echo 'jni_accessibility_marker=not-found' >> artifacts/android/accessibility-status.txt
-              fi
-            else
-              echo 'uiautomator_status=unavailable (UiTestAutomationBridge root node failure)' > artifacts/android/accessibility-status.txt
-            fi
+                        # UiAutomator is an additional accessibility diagnostic, not the
+            # JNI smoke-test gate. Keep each command self-contained because
+            # android-emulator-runner invokes script lines through /bin/sh.
+            adb shell uiautomator dump /sdcard/payvand-window.xml >/dev/null 2>&1 || true
+            adb pull /sdcard/payvand-window.xml artifacts/android/payvand-window.xml >/dev/null 2>&1 || true
+            test -s artifacts/android/payvand-window.xml && echo 'uiautomator_status=available' > artifacts/android/accessibility-status.txt || echo 'uiautomator_status=unavailable (UiTestAutomationBridge root node failure)' > artifacts/android/accessibility-status.txt
+            grep -q 'content-desc="payvand-jni-ok"' artifacts/android/payvand-window.xml && echo 'jni_accessibility_marker=present' >> artifacts/android/accessibility-status.txt || echo 'jni_accessibility_marker=not-found' >> artifacts/android/accessibility-status.txt
 
- 
       - name: Upload Android smoke diagnostics (even on assertion failure)
         if: always()
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
