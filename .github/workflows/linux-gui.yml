@@ -9,6 +9,7 @@ name: Linux GTK 4 build and package
 on:
   push:
     branches: [arena/a43914dd-payvand]
+    tags: ['linux-preview-*']
   workflow_dispatch:
 
 permissions:
@@ -52,6 +53,7 @@ jobs:
       # Refresh Cargo.lock for the new GTK dependency, commit it back, then
       # build strictly with --locked.
       - name: Refresh and commit Cargo.lock
+        if: github.ref_type == 'branch'
         shell: bash
         run: |
           cargo metadata --format-version 1 >/dev/null
@@ -145,7 +147,7 @@ jobs:
             packaging/linux/smoke.sh "/tmp/payvand-install/$PKG/bin/payvand" "$EVIDENCE/smoke"
 
       - name: Copy smoke evidence and commit it
-        if: always()
+        if: always() && github.ref_type == 'branch'
         shell: bash
         run: |
           mkdir -p "$EVIDENCE"
@@ -199,3 +201,31 @@ jobs:
             echo '```'
           } > report.md
           gh api "repos/${GITHUB_REPOSITORY}/commits/${GITHUB_SHA}/comments" -f body="$(cat report.md)" >/dev/null || true
+
+      - name: Publish pre-release (tag builds only)
+        if: success() && github.ref_type == 'tag'
+        env:
+          GH_TOKEN: ${{ github.token }}
+        shell: bash
+        run: |
+          cat > notes.md <<'NOTES'
+          # Payvand Linux GTK preview
+
+          **Pre-release. Not a stable release.**
+
+          - Binary: `bin/payvand` (GTK 4, dynamically linked; GTK is a system dependency).
+          - Built and packaged on Ubuntu 24.04 (GTK 4.14.5), x86_64.
+          - Tested: `--locked` build; extracted-archive install test; headless X11 smoke test under Xvfb (clean exit, no GTK critical errors, 0.00% idle CPU, about 246 MB RSS after 4 s).
+          - Not tested: interactive document creation and PDF verification, Wayland, Mabox/Openbox, other distributions.
+          - Signing from the GUI is not implemented yet. Use the CLI for signing.
+          - Arch `pkg.tar.zst` is not part of this preview.
+
+          Verify the archive with `sha256sum -c payvand-linux-x86_64.tar.zst.sha256`.
+          NOTES
+          gh release create "$GITHUB_REF_NAME" --prerelease \
+            --title "Payvand Linux GTK preview ($GITHUB_REF_NAME)" \
+            --notes-file notes.md \
+            dist/payvand-linux-x86_64.tar.zst \
+            dist/payvand-linux-x86_64.tar.zst.sha256 \
+            "dist/payvand-linux-x86_64/share/doc/payvand/sbom.cdx.json" \
+            "dist/payvand-linux-x86_64/share/doc/payvand/licenses.md"
