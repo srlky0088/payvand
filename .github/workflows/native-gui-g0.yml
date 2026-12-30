@@ -441,8 +441,7 @@ jobs:
 
             # UiAutomator is an additional accessibility diagnostic, not the
             # JNI smoke-test gate. A null root is recorded, never hidden.
-            if adb shell uiautomator dump /sdcard/payvand-window.xml \
-                && adb pull /sdcard/payvand-window.xml artifacts/android/payvand-window.xml; then
+            if adb shell uiautomator dump /sdcard/payvand-window.xml && adb pull /sdcard/payvand-window.xml artifacts/android/payvand-window.xml; then
               echo 'uiautomator_status=available' > artifacts/android/accessibility-status.txt
               if grep -q 'content-desc="payvand-jni-ok"' artifacts/android/payvand-window.xml; then
                 echo 'jni_accessibility_marker=present' >> artifacts/android/accessibility-status.txt
