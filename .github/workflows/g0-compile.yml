@@ -23,7 +23,7 @@ jobs:
       - name: Check out
         uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
         with:
-          persist-credentials: false
+          persist-credentials: true
 
       - name: Install Rust toolchain
         uses: dtolnay/rust-toolchain@e3de266d830a87de7ef0d2a8fd0427848d6e58f1 # stable
@@ -79,3 +79,20 @@ jobs:
           gh api "repos/${GITHUB_REPOSITORY}/commits/${GITHUB_SHA}/comments" -f body="$(cat report.md)" >/dev/null
           base64 -w0 Cargo.lock > lock.b64
           echo "lock size: $(wc -c < Cargo.lock) bytes"
+
+      # Commit the regenerated lockfile back to this working branch so that
+      # later builds can use --locked. GITHUB_TOKEN pushes do not retrigger
+      # workflows, so this cannot loop.
+      - name: Commit regenerated Cargo.lock
+        if: success() && github.event_name == 'push'
+        shell: bash
+        run: |
+          if git diff --quiet -- Cargo.lock; then
+            echo "Cargo.lock unchanged"
+            exit 0
+          fi
+          git config user.name "payvand-ci"
+          git config user.email "ci@payvand.invalid"
+          git add Cargo.lock
+          git commit -m "chore(lock): regenerate Cargo.lock for native-UI bridge crates"
+          git push origin "HEAD:${GITHUB_REF_NAME}"
