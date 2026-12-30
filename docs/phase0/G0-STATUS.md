@@ -24,8 +24,16 @@
 
 ## 3. Work started on this branch
 
-- Added `.github/workflows/core-ci.yml` for the shared Rust core checks and `.github/workflows/native-gui-g0.yml` for Linux build/test/smoke plus Windows and Android build jobs.
-- The first GTK native Linux release build completed successfully in GitHub Actions, and `cargo fmt --all -- --check` passed. A prior baseline run failed because Cargo.lock did not yet include the new UI workspace dependencies; the G0 workflow is being updated to commit the resolved lockfile on this working branch before locked tests and downstream target builds.
+- Added `.github/workflows/core-ci.yml` for formatting, Clippy and workspace tests.
+- Added `.github/workflows/native-gui-g0.yml` with Linux GTK, Windows Win32 and Android arm64 build jobs.
+- Linux G0 has a Persian RTL GTK 4 window and text-input interaction.
+- Windows G0 has native Win32 controls and a native PDF file-open dialog.
+- Android G0 has native Android Views, Persian RTL input, a Rust JNI call into the existing `ListIdentities` use-case, and a Storage Access Framework PDF-open/read smoke path.
+- Removed an ad-hoc Java PDF writer from the Android G0 sample. PDF generation must continue to use the existing Rust PDF creation engine, not a second PDF implementation in the UI.
+- Corrected a Rust Clippy finding in the JNI bridge and rustfmt findings in the Win32 source.
+- GitHub Actions run 52706786753 was observed in progress for commit `64b0816809b81f305df6b965dd3f084188f634f8`. A subsequent Android-only cleanup commit is `8663df6a6f9d4ab0b75e4f4226ad1183be78a86b`; it removes the ad-hoc PDF writer. The latest commit has not yet been confirmed by a completed workflow run.
+
+The three platform builds, tests, and runtime checks remain unverified until GitHub Actions completes successfully.
 
 ## 4. G0 evidence still missing
 
