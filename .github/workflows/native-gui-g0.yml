@@ -135,6 +135,44 @@ jobs:
           if-no-files-found: error
           retention-days: 30
 
+
+  persist-lock:
+    name: Persist resolved Cargo.lock (trusted G0 push only)
+    if: github.event_name != 'pull_request' && github.ref == 'refs/heads/work/native-gui-validated'
+    needs: linux
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: write
+    steps:
+      - name: Checkout the exact G0 commit
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          ref: \${{ github.sha }}
+          persist-credentials: true
+
+      - name: Download the lockfile resolved by Linux G0
+        uses: actions/download-artifact@70fc10c6e5e1ce46ad2ea6f2b72d43f7d47b13c3
+        with:
+          name: payvand-linux-g0-\${{ github.sha }}
+          path: resolved-lock
+
+      - name: Persist resolved Cargo.lock
+        shell: bash
+        run: |
+          set -euo pipefail
+          test -s resolved-lock/Cargo.lock
+          cp resolved-lock/Cargo.lock Cargo.lock
+          if git diff --quiet -- Cargo.lock; then
+            echo "Cargo.lock is already synchronized."
+            exit 0
+          fi
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add Cargo.lock
+          git commit -m "build: persist resolved native GUI Cargo.lock [skip ci]"
+          git push origin "HEAD:refs/heads/work/native-gui-validated"
+
+
   windows:
     name: Windows Win32
     runs-on: windows-2025
