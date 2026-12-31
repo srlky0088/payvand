@@ -81,7 +81,7 @@ const STYLE: &str = include_str!("style.css");
 
 fn install_style() {
     let provider = gtk::CssProvider::new();
-    provider.load_from_string(STYLE);
+    provider.load_from_data(STYLE);
     if let Some(display) = gtk::gdk::Display::default() {
         gtk::style_context_add_provider_for_display(
             &display,
