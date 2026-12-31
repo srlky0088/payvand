@@ -45,6 +45,9 @@ pub struct VerifiedPackage {
     pub document: Vec<u8>,
     pub report: ChainReport,
     pub identities: Vec<PublicIdentity>,
+    /// The verified container contents (request, entries, identity texts),
+    /// needed by the next signer to continue the chain.
+    pub package: Package,
 }
 
 impl VerifiedPackage {
@@ -219,9 +222,10 @@ fn decode_object(
     }
 
     Ok(VerifiedPackage {
-        document,
+        document: package.document.clone(),
         report,
         identities,
+        package,
     })
 }
 
