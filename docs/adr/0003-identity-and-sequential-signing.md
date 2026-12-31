@@ -1,6 +1,6 @@
 # ADR-0003: Local identity, public identity files, and sequential multi-signer packages
 
-- Status: Proposed (design only; no implementation approved yet)
+- Status: Accepted (2026-12-28, owner approval). Implementation not started; it is gated by the test plan below.
 - Date: 2026-12-28
 - Scope: identity model, public identity file, signing request, Payvand signature, chain binding, package, and the separation from PAdES
 - Related: ADR-0002 (native UI), docs/SECURITY.md, crates/payvand-identity, crates/payvand-pdf
@@ -76,12 +76,14 @@ Each signer is reported separately, with one of these states: valid; waiting to 
 
 Times come from the device clock and are labelled as such. They are not presented as trusted times unless a timestamp authority token is verified.
 
-## Open decisions (need owner approval before implementation)
+## Decisions taken by the owner (replaces the open-decision list)
 
-1. Canonical encoding: JSON (RFC 8785 style, human-readable) or CBOR (smaller, harder to inspect). This draft prefers JSON.
-2. Whether a document receives both PAdES signatures and Payvand entries, or only one of them.
-3. Whether to require a trusted timestamp for final completion.
-4. The exact algorithm for the self-signature in `.pvid` (ECDSA P-256 as proposed, or Ed25519 if a suitable maintained crate is approved under the licensing rules in docs/LICENSING.md).
+1. Canonical encoding: JSON with RFC 8785-style canonicalisation (human-readable, golden test vectors).
+2. Both kinds of signature are produced where required: a PAdES signature is embedded in the PDF through incremental updates (for standard PDF readers), and a Payvand entry is recorded in the `.pvpack` that binds the chain. Each output states which kind of validity it carries.
+3. A trusted timestamp is required for final completion only where a timestamp authority is configured for the package; without one, completion is labelled as using device-clock time.
+4. Self-signature of `.pvid` and all signatures: ECDSA P-256 with SHA-256, the algorithm already used by the core. Ed25519 is not introduced in this phase.
+
+Interpretation note: the owner's answer "a combination where required" was applied to the four questions above as listed.
 
 ## Consequences
 
