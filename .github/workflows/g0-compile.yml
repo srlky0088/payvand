@@ -46,7 +46,7 @@ jobs:
         shell: bash
         run: |
           set -o pipefail
-          cargo test -p payvand-app-services 2>&1 | tee test.log
+          cargo test -p payvand-app-services --features signing 2>&1 | tee test.log
 
       - name: Report failure log to commit
         if: failure()
