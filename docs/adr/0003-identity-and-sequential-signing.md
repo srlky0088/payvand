@@ -1,0 +1,90 @@
+# ADR-0003: Local identity, public identity files, and sequential multi-signer packages
+
+- Status: Proposed (design only; no implementation approved yet)
+- Date: 2026-12-28
+- Scope: identity model, public identity file, signing request, Payvand signature, chain binding, package, and the separation from PAdES
+- Related: ADR-0002 (native UI), docs/SECURITY.md, crates/payvand-identity, crates/payvand-pdf
+
+## Context
+
+The current core already provides:
+
+- `payvand-identity`: a self-signed ECDSA P-256 identity (rcgen), exported as a PKCS#12 keystore. The keystore uses PBES2, PBKDF2-HMAC-SHA-256 and AES-256-CBC with 600k iterations. Legacy algorithms are refused when creating keystores. Signing uses SHA-256 with ECDSA P-256 (p256 crate).
+- `payvand-pdf`: a PAdES engine built on `pdf_signer`. It signs PDFs as incremental updates. Level B-B by default; B-T when a timestamp URL is given.
+- `payvand-application`: `AppendSignature` refuses a duplicate signer fingerprint, verifies before signing, and derives the document status from the signing plan. The plan counts only participants with role `signer` and matches each signature to a participant by common name (CN).
+
+What is missing: a shareable public identity format, a signing request that binds the signing order, a per-signature chain link, a package format for transferring them, and an explicit separation between PAdES signatures and Payvand's own signatures.
+
+## Decision 1: one local identity per installation (application policy)
+
+- An installation holds at most one active local identity. Creating another one is refused unless the user first performs an explicit reset, which removes the local keystore and records a reset event.
+- This is an application policy. It is **not** proof that a person owns only one identity worldwide. Offline software cannot prove that.
+- A display name is never proof of identity. Users must compare the fingerprint through a channel they trust (in person, a phone call, or a message they recognise).
+
+## Decision 2: public identity file `.pvid`
+
+- Contents: format version, algorithm identifier (`ecdsa-p256-sha256`), display name, identity ID (random 128-bit value, hex), public key (SEC1 uncompressed point), fingerprint (SHA-256 of the canonical public key encoding, shown as grouped hex), and a self-signature.
+- The self-signature proves possession of the private key. It is made over a domain-separated canonical encoding of the fields above.
+- It contains no private key, no password, and no keystore data.
+- Import needs no password. The app stores the identity as **unverified** until the fingerprint is compared by the user.
+
+## Decision 3: private key handling
+
+- Generation uses the system CSPRNG through the existing crates. No primitive is implemented in this project.
+- Storage stays the existing encrypted PKCS#12 keystore (0600 permissions) with a user passphrase.
+- Export of the private key is a separate, optional backup action. It produces an encrypted keystore with its own passphrase. It never writes to `.pvid` or to any request or signature file.
+- Passwords are never written to logs, arguments, clipboard, or reports.
+
+## Decision 4: signing request `.pvrq`
+
+- Created by the author. Contents, in canonical form: format version, request ID (random 128-bit), document SHA-256 (over the exact PDF bytes), document title and version, author identity (ID and fingerprint), ordered list of allowed signers (identity ID, fingerprint, expected display name, position), and the creation time labelled as the device clock.
+- The request is signed by the author's key. Changing any field, the signer list, or the order invalidates that signature.
+- Canonical form: JSON with sorted keys and no insignificant whitespace (RFC 8785 style). The exact byte encoding is fixed in the format specification and covered by golden test vectors.
+
+## Decision 5: Payvand signature `.pvsig` and chain binding
+
+Each signer `i` produces a signature over this canonical structure (domain tag `payvand-sig-v1`):
+
+- operation type (`sign`), request ID, request SHA-256,
+- document SHA-256 (exact bytes of the document that signer receives),
+- signer identity ID and fingerprint, and signer position `i`,
+- SHA-256 of the previous signature entry (for signer 1, a fixed "genesis" value derived from the request hash),
+- the time as stated by the device clock, marked as untrusted unless a trusted timestamp is present.
+
+Consequences:
+- Changing the order, removing a signature, substituting one, or reusing a signature from another request makes the chain fail, because each entry depends on the hash of the previous entry and on the request ID.
+- A signer refuses to sign unless: the request signature is valid, the author signature is valid, the PDF hash equals the request hash, the signer's own fingerprint matches the expected entry, it is that signer's turn, and all previous entries are valid.
+
+## Decision 6: package `.pvpack`
+
+- A container for: the PDF, the request, the public identity files of all parties, and the Payvand signature entries.
+- Reading a package is treated as hostile input: size limits on every entry and on the total size, no path traversal, no symlinks, no duplicate names, strict schema validation, and no trust in file names.
+- Final verification by the author recomputes every check from scratch. It does not trust stored status values.
+
+## Decision 7: separation from PAdES
+
+- A Payvand signature (`.pvsig` entry in a `.pvpack`) is a Payvand format. Its validation is performed only by Payvand. It must **not** be described as a PAdES or PDF standard signature.
+- A PAdES signature is embedded in the PDF itself through incremental updates. The engine must produce it and verify it with standard tools. Each PAdES signer receives the latest PDF revision, adds a signature, and sends the new revision on.
+- Payvand signature entries are not embedded in the PDF in this phase. Doing so would make the PDF appear to carry PAdES validity it does not have.
+- Whether both kinds of signature are produced for the same document is an open decision (see below).
+
+## Decision 8: trust states shown in the UI
+
+Each signer is reported separately, with one of these states: valid; waiting to sign; invalid signature; unknown identity; fingerprint not yet confirmed by the user; document changed; invalid signing order; unauthorised signer. A combined "all green" indicator is not allowed while any signer is in a non-valid state.
+
+## Decision 9: time
+
+Times come from the device clock and are labelled as such. They are not presented as trusted times unless a timestamp authority token is verified.
+
+## Open decisions (need owner approval before implementation)
+
+1. Canonical encoding: JSON (RFC 8785 style, human-readable) or CBOR (smaller, harder to inspect). This draft prefers JSON.
+2. Whether a document receives both PAdES signatures and Payvand entries, or only one of them.
+3. Whether to require a trusted timestamp for final completion.
+4. The exact algorithm for the self-signature in `.pvid` (ECDSA P-256 as proposed, or Ed25519 if a suitable maintained crate is approved under the licensing rules in docs/LICENSING.md).
+
+## Consequences
+
+- No new cryptographic primitive is implemented in this project.
+- New dependencies require an update to THIRD-PARTY-NOTICES.md and licensing analysis before they are added.
+- Implementation waits for approval of this ADR. Tests must cover: one-byte document change, signer reordering, signature removal and substitution, cross-request reuse, duplicate signers, unauthorised signers, malformed and oversized packages, and separate keystores acting as independent installations.
