@@ -18,6 +18,9 @@ pub(crate) mod p12;
 #[cfg(feature = "rustcrypto")]
 pub mod public_identity;
 
+#[cfg(feature = "rustcrypto")]
+pub mod signing_chain;
+
 use payvand_crypto::{SecretPassword, fingerprint_matches};
 use payvand_domain::{IdentitySummary, TrustLevel};
 

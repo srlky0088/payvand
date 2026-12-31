@@ -72,7 +72,7 @@ pub fn identity_id_for(fingerprint: &[u8; 32]) -> String {
 /// Minimal JSON string encoder for the canonical form: escapes `"`, `\`,
 /// and control characters; other characters (including Persian) are raw
 /// UTF-8, as RFC 8785 requires.
-fn json_string(value: &str) -> String {
+pub(crate) fn json_string(value: &str) -> String {
     let mut out = String::with_capacity(value.len() + 2);
     out.push('"');
     for ch in value.chars() {
