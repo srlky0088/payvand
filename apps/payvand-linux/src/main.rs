@@ -89,9 +89,32 @@ const NAV: &[(&str, &str, &str)] = &[
 
 const STYLE: &str = include_str!("style.css");
 
-fn install_style() {
+/// Colours come from the active GTK theme, so dark themes (Dracula, Adwaita
+/// dark, ...) stay readable. A fallback is used only when a theme does not
+/// define the colour.
+fn install_style(window: &gtk::ApplicationWindow) {
+    let context = window.style_context();
+    let pick = |name: &str, fallback: &str| -> String {
+        match context.lookup_color(name) {
+            Some(c) => format!(
+                "rgba({},{},{},{:.3})",
+                (c.red() * 255.0).round() as u8,
+                (c.green() * 255.0).round() as u8,
+                (c.blue() * 255.0).round() as u8,
+                c.alpha()
+            ),
+            None => fallback.to_owned(),
+        }
+    };
+    let defines = format!(
+        "@define-color app_bg {};\n@define-color app_surface {};\n@define-color app_fg {};\n@define-color app_accent {};\n",
+        pick("window_bg_color", "#f3f5f8"),
+        pick("view_bg_color", "#ffffff"),
+        pick("window_fg_color", "#1b2a3a"),
+        pick("accent_bg_color", "#1d4f7c"),
+    );
     let provider = gtk::CssProvider::new();
-    provider.load_from_data(STYLE);
+    provider.load_from_data(&format!("{defines}{STYLE}"));
     if let Some(display) = gtk::gdk::Display::default() {
         gtk::style_context_add_provider_for_display(
             &display,
@@ -219,7 +242,7 @@ fn build_window(
         .build();
     window.set_direction(gtk::TextDirection::Rtl);
     window.set_default_size(1240, 800);
-    install_style();
+    install_style(&window);
 
     let stack = gtk::Stack::new();
     stack.set_transition_type(gtk::StackTransitionType::Crossfade);

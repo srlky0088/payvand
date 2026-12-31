@@ -2,12 +2,13 @@
    radius and typography on top of the system GTK 4 theme. */
 
 window {
-  background-color: #f3f5f8;
+  background-color: @app_bg;
+  color: @app_fg;
 }
 
 headerbar {
-  background: #ffffff;
-  border-bottom: 1px solid #e2e6ec;
+  background: @app_surface;
+  border-bottom: 1px solid alpha(@app_fg, 0.12);
   box-shadow: none;
   min-height: 46px;
 }
@@ -15,17 +16,17 @@ headerbar {
 .app-title {
   font-weight: 700;
   font-size: 15px;
-  color: #1b2a3a;
+  color: @app_fg;
 }
 
 .sidebar {
-  background: #ffffff;
-  border-left: 1px solid #e2e6ec;
+  background: @app_surface;
+  border-left: 1px solid alpha(@app_fg, 0.12);
   padding: 10px 6px;
 }
 
 .sidebar-brand {
-  color: #6b7785;
+  color: alpha(@app_fg, 0.6);
   font-size: 12px;
   padding: 4px 12px 10px 12px;
 }
@@ -38,42 +39,42 @@ headerbar {
   border-radius: 10px;
   margin: 2px 4px;
   min-height: 34px;
-  color: #33414f;
+  color: @app_fg;
 }
 
 .nav row:hover {
-  background: #f1f4f8;
+  background: alpha(@app_fg, 0.07);
 }
 
 .nav row:selected {
-  background: #e3edf8;
-  color: #1d4f7c;
+  background: alpha(@app_accent, 0.22);
+  color: @app_fg;
   font-weight: 700;
 }
 
 .status-bar {
-  background: #ffffff;
-  border-top: 1px solid #e2e6ec;
+  background: @app_surface;
+  border-top: 1px solid alpha(@app_fg, 0.12);
   padding: 8px 16px;
-  color: #5b6777;
+  color: alpha(@app_fg, 0.75);
   font-size: 13px;
 }
 
 .title-2 {
   font-size: 22px;
   font-weight: 700;
-  color: #1b2a3a;
+  color: @app_fg;
 }
 
 .hero-title {
   font-size: 26px;
   font-weight: 800;
-  color: #1b2a3a;
+  color: @app_fg;
 }
 
 .stat-card {
-  background: #ffffff;
-  border: 1px solid #e2e6ec;
+  background: @app_surface;
+  border: 1px solid alpha(@app_fg, 0.12);
   border-radius: 14px;
   padding: 18px 20px;
 }
@@ -81,12 +82,12 @@ headerbar {
 .stat-value {
   font-size: 32px;
   font-weight: 800;
-  color: #1d4f7c;
+  color: @app_accent;
 }
 
 .step-badge {
-  background: #e3edf8;
-  color: #1d4f7c;
+  background: alpha(@app_accent, 0.22);
+  color: @app_accent;
   border-radius: 999px;
   min-width: 26px;
   min-height: 26px;
@@ -94,15 +95,15 @@ headerbar {
 }
 
 .card {
-  background: #ffffff;
-  border: 1px solid #e2e6ec;
+  background: @app_surface;
+  border: 1px solid alpha(@app_fg, 0.12);
   border-radius: 14px;
   padding: 18px 20px;
 }
 
 .boxed-list {
-  background: #ffffff;
-  border: 1px solid #e2e6ec;
+  background: @app_surface;
+  border: 1px solid alpha(@app_fg, 0.12);
   border-radius: 14px;
 }
 
@@ -117,34 +118,31 @@ button {
 }
 
 button.suggested-action {
-  background: #1d4f7c;
-  color: #ffffff;
   border: none;
 }
 
-button.suggested-action:hover {
-  background: #23608f;
-}
+
 
 entry, textview, combobox button, spinbutton {
   border-radius: 10px;
 }
 
 textview text {
-  background: #ffffff;
+  background: @app_surface;
+  color: @app_fg;
 }
 
 .dim-label {
-  color: #6b7785;
+  color: alpha(@app_fg, 0.62);
 }
 
 /* Dialogs: a single padded column with captions above fields. */
 window.dialog-window {
-  background-color: #f7f8fa;
+  background-color: @app_bg;
 }
 
 .field-label {
-  color: #33414f;
+  color: @app_fg;
   font-weight: 600;
   font-size: 13px;
   margin-top: 4px;
