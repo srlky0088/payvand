@@ -260,6 +260,9 @@ pub struct Document {
     /// wraps one. `None` for documents authored in Payvand. This is
     /// a local convenience pointer only, never written into evidence.
     pub source_path: Option<String>,
+    /// SHA-256 (lower hex) of the exact bytes of an imported PDF. Set
+    /// only for documents that wrap an external PDF; `None` otherwise.
+    pub content_sha256: Option<String>,
 }
 
 impl Document {
@@ -301,6 +304,7 @@ impl Document {
             financial: None,
             status: DocumentStatus::Draft,
             source_path: None,
+            content_sha256: None,
         })
     }
 

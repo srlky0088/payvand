@@ -107,6 +107,13 @@ fn gently_object(pairs: Vec<(&str, JsonValue)>) -> JsonValue {
 pub fn document_to_json(document: &Document) -> JsonValue {
     gently_object(vec![
         ("body", JsonValue::Str(document.body.clone())),
+        (
+            "content_sha256",
+            match &document.content_sha256 {
+                Some(hash) => JsonValue::Str(hash.clone()),
+                None => JsonValue::Null,
+            },
+        ),
         ("created_unix", JsonValue::Number(document.created_unix)),
         (
             "financial_note",
@@ -223,6 +230,10 @@ pub fn document_from_json(value: &JsonValue) -> Option<Document> {
             .unwrap_or(DocumentStatus::Draft),
         source_path: value
             .get("source_path")
+            .and_then(JsonValue::as_str)
+            .map(ToOwned::to_owned),
+        content_sha256: value
+            .get("content_sha256")
             .and_then(JsonValue::as_str)
             .map(ToOwned::to_owned),
     })

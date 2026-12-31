@@ -40,6 +40,16 @@ fn trust_path_for(db_path: &Path) -> PathBuf {
     PathBuf::from(os)
 }
 
+/// Managed copies of imported PDFs: `<db>.documents/<sha256>.pdf`.
+fn documents_dir_for(db_path: &Path) -> PathBuf {
+    let mut os = db_path.as_os_str().to_owned();
+    os.push(".documents");
+    PathBuf::from(os)
+}
+
+/// Largest external PDF accepted for import (hostile-input bound, bytes).
+pub const MAX_IMPORT_PDF_BYTES: u64 = 64 * 1024 * 1024;
+
 /// Identity-registry file for a `--db` path. It must be a file of its own:
 /// sharing the documents file made the registry overwrite the document list.
 fn identity_registry_path_for(db_path: &Path) -> PathBuf {
@@ -135,6 +145,7 @@ pub struct DocumentDto {
     pub participants: Vec<ParticipantDto>,
     pub financial: Option<FinancialDto>,
     pub source_path: Option<String>,
+    pub content_sha256: Option<String>,
 }
 
 impl DocumentDto {
@@ -166,6 +177,7 @@ impl DocumentDto {
                 terms: financial.terms.clone(),
             }),
             source_path: document.source_path.clone(),
+            content_sha256: document.content_sha256.clone(),
         }
     }
 }
@@ -607,12 +619,44 @@ impl Session {
     /// # Errors
     /// [`AppError::Pdf`] / [`AppError::Store`] on failure.
     pub fn import_pdf(&self, path: &Path, id: &str) -> Result<DocumentDto, AppError> {
+        // The hash is taken over the exact bytes that are then stored, so the
+        // recorded digest always describes the managed copy.
+        let bytes = read_bounded_pdf(path)?;
+        let sha256 = payvand_crypto::hex_lower(&payvand_crypto::sha256_digest(&bytes));
+        let managed = self.store_managed_pdf(&sha256, &bytes)?;
         let store = self.document_store();
         let engine = payvand_pdf::adapter::PdfSignerEngine::default();
-        let document = ImportExternalPdf { store: &store, engine: &engine }
-            .execute(path, id.to_owned(), SystemClock.now_unix())
+        let mut document = ImportExternalPdf { store: &store, engine: &engine }
+            .execute(&managed, id.to_owned(), SystemClock.now_unix())
             .map_err(|err| AppError::Pdf(err.to_string()))?;
+        document.content_sha256 = Some(sha256);
+        store.save_document(&document).map_err(AppError::Store)?;
         Ok(DocumentDto::from_document(&document))
+    }
+
+    /// Store the imported bytes under their hash. An existing copy must
+    /// match the hash, otherwise it has been altered and the import is refused.
+    fn store_managed_pdf(&self, sha256: &str, bytes: &[u8]) -> Result<PathBuf, AppError> {
+        let dir = documents_dir_for(&self.db_path);
+        std::fs::create_dir_all(&dir)
+            .map_err(|err| AppError::Io(format!("{}: {err}", dir.display())))?;
+        let target = dir.join(format!("{sha256}.pdf"));
+        if target.exists() {
+            let existing = read_bounded_pdf(&target)?;
+            let existing_sha = payvand_crypto::hex_lower(&payvand_crypto::sha256_digest(&existing));
+            if existing_sha != sha256 {
+                return Err(AppError::Io(
+                    "managed PDF copy does not match its hash; import refused".to_owned(),
+                ));
+            }
+            return Ok(target);
+        }
+        let temp = dir.join(format!("{sha256}.pdf.tmp-{}", std::process::id()));
+        std::fs::write(&temp, bytes)
+            .map_err(|err| AppError::Io(format!("{}: {err}", temp.display())))?;
+        std::fs::rename(&temp, &target)
+            .map_err(|err| AppError::Io(format!("{}: {err}", target.display())))?;
+        Ok(target)
     }
 
     /// Verify a PDF, promoting local trust when `use_trust` is set.
@@ -876,6 +920,52 @@ mod tests {
     use super::*;
     use std::io::Write as _;
 
+    #[test]
+    fn imported_pdf_is_managed_copy_with_recorded_hash() {
+        let db = tmp_db();
+        let session = Session::open(&db).unwrap();
+        let src = db.with_extension("source.pdf");
+        let bytes = b"%PDF-1.4\nimported body\n%%EOF\n";
+        std::fs::write(&src, bytes).unwrap();
+        let dto = session.import_pdf(&src, "imp-1").unwrap();
+        let expected = payvand_crypto::hex_lower(&payvand_crypto::sha256_digest(bytes));
+        assert_eq!(dto.content_sha256.as_deref(), Some(expected.as_str()));
+        let managed = PathBuf::from(dto.source_path.clone().unwrap());
+        assert_ne!(managed, src);
+        // The user's original may change or disappear; the managed copy stays.
+        std::fs::write(&src, b"changed after import").unwrap();
+        assert_eq!(std::fs::read(&managed).unwrap(), bytes);
+        let reloaded = session
+            .list_documents()
+            .unwrap()
+            .into_iter()
+            .find(|document| document.id == "imp-1")
+            .unwrap();
+        assert_eq!(reloaded.content_sha256.as_deref(), Some(expected.as_str()));
+    }
+
+    #[test]
+    fn tampered_managed_copy_refuses_reimport() {
+        let db = tmp_db();
+        let session = Session::open(&db).unwrap();
+        let src = db.with_extension("source.pdf");
+        std::fs::write(&src, b"%PDF-1.4\nsecond\n%%EOF\n").unwrap();
+        let dto = session.import_pdf(&src, "imp-2").unwrap();
+        let managed = PathBuf::from(dto.source_path.unwrap());
+        std::fs::write(&managed, b"tampered").unwrap();
+        assert!(session.import_pdf(&src, "imp-3").is_err());
+    }
+
+    #[test]
+    fn oversized_pdf_is_refused_before_reading() {
+        let db = tmp_db();
+        let session = Session::open(&db).unwrap();
+        let src = db.with_extension("huge.pdf");
+        let file = std::fs::File::create(&src).unwrap();
+        file.set_len(crate::MAX_IMPORT_PDF_BYTES + 1).unwrap();
+        assert!(session.import_pdf(&src, "huge").is_err());
+    }
+
     fn tmp_db() -> PathBuf {
         // Unique per call: tests run in parallel threads of one process, so
         // a shared path let one test delete another test's store.
@@ -1013,6 +1103,24 @@ pub struct IdentityShareDto {
 /// # Errors
 /// [`AppError::Io`] when the file cannot be read.
 #[cfg(feature = "signing")]
+/// Read a PDF file, refusing anything above [`MAX_IMPORT_PDF_BYTES`].
+fn read_bounded_pdf(path: &Path) -> Result<Vec<u8>, AppError> {
+    let metadata = std::fs::metadata(path)
+        .map_err(|err| AppError::Io(format!("{}: {err}", path.display())))?;
+    if !metadata.is_file() {
+        return Err(AppError::Io(format!("not a regular file: {}", path.display())));
+    }
+    if metadata.len() > MAX_IMPORT_PDF_BYTES {
+        return Err(AppError::Io("PDF is larger than the import limit".to_owned()));
+    }
+    let bytes = std::fs::read(path)
+        .map_err(|err| AppError::Io(format!("{}: {err}", path.display())))?;
+    if bytes.len() as u64 > MAX_IMPORT_PDF_BYTES {
+        return Err(AppError::Io("PDF is larger than the import limit".to_owned()));
+    }
+    Ok(bytes)
+}
+
 pub fn file_sha256_hex(path: &Path) -> Result<String, AppError> {
     let bytes = std::fs::read(path)
         .map_err(|err| AppError::Io(format!("{}: {err}", path.display())))?;

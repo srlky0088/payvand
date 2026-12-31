@@ -26,7 +26,8 @@ payvand-domain = { path = "../payvand-domain" }
 payvand-localization = { path = "../payvand-localization" }
 payvand-storage = { path = "../payvand-storage" }
 payvand-platform = { path = "../payvand-platform" }
-payvand-crypto = { path = "../payvand-crypto" }
+# sha256 is always needed: imported PDFs are hashed on import.
+payvand-crypto = { path = "../payvand-crypto", features = ["sha256"] }
 payvand-pdf-create = { path = "../payvand-pdf-create", optional = true }
 payvand-identity = { path = "../payvand-identity", optional = true }
 payvand-pdf = { path = "../payvand-pdf", optional = true }
