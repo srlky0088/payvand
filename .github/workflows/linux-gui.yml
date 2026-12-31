@@ -219,8 +219,9 @@ jobs:
           - Binary: `bin/payvand` (GTK 4, dynamically linked; GTK is a system dependency).
           - Built and packaged on Ubuntu 24.04 (GTK 4.14.5), x86_64.
           - Tested: `--locked` build; extracted-archive install test; headless X11 smoke test under Xvfb (clean exit, no GTK critical errors, 0.00% idle CPU, about 246 MB RSS after 4 s).
-          - Not tested: interactive document creation and PDF verification, Wayland, Mabox/Openbox, other distributions.
-          - Signing from the GUI is not implemented yet. Use the CLI for signing.
+          - Not tested: interactive GUI flows (create, sign, verify, dialogs), Wayland, Mabox/Openbox, other distributions. Screenshots of every page are in docs/evidence/linux/pages/.
+          - GUI: RTL window, guided help page, identity/trust management, PDF export, signing with confirmation (multi-signer order shown), verification and evidence ZIP.
+          - Signing from the GUI is wired to the same core as the CLI but was not exercised interactively in CI; only the headless page captures were run.
           - Arch `pkg.tar.zst` is not part of this preview.
 
           Verify the archive with `sha256sum -c payvand-linux-x86_64.tar.zst.sha256`.
