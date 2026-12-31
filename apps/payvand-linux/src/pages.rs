@@ -624,7 +624,8 @@ fn form_page(ui: &Ui) -> gtk::Box {
     widgets::field(&grid, 0, "نوع سند", &form.kind);
     widgets::field(&grid, 1, "عنوان", &form.title);
     widgets::field(&grid, 2, "موضوع", &form.subject);
-    grid.attach(&form.kind_help, 0, 3, 2, 1);
+    // Fields take two grid rows each (caption + widget); keep the hint clear of them.
+    grid.attach(&form.kind_help, 0, 6, 1, 1);
     page.append(&grid);
 
     let people_head = row_box();
