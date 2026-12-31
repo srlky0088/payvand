@@ -80,6 +80,23 @@ for DLG in new-identity add-trust sign; do
   wait "$DWRAP" || true
 done
 
+# Dark-theme captures: the colours must follow the theme (the user runs a
+# dark GTK theme on Mabox). Adwaita:dark is the stock dark variant.
+for PAGE in home identities; do
+  GTK_THEME=Adwaita:dark dbus-run-session -- "$BIN" --db "$DB" --page "$PAGE" --exit-after-ms 6000 \
+    >/dev/null 2>"$OUT/dark-$PAGE-stderr.txt" &
+  KWRAP=$!
+  sleep 4
+  import -window root "$OUT/dark-$PAGE.png" || true
+  wait "$KWRAP" || true
+done
+GTK_THEME=Adwaita:dark dbus-run-session -- "$BIN" --db "$DB" --seed-demo --dialog sign --exit-after-ms 12000 \
+  >/dev/null 2>"$OUT/dark-sign-stderr.txt" &
+KWRAP=$!
+sleep 8
+import -window root "$OUT/dark-dialog-sign.png" || true
+wait "$KWRAP" || true
+
 if grep -E "Gtk-(CRITICAL|ERROR)|panicked" "$OUT/app-stderr.txt" >/dev/null; then
   echo "GTK critical errors found:" | tee -a "$OUT/result.txt"
   grep -E "Gtk-(CRITICAL|ERROR)|panicked" "$OUT/app-stderr.txt" | tee -a "$OUT/result.txt"
