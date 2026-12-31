@@ -73,7 +73,7 @@ const NAV: &[(&str, &str, &str)] = &[
     ("templates", "الگوها", "view-grid-symbolic"),
     ("identities", "هویت‌های امضا", "dialog-password-symbolic"),
     ("trust", "فهرست اعتماد", "emblem-shared-symbolic"),
-    ("verify", "بررسی و شواهد", "emblem-ok-symbolic"),
+    ("verify", "بررسی و شواهد", "system-search-symbolic"),
     ("help", "راهنما", "dialog-information-symbolic"),
 ];
 
