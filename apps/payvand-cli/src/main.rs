@@ -137,6 +137,13 @@ fn trust_path_for(db_path: &std::path::Path) -> PathBuf {
     PathBuf::from(os)
 }
 
+/// Identity-registry file for a `--db` path (separate from the documents file).
+fn identity_registry_path_for(db_path: &std::path::Path) -> PathBuf {
+    let mut os = db_path.as_os_str().to_owned();
+    os.push(".identities.json");
+    PathBuf::from(os)
+}
+
 fn documents_create(args: &[String]) -> Result<String, String> {
     let db_path = PathBuf::from(require(args, "--db")?);
     let id = require(args, "--id")?;
@@ -752,7 +759,7 @@ fn identity_register(args: &[String]) -> Result<String, String> {
     let imported =
         payvand_identity::adapter::import_pkcs12(&id, &der, &password, SystemClock.now_unix())
             .map_err(|err| err.to_string())?;
-    let registry = payvand_storage::JsonFileIdentityRegistry::new(&db_path);
+    let registry = payvand_storage::JsonFileIdentityRegistry::new(identity_registry_path_for(&db_path));
     let identity = payvand_application::RegisterIdentity { store: &registry }
         .execute(
             &id,
@@ -770,7 +777,7 @@ fn identity_register(args: &[String]) -> Result<String, String> {
 
 fn identity_list(args: &[String]) -> Result<String, String> {
     let db_path = PathBuf::from(require(args, "--db")?);
-    let registry = payvand_storage::JsonFileIdentityRegistry::new(&db_path);
+    let registry = payvand_storage::JsonFileIdentityRegistry::new(identity_registry_path_for(&db_path));
     let identities = payvand_application::ListIdentities { store: &registry }
         .execute()
         .map_err(|err| err.to_string())?;
@@ -792,7 +799,7 @@ fn identity_list(args: &[String]) -> Result<String, String> {
 fn identity_unregister(args: &[String]) -> Result<String, String> {
     let db_path = PathBuf::from(require(args, "--db")?);
     let id = require(args, "--id")?;
-    let registry = payvand_storage::JsonFileIdentityRegistry::new(&db_path);
+    let registry = payvand_storage::JsonFileIdentityRegistry::new(identity_registry_path_for(&db_path));
     payvand_application::RemoveIdentity { store: &registry }
         .execute(&id)
         .map_err(|err| err.to_string())?;

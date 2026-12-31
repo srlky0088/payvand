@@ -40,6 +40,14 @@ fn trust_path_for(db_path: &Path) -> PathBuf {
     PathBuf::from(os)
 }
 
+/// Identity-registry file for a `--db` path. It must be a file of its own:
+/// sharing the documents file made the registry overwrite the document list.
+fn identity_registry_path_for(db_path: &Path) -> PathBuf {
+    let mut os = db_path.as_os_str().to_owned();
+    os.push(".identities.json");
+    PathBuf::from(os)
+}
+
 /// A flat error type for orchestration failures. Every variant carries a
 /// human-readable Persian/English message only — never a secret, key
 /// bytes, or document body text.
@@ -296,7 +304,7 @@ impl Session {
     }
 
     fn identity_registry(&self) -> JsonFileIdentityRegistry {
-        JsonFileIdentityRegistry::new(&self.db_path)
+        JsonFileIdentityRegistry::new(identity_registry_path_for(&self.db_path))
     }
 
     /// A private directory beside the database that holds generated
@@ -872,6 +880,29 @@ mod tests {
         let dir = std::env::temp_dir().join(format!("payvand-svc-test-{}.json", std::process::id()));
         let _ = std::fs::remove_file(&dir);
         dir
+    }
+
+    #[cfg(feature = "signing")]
+    #[test]
+    fn identity_and_document_share_one_library() {
+        let db = tmp_db();
+        let session = Session::open(&db).expect("open");
+        session
+            .create_identity("id-test-1", "Test Signer", "pw-test-123")
+            .expect("create identity");
+        session
+            .create_document(
+                "doc-after-identity",
+                "After identity",
+                "",
+                "agreement",
+                "body",
+                &[("Test Signer".to_owned(), "signer".to_owned())],
+                None,
+            )
+            .expect("document must still be storable after an identity exists");
+        assert_eq!(session.list_identities().expect("identities").len(), 1);
+        assert_eq!(session.list_documents().expect("documents").len(), 1);
     }
 
     #[test]
