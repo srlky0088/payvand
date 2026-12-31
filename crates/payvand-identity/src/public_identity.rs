@@ -18,6 +18,7 @@
 use crate::adapter::Pkcs12Signer;
 use der::{Decode, Encode};
 use p256::ecdsa::{Signature, VerifyingKey, signature::hazmat::PrehashVerifier};
+use p256::pkcs8::DecodePublicKey;
 use payvand_crypto::{hex_decode, hex_lower, sha256_digest};
 use x509_cert::Certificate;
 
@@ -191,7 +192,8 @@ pub fn parse_and_verify(bytes: &[u8]) -> Result<PublicIdentity, PvidError> {
 
     let body = canonical_body(display_name, certificate_hex, identity_id);
     let signature_bytes = hex_decode(signature_hex).ok_or(PvidError::Malformed)?;
-    let signature = Signature::from_slice(&signature_bytes).map_err(|_| PvidError::BadSignature)?;
+    let signature =
+        Signature::try_from(signature_bytes.as_slice()).map_err(|_| PvidError::BadSignature)?;
     verifying_key
         .verify_prehash(&sha256_digest(&signed_message(&body)), &signature)
         .map_err(|_| PvidError::BadSignature)?;
