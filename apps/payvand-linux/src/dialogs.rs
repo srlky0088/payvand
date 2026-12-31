@@ -50,7 +50,7 @@ pub fn sign(ui: &Ui, doc: &DocumentDto) {
 
     // Input PDF: the latest signed output if any, otherwise the user picks one.
     let input = Rc::new(RefCell::new(ui.last_output.borrow().get(&doc.id).cloned()));
-    let input_label = widgets::text(&match input.borrow().as_ref() {
+    let input_label = widgets::hint(&match input.borrow().as_ref() {
         Some(path) => format!("ورودی (آخرین امضا): {}", path.display()),
         None => "ورودی: هنوز PDF ساخته نشده. ابتدا از صفحهٔ سند «خروجی PDF» را بزنید، سپس فایل را انتخاب کنید.".to_owned(),
     });
@@ -69,6 +69,7 @@ pub fn sign(ui: &Ui, doc: &DocumentDto) {
     identity_combo.set_active(Some(0));
     field(&grid, 5, "هویت امضا", &identity_combo);
     let order_warning = hint("");
+    order_warning.set_visible(false);
     wide(&grid, 6, &order_warning);
 
     let password = widgets::password_entry("رمز کلید (فقط برای همین امضا)");
@@ -113,7 +114,7 @@ pub fn sign(ui: &Ui, doc: &DocumentDto) {
             let chosen = identity_combo
                 .active_id()
                 .and_then(|id| identities.iter().find(|i| i.id == id.as_str()));
-            order_warning.set_text(&match chosen {
+            let warning = match chosen {
                 Some(identity) if !order.is_empty() && !order.contains(&identity.subject_name) => {
                     format!(
                         "هشدار: نام «{}» در ترتیب امضا نیست. نام هویت باید دقیقاً با یکی از امضاکنندگان یکی باشد.",
@@ -121,7 +122,9 @@ pub fn sign(ui: &Ui, doc: &DocumentDto) {
                     )
                 }
                 _ => String::new(),
-            });
+            };
+            order_warning.set_visible(!warning.is_empty());
+            order_warning.set_text(&warning);
         }
     };
     refresh_hash();
