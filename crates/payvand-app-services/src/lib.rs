@@ -877,7 +877,14 @@ mod tests {
     use std::io::Write as _;
 
     fn tmp_db() -> PathBuf {
-        let dir = std::env::temp_dir().join(format!("payvand-svc-test-{}.json", std::process::id()));
+        // Unique per call: tests run in parallel threads of one process, so
+        // a shared path let one test delete another test's store.
+        static NEXT: std::sync::atomic::AtomicUsize = std::sync::atomic::AtomicUsize::new(0);
+        let n = NEXT.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+        let dir = std::env::temp_dir().join(format!(
+            "payvand-svc-test-{}-{n}.json",
+            std::process::id()
+        ));
         let _ = std::fs::remove_file(&dir);
         dir
     }
