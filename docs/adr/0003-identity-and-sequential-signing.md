@@ -98,4 +98,5 @@ Interpretation note: the owner's answer "a combination where required" was appli
 - `.pvrq` and `.pvsig` (`crates/payvand-identity/src/signing_chain.rs`): canonical JSON with sorted keys and `author_signature_hex` / `signature_hex` as the last member. Domains: `payvand-pvrq-v1\0` and `payvand-pvsig-v1\0`.
 - Chain link: the first entry references SHA-256 of the request text; each later entry references SHA-256 of the previous entry text.
 - Verification rebuilds the canonical text from parsed fields and refuses any byte-level difference.
-- Not yet implemented: `.pvpack` container, PDF import and preview, PAdES incremental multi-signature, GUI, and cross-machine tests. These remain open.
+- `.pvpack` (`crates/payvand-identity/src/package.rs`): canonical JSON carrying the document hex, the request, the entries, and the `.pvid` texts. Decoding re-runs the full chain check, refuses unrelated identities, and refuses any non-canonical byte. Partial packages are accepted and report `complete: false`.
+- Not yet implemented: PDF import and preview in the GUI, PAdES incremental multi-signature, GUI for identity and signing, cross-machine tests, and the Windows and Android front ends.
