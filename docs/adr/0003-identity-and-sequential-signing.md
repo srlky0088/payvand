@@ -90,3 +90,12 @@ Interpretation note: the owner's answer "a combination where required" was appli
 - No new cryptographic primitive is implemented in this project.
 - New dependencies require an update to THIRD-PARTY-NOTICES.md and licensing analysis before they are added.
 - Implementation waits for approval of this ADR. Tests must cover: one-byte document change, signer reordering, signature removal and substitution, cross-request reuse, duplicate signers, unauthorised signers, malformed and oversized packages, and separate keystores acting as independent installations.
+
+## Implementation notes (2026-12-28, as built)
+
+- `identity_id` is derived: the first 128 bits of the certificate fingerprint, lower hex. This avoids a second stored value that could drift. It replaces the random ID in decision 2.
+- `.pvid` (`crates/payvand-identity/src/public_identity.rs`): canonical JSON with sorted keys; `self_signature_hex` is the last member; the signature covers `payvand-pvid-v1\0` followed by the body. The public key comes from the certificate DER, which is included in the file, and the fingerprint is SHA-256 of that DER (same as the existing signer fingerprint).
+- `.pvrq` and `.pvsig` (`crates/payvand-identity/src/signing_chain.rs`): canonical JSON with sorted keys and `author_signature_hex` / `signature_hex` as the last member. Domains: `payvand-pvrq-v1\0` and `payvand-pvsig-v1\0`.
+- Chain link: the first entry references SHA-256 of the request text; each later entry references SHA-256 of the previous entry text.
+- Verification rebuilds the canonical text from parsed fields and refuses any byte-level difference.
+- Not yet implemented: `.pvpack` container, PDF import and preview, PAdES incremental multi-signature, GUI, and cross-machine tests. These remain open.
