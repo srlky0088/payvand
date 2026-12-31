@@ -332,7 +332,14 @@ impl JsonFileDocumentStore {
             .unwrap_or_else(|| Path::new("."));
         std::fs::create_dir_all(parent)
             .map_err(|err| format!("cannot create metadata directory: {err}"))?;
-        let tmp_path = parent.join(format!(".payvand-metadata.{}.tmp", std::process::id()));
+        // Unique per call: threads of one process must not share a temp file,
+        // or one thread's rename moves another thread's pending write.
+        static NEXT_TMP: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
+        let unique = NEXT_TMP.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+        let tmp_path = parent.join(format!(
+            ".payvand-metadata.{}.{unique}.tmp",
+            std::process::id()
+        ));
         write_with_owner_only_permissions(&tmp_path, &text)?;
         if let Err(err) = std::fs::rename(&tmp_path, &self.path) {
             let _ = std::fs::remove_file(&tmp_path);
