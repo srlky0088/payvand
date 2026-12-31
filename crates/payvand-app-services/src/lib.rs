@@ -568,6 +568,7 @@ impl Session {
             .ok_or_else(|| AppError::Identity("کلید خصوصی در دسترس نیست".to_owned()))?;
         let p12_path = self.allocate_identity_p12_path(id)?;
         write_private_file(&p12_path, der)?;
+        self.remember_self(&created.signer, &created.summary.subject_name)?;
         let registered = RegisterIdentity { store: &self.identity_registry() }
             .execute(
                 id,

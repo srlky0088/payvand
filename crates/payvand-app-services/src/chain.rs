@@ -92,6 +92,27 @@ impl Session {
         path
     }
 
+    /// Directory holding this installation's own public identity, so that
+    /// verification and signing can name the local author without a passphrase:
+    /// `<db>.self/<fingerprint>.pvid`. Removed on reset.
+    fn self_dir(&self) -> PathBuf {
+        let mut path = self.db_path().to_path_buf();
+        path.set_extension("self");
+        path
+    }
+
+    /// Record the public identity of a freshly created local identity.
+    pub(crate) fn remember_self(&self, signer: &Pkcs12Signer, name: &str) -> Result<(), AppError> {
+        let text = export(signer, name).map_err(identity_error)?;
+        let dir = self.self_dir();
+        std::fs::create_dir_all(&dir)
+            .map_err(|err| AppError::Io(format!("{}: {err}", dir.display())))?;
+        let fingerprint = payvand_crypto::hex_lower(signer.fingerprint());
+        let target = dir.join(format!("{fingerprint}.pvid"));
+        std::fs::write(&target, text.as_bytes())
+            .map_err(|err| AppError::Io(format!("{}: {err}", target.display())))
+    }
+
     /// Unlock the local identity with its passphrase. The keystore is read
     /// from the registry; the passphrase is used only for this call.
     fn unlock_local(
@@ -124,7 +145,10 @@ impl Session {
         if !is_fingerprint(fingerprint_hex) {
             return Err(AppError::Identity("اثرانگشت نامعتبر است".to_owned()));
         }
-        let path = self.people_dir().join(format!("{fingerprint_hex}.pvid"));
+        let mut path = self.people_dir().join(format!("{fingerprint_hex}.pvid"));
+        if !path.exists() {
+            path = self.self_dir().join(format!("{fingerprint_hex}.pvid"));
+        }
         let bytes = read_bounded_pdf(&path)?;
         let public = parse_and_verify(&bytes).map_err(identity_error)?;
         let text = String::from_utf8(bytes)
@@ -349,6 +373,8 @@ impl Session {
             // The keystore is the identity; removing it is the reset itself.
             let _ = std::fs::remove_file(&identity.p12_path);
         }
+        // The recorded public identity goes with it.
+        let _ = std::fs::remove_dir_all(self.self_dir());
         Ok(identities.len())
     }
 }
