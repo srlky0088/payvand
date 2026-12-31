@@ -54,6 +54,12 @@ jobs:
           set -o pipefail
           cargo test -p payvand-identity --features rustcrypto --locked 2>&1 | tee test-identity.log
 
+      - name: Test PAdES engine (single and sequential second signer, tamper)
+        shell: bash
+        run: |
+          set -o pipefail
+          cargo test -p payvand-pdf --features pdf-signer --locked 2>&1 | tee test-pades.log
+
       - name: Report failure log to commit
         if: failure()
         env:
