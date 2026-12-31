@@ -72,10 +72,10 @@ done
 # agreement into the (empty) temporary library, so the signing dialog has
 # real content.
 for DLG in new-identity add-trust sign; do
-  dbus-run-session -- "$BIN" --db "$DB" --seed-demo --dialog "$DLG" --exit-after-ms 7000 \
+  dbus-run-session -- "$BIN" --db "$DB" --seed-demo --dialog "$DLG" --exit-after-ms 12000 \
     >/dev/null 2>"$OUT/dialog-$DLG-stderr.txt" &
   DWRAP=$!
-  sleep 3.5
+  sleep 8
   import -window root "$OUT/dialog-$DLG.png" || true
   wait "$DWRAP" || true
 done

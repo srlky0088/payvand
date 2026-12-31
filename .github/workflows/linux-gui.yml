@@ -157,6 +157,7 @@ jobs:
             cp "$EVIDENCE/smoke/page-"*.png "$EVIDENCE/pages/" 2>/dev/null || true
             cp "$EVIDENCE/smoke/page-"*-stderr.txt "$EVIDENCE/pages/" 2>/dev/null || true
             cp "$EVIDENCE/smoke/dialog-"*.png "$EVIDENCE/pages/" 2>/dev/null || true
+            cp "$EVIDENCE/smoke/dialog-"*-stderr.txt "$EVIDENCE/pages/" 2>/dev/null || true
             cp "$EVIDENCE/smoke/result.txt" "$EVIDENCE/smoke-result.txt" 2>/dev/null || true
             cp "$EVIDENCE/smoke/fonts-persian.txt" "$EVIDENCE/" 2>/dev/null || true
             cp "$EVIDENCE/smoke/app-stderr.txt" "$EVIDENCE/smoke-stderr.txt" 2>/dev/null || true
