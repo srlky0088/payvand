@@ -930,7 +930,6 @@ fn role_from_key(key: &str) -> Result<ParticipantRole, String> {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use std::io::Write as _;
 
     #[test]
     fn imported_pdf_is_managed_copy_with_recorded_hash() {

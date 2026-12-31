@@ -221,10 +221,14 @@ impl Session {
         let mut signers = Vec::with_capacity(signer_fingerprints.len());
         let mut identity_texts = vec![author_text];
         for fingerprint in signer_fingerprints {
-            let (person, text) = self.load_person(fingerprint)?;
-            if person.fingerprint != author.fingerprint {
-                identity_texts.push(text);
+            // The author is one of the signers: use this installation's own
+            // identity, which is not stored in the people directory.
+            if *fingerprint == payvand_crypto::hex_lower(&author.fingerprint) {
+                signers.push(author.clone());
+                continue;
             }
+            let (person, text) = self.load_person(fingerprint)?;
+            identity_texts.push(text);
             signers.push(person);
         }
 
