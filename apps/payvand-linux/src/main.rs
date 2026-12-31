@@ -360,10 +360,11 @@ fn build_window(
     if let Some(page) = page {
         ui.show(page);
     }
+    window.present();
+    // Open after the main window is mapped, so the dialog stacks on top.
     if let Some(name) = dialog {
         open_dialog_for_test(&ui, name);
     }
-    window.present();
 
     if let Some(ms) = exit_after_ms {
         let app = app.clone();
