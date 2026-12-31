@@ -40,6 +40,11 @@ fn trust_path_for(db_path: &Path) -> PathBuf {
     PathBuf::from(os)
 }
 
+#[cfg(feature = "signing")]
+mod chain;
+#[cfg(feature = "signing")]
+pub use chain::{PackageReportDto, PackageSignerDto, PublicIdentityDto};
+
 /// Managed copies of imported PDFs: `<db>.documents/<sha256>.pdf`.
 fn documents_dir_for(db_path: &Path) -> PathBuf {
     let mut os = db_path.as_os_str().to_owned();
@@ -542,6 +547,13 @@ impl Session {
         name: &str,
         password: &str,
     ) -> Result<IdentityDto, AppError> {
+        // One local identity per installation (ADR-0003, decision 1).
+        if !self.list_identities()?.is_empty() {
+            return Err(AppError::Identity(
+                "این نصب یک هویت محلی دارد. برای ساخت هویت جدید ابتدا هویت فعلی را بازنشانی کنید."
+                    .to_owned(),
+            ));
+        }
         let secret = SecretPassword::from_text(password);
         let created = payvand_identity::adapter::create_identity(
             id,
