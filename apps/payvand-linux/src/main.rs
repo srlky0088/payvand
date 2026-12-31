@@ -71,10 +71,10 @@ const NAV: &[(&str, &str, &str)] = &[
     ("home", "خانه", "go-home-symbolic"),
     ("documents", "اسناد", "folder-documents-symbolic"),
     ("templates", "الگوها", "view-grid-symbolic"),
-    ("identities", "هویت‌های امضا", "avatar-default-symbolic"),
-    ("trust", "فهرست اعتماد", "security-high-symbolic"),
-    ("verify", "بررسی و شواهد", "emblem-default-symbolic"),
-    ("help", "راهنما", "help-about-symbolic"),
+    ("identities", "هویت‌های امضا", "dialog-password-symbolic"),
+    ("trust", "فهرست اعتماد", "emblem-shared-symbolic"),
+    ("verify", "بررسی و شواهد", "emblem-ok-symbolic"),
+    ("help", "راهنما", "dialog-information-symbolic"),
 ];
 
 const STYLE: &str = include_str!("style.css");

@@ -59,7 +59,7 @@ set -e
 
 # Per-page captures: each page starts the app directly on that page, so every
 # screen is inspected visually (RTL layout, labels, guidance text).
-for PAGE in help documents templates identities trust new verify; do
+for PAGE in home help documents templates identities trust new verify; do
   dbus-run-session -- "$BIN" --db "$DB" --page "$PAGE" --exit-after-ms 6000 \
     >/dev/null 2>"$OUT/page-$PAGE-stderr.txt" &
   PWRAP=$!
