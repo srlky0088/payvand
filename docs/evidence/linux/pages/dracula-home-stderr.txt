@@ -1,14 +1,14 @@
 libEGL warning: DRI3 error: Could not get DRI3 device
 libEGL warning: Ensure your X server supports DRI3 to get accelerated rendering
 
-(payvand:8918): Gtk-WARNING **: 15:02:11.405: Theme parser error: gtk.css:1137:15-19: Expected a valid color.
+(payvand:8769): Gtk-WARNING **: 15:14:07.816: Theme parser error: gtk.css:1137:15-19: Expected a valid color.
 
-(payvand:8918): Gtk-WARNING **: 15:02:11.405: Theme parser error: gtk.css:1137:15-19: Junk at end of value for background
+(payvand:8769): Gtk-WARNING **: 15:14:07.816: Theme parser error: gtk.css:1137:15-19: Junk at end of value for background
 
-(payvand:8918): Gtk-WARNING **: 15:02:11.405: Theme parser error: gtk.css:1144:21-25: Expected a valid color.
+(payvand:8769): Gtk-WARNING **: 15:14:07.816: Theme parser error: gtk.css:1144:21-25: Expected a valid color.
 
-(payvand:8918): Gtk-WARNING **: 15:02:11.405: Theme parser error: gtk.css:1146:25-29: Junk at end of value for box-shadow
+(payvand:8769): Gtk-WARNING **: 15:14:07.816: Theme parser error: gtk.css:1146:25-29: Junk at end of value for box-shadow
 
-(payvand:8918): Gtk-WARNING **: 15:02:11.405: Theme parser error: gtk.css:1147:21-25: Expected a valid color.
+(payvand:8769): Gtk-WARNING **: 15:14:07.816: Theme parser error: gtk.css:1147:21-25: Expected a valid color.
 
-(payvand:8918): Gtk-WARNING **: 15:02:11.428: Unable to acquire the address of the accessibility bus: GDBus.Error:org.freedesktop.DBus.Error.ServiceUnknown: The name org.a11y.Bus was not provided by any .service files. If you are attempting to run GTK without a11y support, GTK_A11Y should be set to 'none'.
+(payvand:8769): Gtk-WARNING **: 15:14:07.833: Unable to acquire the address of the accessibility bus: GDBus.Error:org.freedesktop.DBus.Error.ServiceUnknown: The name org.a11y.Bus was not provided by any .service files. If you are attempting to run GTK without a11y support, GTK_A11Y should be set to 'none'.
