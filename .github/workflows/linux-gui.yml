@@ -140,6 +140,21 @@ jobs:
           desktop-file-validate "/tmp/payvand-install/$PKG/share/applications/ir.payvand.Payvand.desktop"
           "/tmp/payvand-install/$PKG/bin/payvand" --version | tee "$EVIDENCE/install-version.txt"
 
+      - name: Fetch pinned Dracula GTK theme (test fixture, not shipped)
+        shell: bash
+        run: |
+          set -euo pipefail
+          SHA=71640b9456110f3bac2130d0b387a3154a9fb4d2
+          curl -fsSL "https://codeload.github.com/dracula/gtk/tar.gz/${SHA}" -o /tmp/dracula.tgz
+          sha256sum /tmp/dracula.tgz | tee "$EVIDENCE/dracula-theme-archive.sha256"
+          mkdir -p /tmp/dracula-src "$HOME/.themes"
+          tar -xzf /tmp/dracula.tgz -C /tmp/dracula-src
+          SRC="$(ls -d /tmp/dracula-src/*)"
+          rm -rf "$HOME/.themes/Dracula"
+          cp -r "$SRC" "$HOME/.themes/Dracula"
+          test -f "$HOME/.themes/Dracula/gtk-4.0/gtk.css"
+          echo "dracula commit: $SHA" | tee -a "$EVIDENCE/dracula-theme-archive.sha256"
+
       - name: Headless GUI smoke test on the extracted package (Xvfb, X11)
         shell: bash
         run: |
@@ -159,6 +174,8 @@ jobs:
             cp "$EVIDENCE/smoke/dialog-"*.png "$EVIDENCE/pages/" 2>/dev/null || true
             cp "$EVIDENCE/smoke/dialog-"*-stderr.txt "$EVIDENCE/pages/" 2>/dev/null || true
             cp "$EVIDENCE/smoke/dark-"*.png "$EVIDENCE/pages/" 2>/dev/null || true
+            cp "$EVIDENCE/smoke/dracula-"*.png "$EVIDENCE/pages/" 2>/dev/null || true
+            cp "$EVIDENCE/smoke/dracula-"*-stderr.txt "$EVIDENCE/pages/" 2>/dev/null || true
             cp "$EVIDENCE/smoke/result.txt" "$EVIDENCE/smoke-result.txt" 2>/dev/null || true
             cp "$EVIDENCE/smoke/fonts-persian.txt" "$EVIDENCE/" 2>/dev/null || true
             cp "$EVIDENCE/smoke/app-stderr.txt" "$EVIDENCE/smoke-stderr.txt" 2>/dev/null || true

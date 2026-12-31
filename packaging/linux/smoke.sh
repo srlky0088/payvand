@@ -97,6 +97,27 @@ sleep 8
 import -window root "$OUT/dark-dialog-sign.png" || true
 wait "$KWRAP" || true
 
+# Dracula captures: the theme the user reported as unreadable on Mabox.
+# The theme is fetched and pinned by the workflow into ~/.themes/Dracula.
+if [ -d "$HOME/.themes/Dracula/gtk-4.0" ]; then
+  for PAGE in home identities; do
+    GTK_THEME=Dracula dbus-run-session -- "$BIN" --db "$DB" --page "$PAGE" --exit-after-ms 6000 \
+      >/dev/null 2>"$OUT/dracula-$PAGE-stderr.txt" &
+    DWRAP=$!
+    sleep 4
+    import -window root "$OUT/dracula-$PAGE.png" || true
+    wait "$DWRAP" || true
+  done
+  GTK_THEME=Dracula dbus-run-session -- "$BIN" --db "$DB" --seed-demo --dialog sign --exit-after-ms 12000 \
+    >/dev/null 2>"$OUT/dracula-sign-stderr.txt" &
+  DWRAP=$!
+  sleep 8
+  import -window root "$OUT/dracula-dialog-sign.png" || true
+  wait "$DWRAP" || true
+else
+  echo "Dracula theme not installed; Dracula captures skipped" | tee -a "$OUT/result.txt"
+fi
+
 if grep -E "Gtk-(CRITICAL|ERROR)|panicked" "$OUT/app-stderr.txt" >/dev/null; then
   echo "GTK critical errors found:" | tee -a "$OUT/result.txt"
   grep -E "Gtk-(CRITICAL|ERROR)|panicked" "$OUT/app-stderr.txt" | tee -a "$OUT/result.txt"
