@@ -31,6 +31,10 @@ struct Args {
     exit_after_ms: Option<u64>,
     /// Page to show at startup (used by CI to capture each screen).
     page: Option<String>,
+    /// Dialog to open at startup (CI screenshots): new-identity, add-trust, sign.
+    dialog: Option<String>,
+    /// Create a demo identity and document in an empty library (CI only).
+    seed_demo: bool,
 }
 
 fn default_db_path() -> PathBuf {
@@ -46,6 +50,8 @@ fn parse_args() -> Args {
     let mut db = default_db_path();
     let mut exit_after_ms = None;
     let mut page = None;
+    let mut dialog = None;
+    let mut seed_demo = false;
     let mut iter = std::env::args().skip(1);
     while let Some(arg) = iter.next() {
         match arg.as_str() {
@@ -56,6 +62,8 @@ fn parse_args() -> Args {
             }
             "--exit-after-ms" => exit_after_ms = iter.next().and_then(|v| v.parse().ok()),
             "--page" => page = iter.next(),
+            "--dialog" => dialog = iter.next(),
+            "--seed-demo" => seed_demo = true,
             _ => {}
         }
     }
@@ -63,6 +71,8 @@ fn parse_args() -> Args {
         db,
         exit_after_ms,
         page,
+        dialog,
+        seed_demo,
     }
 }
 
@@ -122,7 +132,11 @@ fn main() -> glib::ExitCode {
         .build();
     let exit_after_ms = args.exit_after_ms;
     let page = args.page.clone();
-    app.connect_activate(move |app| build_window(app, &session, exit_after_ms, page.as_deref()));
+    let dialog = args.dialog.clone();
+    let seed_demo = args.seed_demo;
+    app.connect_activate(move |app| {
+        build_window(app, &session, exit_after_ms, page.as_deref(), dialog.as_deref(), seed_demo)
+    });
     app.run_with_args::<&str>(&["payvand"])
 }
 
@@ -189,7 +203,14 @@ impl Ui {
     }
 }
 
-fn build_window(app: &gtk::Application, session: &Session, exit_after_ms: Option<u64>, page: Option<&str>) {
+fn build_window(
+    app: &gtk::Application,
+    session: &Session,
+    exit_after_ms: Option<u64>,
+    page: Option<&str>,
+    dialog: Option<&str>,
+    seed_demo: bool,
+) {
     let window = gtk::ApplicationWindow::builder()
         .application(app)
         .title("پیوند")
@@ -330,17 +351,62 @@ fn build_window(app: &gtk::Application, session: &Session, exit_after_ms: Option
     let ui_nav = ui.clone();
     stack.connect_visible_child_name_notify(move |_| ui_nav.refresh_lists());
 
+    if seed_demo {
+        seed_demo_library(&ui.session);
+    }
     ui.refresh_lists();
     ui.set_status("آماده است. برای شروع، «راهنما» را ببینید.");
 
     if let Some(page) = page {
         ui.show(page);
     }
+    if let Some(name) = dialog {
+        open_dialog_for_test(&ui, name);
+    }
     window.present();
 
     if let Some(ms) = exit_after_ms {
         let app = app.clone();
         glib::timeout_add_local_once(Duration::from_millis(ms), move || app.quit());
+    }
+}
+
+/// CI helper: one demo signer identity and one two-signer agreement, so the
+/// signing dialog has real content to show. Runs only on an empty library.
+fn seed_demo_library(session: &Session) {
+    let Ok(docs) = session.list_documents() else { return };
+    if !docs.is_empty() {
+        return;
+    }
+    let _ = session.create_identity("demo-identity", "Ali Rezaei", "demo-pass-2026");
+    let _ = session.create_document(
+        "demo-agreement",
+        "قرارداد همکاری نمونه",
+        "همکاری در توسعهٔ نرم‌افزار",
+        "agreement",
+        "طرفین متعهد می‌شوند کار مشترک را طبق شرایط زیر انجام دهند.",
+        &[
+            ("Ali Rezaei".to_owned(), "signer".to_owned()),
+            ("Sara Ahmadi".to_owned(), "signer".to_owned()),
+            ("Reza Karimi".to_owned(), "witness".to_owned()),
+        ],
+        Some(("1200".to_owned(), "EUR".to_owned(), "پرداخت در ۳۰ روز".to_owned())),
+    );
+    let _ = session.add_trusted_contact(&"a".repeat(64), "Sara Ahmadi", "نمونه");
+}
+
+/// Open one dialog directly (used by CI screenshots).
+fn open_dialog_for_test(ui: &Ui, name: &str) {
+    match name {
+        "new-identity" => dialogs::new_identity(ui),
+        "add-trust" => dialogs::add_trust(ui),
+        "sign" => {
+            if let Some(doc) = ui.session.list_documents().ok().and_then(|d| d.into_iter().next()) {
+                *ui.selected_doc.borrow_mut() = Some(doc.id.clone());
+                dialogs::sign(ui, &doc);
+            }
+        }
+        _ => {}
     }
 }
 

@@ -68,6 +68,18 @@ for PAGE in home help documents templates identities trust new verify; do
   wait "$PWRAP" || true
 done
 
+# Dialog captures. The first run seeds a demo identity and a two-signer
+# agreement into the (empty) temporary library, so the signing dialog has
+# real content.
+for DLG in new-identity add-trust sign; do
+  dbus-run-session -- "$BIN" --db "$DB" --seed-demo --dialog "$DLG" --exit-after-ms 7000 \
+    >/dev/null 2>"$OUT/dialog-$DLG-stderr.txt" &
+  DWRAP=$!
+  sleep 3.5
+  import -window root "$OUT/dialog-$DLG.png" || true
+  wait "$DWRAP" || true
+done
+
 if grep -E "Gtk-(CRITICAL|ERROR)|panicked" "$OUT/app-stderr.txt" >/dev/null; then
   echo "GTK critical errors found:" | tee -a "$OUT/result.txt"
   grep -E "Gtk-(CRITICAL|ERROR)|panicked" "$OUT/app-stderr.txt" | tee -a "$OUT/result.txt"
