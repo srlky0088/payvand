@@ -29,9 +29,12 @@ pub fn text(content: &str) -> gtk::Label {
     label
 }
 
-/// Dimmed explanatory paragraph shown under a page heading.
+/// Dimmed explanatory paragraph. Not selectable, so it never shows a
+/// text-selection highlight inside forms.
 pub fn hint(content: &str) -> gtk::Label {
-    let label = text(content);
+    let label = gtk::Label::new(Some(content));
+    rtl_label(&label);
+    label.set_wrap(true);
     label.add_css_class("dim-label");
     label
 }
@@ -107,35 +110,42 @@ pub fn clear_list(list: &gtk::ListBox) {
     }
 }
 
-/// Modal dialog transient for `parent`, with a padded grid body.
+/// Modal dialog transient for `parent`, with a padded single-column body.
+/// Form rows are addressed by a logical index: each row uses two grid rows
+/// (caption, then field), so callers only pass distinct indices.
 pub fn dialog(parent: &impl IsA<gtk::Window>, title: &str) -> (gtk::Window, gtk::Grid) {
     let window = gtk::Window::builder()
         .title(title)
         .transient_for(parent)
         .modal(true)
-        .default_width(560)
+        .default_width(540)
         .build();
     window.set_direction(gtk::TextDirection::Rtl);
+    window.add_css_class("dialog-window");
     let grid = gtk::Grid::new();
-    grid.set_row_spacing(8);
-    grid.set_column_spacing(12);
-    pad(&grid, 18);
+    grid.set_row_spacing(10);
+    grid.set_column_spacing(0);
+    grid.add_css_class("dialog-body");
+    pad(&grid, 22);
     window.set_child(Some(&grid));
     (window, grid)
 }
 
-/// Add a labelled form row: label on the start side, field on the end side.
+/// Labelled form row: caption above the field, both full width.
 pub fn field(grid: &gtk::Grid, row: i32, label: &str, widget: &impl IsA<gtk::Widget>) {
     let caption = gtk::Label::new(Some(label));
-    caption.set_halign(gtk::Align::Start);
-    grid.attach(&caption, 1, row, 1, 1);
+    caption.set_halign(gtk::Align::Fill);
+    caption.set_xalign(1.0);
+    caption.add_css_class("field-label");
+    grid.attach(&caption, 0, row * 2, 1, 1);
     widget.set_hexpand(true);
-    grid.attach(widget, 0, row, 1, 1);
+    grid.attach(widget, 0, row * 2 + 1, 1, 1);
 }
 
-/// Full-width widget spanning both columns.
+/// Full-width widget (one grid row per logical index).
 pub fn wide(grid: &gtk::Grid, row: i32, widget: &impl IsA<gtk::Widget>) {
-    grid.attach(widget, 0, row, 2, 1);
+    widget.set_hexpand(true);
+    grid.attach(widget, 0, row * 2, 1, 1);
 }
 
 pub fn entry(placeholder: &str) -> gtk::Entry {

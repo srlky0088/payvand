@@ -137,3 +137,21 @@ textview text {
 .dim-label {
   color: #6b7785;
 }
+
+/* Dialogs: a single padded column with captions above fields. */
+window.dialog-window {
+  background-color: #f7f8fa;
+}
+
+.field-label {
+  color: #33414f;
+  font-weight: 600;
+  font-size: 13px;
+  margin-top: 4px;
+}
+
+.dialog-body entry,
+.dialog-body passwordentry,
+.dialog-body combobox button {
+  min-height: 36px;
+}
