@@ -27,6 +27,7 @@ rustcrypto = [
     "dep:rcgen",
     "dep:der",
     "dep:p256",
+    "dep:serde_json",
     "payvand-crypto/sha256",
 ]
 # Marker feature documenting that legacy PBE *parsing* is best-effort
@@ -57,6 +58,8 @@ rcgen = { version = "0.14", optional = true }
 # the patched pkcs12/cms types target (see root `[patch]` note).
 der = { version = "=0.8.1", optional = true }
 p256 = { version = "0.13", features = ["pkcs8"], optional = true }
+# Strict parsing of `.pvid` public identity files (MIT/Apache-2.0, already in the tree).
+serde_json = { version = "1", optional = true }
 
 [lints]
 workspace = true

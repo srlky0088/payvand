@@ -112,6 +112,20 @@ impl Pkcs12Signer {
     pub fn fingerprint(&self) -> &[u8; 32] {
         &self.fingerprint
     }
+
+    /// DER certificate bytes (public).
+    #[must_use]
+    pub fn certificate_der_bytes(&self) -> &[u8] {
+        &self.certificate_der
+    }
+
+    /// `ECDSA` P-256 / SHA-256 signature over `message` with the identity key.
+    ///
+    /// # Errors
+    /// [`SignerError::SigningFailed`] when the primitive fails.
+    pub fn sign_sha256_message(&self, message: &[u8]) -> Result<Vec<u8>, SignerError> {
+        self.sign_digest_sha256(&sha256_digest(message))
+    }
 }
 
 impl fmt::Debug for Pkcs12Signer {
