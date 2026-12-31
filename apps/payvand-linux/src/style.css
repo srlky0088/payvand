@@ -1,14 +1,15 @@
-/* Payvand visual theme. Static styling only (ADR-0002): colours, spacing,
-   radius and typography on top of the system GTK 4 theme. */
+/* Payvand visual theme (ADR-0002: static styling only). Colours use the
+   standard GTK named colours, so the active theme (light or dark) decides the
+   palette; nothing here hard-codes a background. */
 
 window {
-  background-color: @app_bg;
-  color: @app_fg;
+  background-color: @window_bg_color;
+  color: @window_fg_color;
 }
 
 headerbar {
-  background: @app_surface;
-  border-bottom: 1px solid alpha(@app_fg, 0.12);
+  background: @card_bg_color;
+  border-bottom: 1px solid alpha(@window_fg_color, 0.12);
   box-shadow: none;
   min-height: 46px;
 }
@@ -16,17 +17,17 @@ headerbar {
 .app-title {
   font-weight: 700;
   font-size: 15px;
-  color: @app_fg;
+  color: @window_fg_color;
 }
 
 .sidebar {
-  background: @app_surface;
-  border-left: 1px solid alpha(@app_fg, 0.12);
+  background: @card_bg_color;
+  border-left: 1px solid alpha(@window_fg_color, 0.12);
   padding: 10px 6px;
 }
 
 .sidebar-brand {
-  color: alpha(@app_fg, 0.6);
+  color: alpha(@window_fg_color, 0.6);
   font-size: 12px;
   padding: 4px 12px 10px 12px;
 }
@@ -39,42 +40,42 @@ headerbar {
   border-radius: 10px;
   margin: 2px 4px;
   min-height: 34px;
-  color: @app_fg;
+  color: @window_fg_color;
 }
 
 .nav row:hover {
-  background: alpha(@app_fg, 0.07);
+  background: alpha(@window_fg_color, 0.07);
 }
 
 .nav row:selected {
-  background: alpha(@app_accent, 0.22);
-  color: @app_fg;
+  background: alpha(@accent_bg_color, 0.22);
+  color: @window_fg_color;
   font-weight: 700;
 }
 
 .status-bar {
-  background: @app_surface;
-  border-top: 1px solid alpha(@app_fg, 0.12);
+  background: @card_bg_color;
+  border-top: 1px solid alpha(@window_fg_color, 0.12);
   padding: 8px 16px;
-  color: alpha(@app_fg, 0.75);
+  color: alpha(@window_fg_color, 0.75);
   font-size: 13px;
 }
 
 .title-2 {
   font-size: 22px;
   font-weight: 700;
-  color: @app_fg;
+  color: @window_fg_color;
 }
 
 .hero-title {
   font-size: 26px;
   font-weight: 800;
-  color: @app_fg;
+  color: @window_fg_color;
 }
 
 .stat-card {
-  background: @app_surface;
-  border: 1px solid alpha(@app_fg, 0.12);
+  background: @card_bg_color;
+  border: 1px solid alpha(@window_fg_color, 0.12);
   border-radius: 14px;
   padding: 18px 20px;
 }
@@ -82,12 +83,12 @@ headerbar {
 .stat-value {
   font-size: 32px;
   font-weight: 800;
-  color: @app_accent;
+  color: @accent_bg_color;
 }
 
 .step-badge {
-  background: alpha(@app_accent, 0.22);
-  color: @app_accent;
+  background: alpha(@accent_bg_color, 0.22);
+  color: @accent_bg_color;
   border-radius: 999px;
   min-width: 26px;
   min-height: 26px;
@@ -95,15 +96,15 @@ headerbar {
 }
 
 .card {
-  background: @app_surface;
-  border: 1px solid alpha(@app_fg, 0.12);
+  background: @card_bg_color;
+  border: 1px solid alpha(@window_fg_color, 0.12);
   border-radius: 14px;
   padding: 18px 20px;
 }
 
 .boxed-list {
-  background: @app_surface;
-  border: 1px solid alpha(@app_fg, 0.12);
+  background: @card_bg_color;
+  border: 1px solid alpha(@window_fg_color, 0.12);
   border-radius: 14px;
 }
 
@@ -128,21 +129,21 @@ entry, textview, combobox button, spinbutton {
 }
 
 textview text {
-  background: @app_surface;
-  color: @app_fg;
+  background: @card_bg_color;
+  color: @window_fg_color;
 }
 
 .dim-label {
-  color: alpha(@app_fg, 0.62);
+  color: alpha(@window_fg_color, 0.62);
 }
 
 /* Dialogs: a single padded column with captions above fields. */
 window.dialog-window {
-  background-color: @app_bg;
+  background-color: @window_bg_color;
 }
 
 .field-label {
-  color: @app_fg;
+  color: @window_fg_color;
   font-weight: 600;
   font-size: 13px;
   margin-top: 4px;
