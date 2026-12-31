@@ -1,6 +1,6 @@
-unstripped_bytes=7310504
-stripped_bytes=7310496
+unstripped_bytes=7311080
+stripped_bytes=7311072
 rustc=rustc 1.101.0 (4fe83d837 2026-12-22)
 gtk4=4.14.5
-tar_zst_bytes=2477256
-payload_bytes=7547236
+tar_zst_bytes=2477692
+payload_bytes=7547812
