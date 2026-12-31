@@ -274,6 +274,7 @@ impl Verify {
 // ---------------------------------------------------------------------------
 
 pub fn build_all(ui: &Ui) {
+    ui.stack.add_titled(&home_page(ui), Some("home"), "خانه");
     ui.stack.add_titled(&help_page(ui), Some("help"), "راهنما");
     ui.stack.add_titled(&documents_page(ui), Some("documents"), "اسناد");
     ui.stack.add_titled(&detail_page(ui), Some("detail"), "جزئیات سند");
@@ -282,6 +283,86 @@ pub fn build_all(ui: &Ui) {
     ui.stack.add_titled(&identities_page(ui), Some("identities"), "هویت‌های امضا");
     ui.stack.add_titled(&trust_page(ui), Some("trust"), "فهرست اعتماد");
     ui.stack.add_titled(&verify_page(ui), Some("verify"), "بررسی و شواهد");
+}
+
+/// Landing page: counters, the main actions, and a three-step start.
+fn home_page(ui: &Ui) -> gtk::Box {
+    let page = page_box();
+    page.add_css_class("home");
+    let hero = gtk::Box::new(gtk::Orientation::Vertical, 4);
+    hero.set_direction(gtk::TextDirection::Rtl);
+    let greeting = heading("خوش آمدید");
+    greeting.add_css_class("hero-title");
+    hero.append(&greeting);
+    hero.append(&hint(
+        "اسناد PDF فارسی را روی همین رایانه بسازید، امضا کنید و بررسی کنید. داده‌ها روی دستگاه شما می‌مانند.",
+    ));
+    page.append(&hero);
+
+    let stats = row_box();
+    let captions = ["سند", "هویت امضا", "مخاطب مورداعتماد"];
+    for (label, caption) in ui.stat_values.iter().zip(captions) {
+        let card = gtk::Box::new(gtk::Orientation::Vertical, 4);
+        card.add_css_class("stat-card");
+        card.set_direction(gtk::TextDirection::Rtl);
+        card.set_hexpand(true);
+        label.add_css_class("stat-value");
+        label.set_halign(gtk::Align::Fill);
+        let name = hint(caption);
+        name.set_xalign(1.0);
+        card.append(label);
+        card.append(&name);
+        stats.append(&card);
+    }
+    page.append(&stats);
+
+    let actions = row_box();
+    let new_doc = button("سند جدید", true);
+    let sign = button("امضای سند", false);
+    let verify = button("بررسی PDF", false);
+    let identity = button("ساخت هویت امضا", false);
+    for widget in [&new_doc, &sign, &verify, &identity] {
+        actions.append(widget);
+    }
+    page.append(&actions);
+    let go = |btn: &gtk::Button, target: &'static str| {
+        let ui = ui.clone();
+        btn.connect_clicked(move |_| {
+            if target == "new" {
+                ui.form.clear();
+            }
+            ui.show(target);
+        });
+    };
+    go(&new_doc, "new");
+    go(&sign, "documents");
+    go(&verify, "verify");
+    go(&identity, "identities");
+
+    let steps = gtk::Box::new(gtk::Orientation::Vertical, 8);
+    steps.add_css_class("card");
+    steps.set_direction(gtk::TextDirection::Rtl);
+    steps.append(&heading("شروع کار"));
+    for (number, line) in [
+        ("۱", "یک هویت امضا بسازید یا فایل PKCS#12 خود را وارد کنید."),
+        ("۲", "سند را بنویسید و طرف‌های امضاکننده را اضافه کنید."),
+        ("۳", "پس از امضای همه، PDF را بررسی کنید یا بسته شواهد بسازید."),
+    ] {
+        let row = row_box();
+        let badge = gtk::Label::new(Some(number));
+        badge.add_css_class("step-badge");
+        let text_label = text(line);
+        text_label.set_hexpand(true);
+        row.append(&badge);
+        row.append(&text_label);
+        steps.append(&row);
+    }
+    page.append(&steps);
+
+    let scroller = scrolled(&page);
+    let outer = page_box();
+    outer.append(&scroller);
+    outer
 }
 
 fn help_page(ui: &Ui) -> gtk::Box {

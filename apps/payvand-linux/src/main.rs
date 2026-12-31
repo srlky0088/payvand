@@ -66,6 +66,43 @@ fn parse_args() -> Args {
     }
 }
 
+/// Sidebar entries: (stack page name, label, icon).
+const NAV: &[(&str, &str, &str)] = &[
+    ("home", "خانه", "go-home-symbolic"),
+    ("documents", "اسناد", "folder-documents-symbolic"),
+    ("templates", "الگوها", "view-grid-symbolic"),
+    ("identities", "هویت‌های امضا", "avatar-default-symbolic"),
+    ("trust", "فهرست اعتماد", "security-high-symbolic"),
+    ("verify", "بررسی و شواهد", "emblem-default-symbolic"),
+    ("help", "راهنما", "help-about-symbolic"),
+];
+
+const STYLE: &str = include_str!("style.css");
+
+fn install_style() {
+    let provider = gtk::CssProvider::new();
+    provider.load_from_string(STYLE);
+    if let Some(display) = gtk::gdk::Display::default() {
+        gtk::style_context_add_provider_for_display(
+            &display,
+            &provider,
+            gtk::STYLE_PROVIDER_PRIORITY_APPLICATION,
+        );
+    }
+}
+
+/// Refresh the home-page counters from the loaded lists.
+pub fn update_stats(ui: &Ui) {
+    let counts = [
+        ui.doc_items.borrow().len(),
+        ui.identity_items.borrow().len(),
+        ui.trust_items.borrow().len(),
+    ];
+    for (label, count) in ui.stat_values.iter().zip(counts) {
+        label.set_text(&count.to_string());
+    }
+}
+
 fn main() -> glib::ExitCode {
     if std::env::args().any(|arg| arg == "--version") {
         println!("payvand {}", env!("CARGO_PKG_VERSION"));
@@ -119,6 +156,8 @@ pub struct Ui {
     pub detail: pages::Detail,
     pub form: pages::Form,
     pub verify: pages::Verify,
+    /// Home-page counters: documents, identities, trusted contacts.
+    pub stat_values: Rc<Vec<gtk::Label>>,
 }
 
 impl Ui {
@@ -132,6 +171,7 @@ impl Ui {
         reload_templates(self);
         reload_identities(self);
         reload_trust(self);
+        update_stats(self);
     }
 
     pub fn show(&self, page: &str) {
@@ -157,6 +197,8 @@ fn build_window(app: &gtk::Application, session: &Session, exit_after_ms: Option
         .default_height(760)
         .build();
     window.set_direction(gtk::TextDirection::Rtl);
+    window.set_default_size(1240, 800);
+    install_style();
 
     let stack = gtk::Stack::new();
     stack.set_transition_type(gtk::StackTransitionType::Crossfade);
@@ -193,21 +235,65 @@ fn build_window(app: &gtk::Application, session: &Session, exit_after_ms: Option
         detail,
         form,
         verify,
+        stat_values: Rc::new(
+            (0..3)
+                .map(|_| {
+                    let label = gtk::Label::new(Some("0"));
+                    label.set_xalign(1.0);
+                    label
+                })
+                .collect(),
+        ),
     };
 
     pages::build_all(&ui);
 
-    // Sidebar (navigation) and content. The row is explicitly right-to-left:
-    // the sidebar sits on the right edge, as Persian readers expect.
-    let sidebar = gtk::StackSidebar::new();
-    sidebar.set_stack(&stack);
-    sidebar.set_size_request(230, -1);
+    // Header bar with the app title (right-to-left, native window chrome).
+    let title = gtk::Label::new(Some("پیوند"));
+    title.add_css_class("app-title");
+    let header = gtk::HeaderBar::new();
+    header.set_direction(gtk::TextDirection::Rtl);
+    header.set_title_widget(Some(&title));
+    window.set_titlebar(Some(&header));
+
+    // Navigation sidebar on the right edge: icon + label rows that stay in
+    // sync with the stack in both directions.
+    let nav = gtk::ListBox::new();
+    nav.add_css_class("nav");
+    nav.set_selection_mode(gtk::SelectionMode::Single);
+    nav.set_direction(gtk::TextDirection::Rtl);
+    let mut nav_rows: Vec<(String, gtk::ListBoxRow)> = Vec::new();
+    for &(page, label, icon) in NAV {
+        let row = gtk::ListBoxRow::new();
+        let line = gtk::Box::new(gtk::Orientation::Horizontal, 12);
+        line.set_direction(gtk::TextDirection::Rtl);
+        widgets::pad(&line, 10);
+        let image = gtk::Image::from_icon_name(icon);
+        image.set_pixel_size(18);
+        let text = gtk::Label::new(Some(label));
+        text.set_xalign(1.0);
+        text.set_hexpand(true);
+        line.append(&image);
+        line.append(&text);
+        row.set_child(Some(&line));
+        nav.append(&row);
+        nav_rows.push((page.to_owned(), row));
+    }
+    let sidebar = gtk::Box::new(gtk::Orientation::Vertical, 0);
+    sidebar.add_css_class("sidebar");
     sidebar.set_direction(gtk::TextDirection::Rtl);
+    sidebar.set_size_request(232, -1);
+    let brand = gtk::Label::new(Some("پیوند · امضای محلی"));
+    brand.add_css_class("sidebar-brand");
+    brand.set_xalign(1.0);
+    sidebar.append(&brand);
+    sidebar.append(&nav);
 
     let content = gtk::Box::new(gtk::Orientation::Vertical, 0);
     content.set_direction(gtk::TextDirection::Rtl);
     content.set_hexpand(true);
     content.append(&stack);
+    status.add_css_class("status-bar");
     content.append(&status);
 
     let split = gtk::Box::new(gtk::Orientation::Horizontal, 0);
@@ -215,6 +301,30 @@ fn build_window(app: &gtk::Application, session: &Session, exit_after_ms: Option
     split.append(&sidebar);
     split.append(&content);
     window.set_child(Some(&split));
+
+    // Sidebar selection -> stack.
+    let stack_nav = stack.clone();
+    let rows_nav = nav_rows.clone();
+    nav.connect_row_selected(move |_, row| {
+        if let Some(row) = row {
+            if let Some((page, _)) = rows_nav.iter().find(|(_, r)| r == row) {
+                stack_nav.set_visible_child_name(page);
+            }
+        }
+    });
+    // Stack -> sidebar (covers buttons that switch pages).
+    let nav_sync = nav.clone();
+    let rows_sync = nav_rows.clone();
+    stack.connect_visible_child_name_notify(move |stack| {
+        let current = stack.visible_child_name().map(|n| n.to_string());
+        if let Some(current) = current {
+            if let Some((_, row)) = rows_sync.iter().find(|(page, _)| *page == current) {
+                if nav_sync.selected_row().as_ref() != Some(row) {
+                    nav_sync.select_row(Some(row));
+                }
+            }
+        }
+    });
 
     // Keep lists fresh whenever a page is shown.
     let ui_nav = ui.clone();

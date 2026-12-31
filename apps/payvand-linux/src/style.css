@@ -1,0 +1,139 @@
+/* Payvand visual theme. Static styling only (ADR-0002): colours, spacing,
+   radius and typography on top of the system GTK 4 theme. */
+
+window {
+  background-color: #f3f5f8;
+}
+
+headerbar {
+  background: #ffffff;
+  border-bottom: 1px solid #e2e6ec;
+  box-shadow: none;
+  min-height: 46px;
+}
+
+.app-title {
+  font-weight: 700;
+  font-size: 15px;
+  color: #1b2a3a;
+}
+
+.sidebar {
+  background: #ffffff;
+  border-left: 1px solid #e2e6ec;
+  padding: 10px 6px;
+}
+
+.sidebar-brand {
+  color: #6b7785;
+  font-size: 12px;
+  padding: 4px 12px 10px 12px;
+}
+
+.nav {
+  background: transparent;
+}
+
+.nav row {
+  border-radius: 10px;
+  margin: 2px 4px;
+  min-height: 34px;
+  color: #33414f;
+}
+
+.nav row:hover {
+  background: #f1f4f8;
+}
+
+.nav row:selected {
+  background: #e3edf8;
+  color: #1d4f7c;
+  font-weight: 700;
+}
+
+.status-bar {
+  background: #ffffff;
+  border-top: 1px solid #e2e6ec;
+  padding: 8px 16px;
+  color: #5b6777;
+  font-size: 13px;
+}
+
+.title-2 {
+  font-size: 22px;
+  font-weight: 700;
+  color: #1b2a3a;
+}
+
+.hero-title {
+  font-size: 26px;
+  font-weight: 800;
+  color: #1b2a3a;
+}
+
+.stat-card {
+  background: #ffffff;
+  border: 1px solid #e2e6ec;
+  border-radius: 14px;
+  padding: 18px 20px;
+}
+
+.stat-value {
+  font-size: 32px;
+  font-weight: 800;
+  color: #1d4f7c;
+}
+
+.step-badge {
+  background: #e3edf8;
+  color: #1d4f7c;
+  border-radius: 999px;
+  min-width: 26px;
+  min-height: 26px;
+  font-weight: 700;
+}
+
+.card {
+  background: #ffffff;
+  border: 1px solid #e2e6ec;
+  border-radius: 14px;
+  padding: 18px 20px;
+}
+
+.boxed-list {
+  background: #ffffff;
+  border: 1px solid #e2e6ec;
+  border-radius: 14px;
+}
+
+.boxed-list > row {
+  padding: 2px 4px;
+}
+
+button {
+  border-radius: 10px;
+  padding: 6px 14px;
+  min-height: 30px;
+}
+
+button.suggested-action {
+  background: #1d4f7c;
+  color: #ffffff;
+  border: none;
+}
+
+button.suggested-action:hover {
+  background: #23608f;
+}
+
+entry, textview, combobox button, spinbutton {
+  border-radius: 10px;
+}
+
+textview text {
+  background: #ffffff;
+}
+
+.dim-label {
+  color: #6b7785;
+}
