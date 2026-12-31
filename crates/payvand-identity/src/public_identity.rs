@@ -178,8 +178,8 @@ pub fn parse_and_verify(bytes: &[u8]) -> Result<PublicIdentity, PvidError> {
     let certificate_der = hex_decode(certificate_hex).ok_or(PvidError::Malformed)?;
     let certificate = Certificate::from_der(&certificate_der).map_err(|_| PvidError::BadCertificate)?;
     let spki_der = certificate
-        .tbs_certificate
-        .subject_public_key_info
+        .tbs_certificate()
+        .subject_public_key_info()
         .to_der()
         .map_err(|_| PvidError::BadCertificate)?;
     let verifying_key =
