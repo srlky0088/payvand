@@ -1,4 +1,4 @@
 exit_code=0
-rss_kib_after_4s=253920
+rss_kib_after_4s=254796
 idle_cpu_percent_3s=0.00
 display=:99 backend=x11
