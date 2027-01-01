@@ -1,10 +1,10 @@
 {
   "bomFormat": "CycloneDX",
   "specVersion": "1.5",
-  "serialNumber": "urn:uuid:4a1a62ad-4341-4a0a-ae0a-80273d777748",
+  "serialNumber": "urn:uuid:da8df253-0f07-4c71-b98f-693085725b1a",
   "version": 1,
   "metadata": {
-    "timestamp": "2027-01-01T10:58:27+00:00",
+    "timestamp": "2027-01-01T13:42:26+00:00",
     "component": {
       "type": "application",
       "bom-ref": "pkg:cargo/payvand-linux@1.0.3",
