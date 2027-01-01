@@ -54,6 +54,12 @@ jobs:
           set -o pipefail
           cargo test -p payvand-identity --features rustcrypto --locked 2>&1 | tee test-identity.log
 
+      - name: Test domain, storage and application (signer matching by fingerprint)
+        shell: bash
+        run: |
+          set -o pipefail
+          cargo test -p payvand-domain -p payvand-storage -p payvand-application --locked 2>&1 | tee test-core.log
+
       - name: Test PAdES engine (single and sequential second signer, tamper)
         shell: bash
         run: |

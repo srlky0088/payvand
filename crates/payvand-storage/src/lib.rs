@@ -146,6 +146,13 @@ pub fn document_to_json(document: &Document) -> JsonValue {
                         gently_object(vec![
                             ("display_name", JsonValue::Str(p.display_name.clone())),
                             ("id", JsonValue::Str(p.id.clone())),
+                            (
+                                "identity_fingerprint",
+                                match &p.identity_fingerprint {
+                                    Some(fp) => JsonValue::Str(fp.clone()),
+                                    None => JsonValue::Null,
+                                },
+                            ),
                             ("role", role_to_json(&p.role)),
                         ])
                     })
@@ -177,6 +184,11 @@ pub fn document_from_json(value: &JsonValue) -> Option<Document> {
                 id: item.get("id")?.as_str()?.to_owned(),
                 display_name: item.get("display_name")?.as_str()?.to_owned(),
                 role: role_from_json(item.get("role")?)?,
+                // Documents saved before fingerprints existed have none.
+                identity_fingerprint: item
+                    .get("identity_fingerprint")
+                    .and_then(JsonValue::as_str)
+                    .map(str::to_owned),
             })
         })
         .collect::<Option<Vec<_>>>()?;
@@ -815,7 +827,10 @@ mod tests {
             DocumentKind::Agreement,
             "«طرفین» توافق کردند؛ متن آزمایشی با نیم‌فاصله و \"نقل‌قول\".",
             vec![
-                Participant::new("p1", "علی رضایی", ParticipantRole::Signer).unwrap(),
+                Participant::new("p1", "علی رضایی", ParticipantRole::Signer)
+                    .unwrap()
+                    .with_identity_fingerprint(&"ab".repeat(32))
+                    .unwrap(),
                 Participant::new("p2", "شرکت ABC", ParticipantRole::Author).unwrap(),
             ],
             1_700_000_000,
@@ -937,6 +952,11 @@ mod tests {
         let loaded = reopened.load_document("doc-1").unwrap().unwrap();
         assert_eq!(loaded.title, "قرارداد «همکاری»");
         assert_eq!(loaded.participants.len(), 2);
+        assert_eq!(
+            loaded.participants[0].identity_fingerprint.as_deref(),
+            Some("ab".repeat(32).as_str())
+        );
+        assert_eq!(loaded.participants[1].identity_fingerprint, None);
         // Temp file must not linger after the atomic rename.
         assert!(!dir.join(".payvand-metadata.tmp").exists());
         let _ = std::fs::remove_dir_all(&dir);

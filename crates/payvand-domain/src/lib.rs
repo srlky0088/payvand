@@ -141,6 +141,10 @@ pub struct Participant {
     pub id: String,
     pub display_name: String,
     pub role: ParticipantRole,
+    /// SHA-256 fingerprint (lowercase hex, 64 characters) of the identity
+    /// that must sign in this role. Names are display text only; a signer
+    /// is matched to a participant by this fingerprint alone (ADR-0003).
+    pub identity_fingerprint: Option<String>,
 }
 
 impl Participant {
@@ -163,7 +167,28 @@ impl Participant {
             id,
             display_name,
             role,
+            identity_fingerprint: None,
         })
+    }
+
+    /// Bind this participant to the identity fingerprint that must sign.
+    ///
+    /// # Errors
+    /// [`DomainError::InvalidFingerprint`] unless the value is 64 lowercase
+    /// hexadecimal characters.
+    pub fn with_identity_fingerprint(
+        mut self,
+        fingerprint_sha256_hex: &str,
+    ) -> Result<Self, DomainError> {
+        let valid = fingerprint_sha256_hex.len() == 64
+            && fingerprint_sha256_hex
+                .bytes()
+                .all(|b| b.is_ascii_digit() || (b'a'..=b'f').contains(&b));
+        if !valid {
+            return Err(DomainError::InvalidFingerprint);
+        }
+        self.identity_fingerprint = Some(fingerprint_sha256_hex.to_owned());
+        Ok(self)
     }
 }
 
@@ -308,16 +333,16 @@ impl Document {
         })
     }
 
-    /// Ordered display names of the participants expected to sign
-    /// this document (role `Signer`, in participant order). This is
-    /// the sequential multi-signer plan: empty when no signer
-    /// participants are declared.
+    /// Identity fingerprints of the participants expected to sign this
+    /// document (role `Signer`, in participant order). `None` marks a
+    /// signer slot with no identity bound yet; such a slot can never be
+    /// satisfied. Empty when no signer participants are declared.
     #[must_use]
-    pub fn signing_plan(&self) -> Vec<String> {
+    pub fn signing_plan_fingerprints(&self) -> Vec<Option<String>> {
         self.participants
             .iter()
             .filter(|participant| participant.role == ParticipantRole::Signer)
-            .map(|participant| participant.display_name.clone())
+            .map(|participant| participant.identity_fingerprint.clone())
             .collect()
     }
 }
@@ -867,7 +892,7 @@ mod tests {
             0,
         )
         .unwrap();
-        assert_eq!(document.signing_plan(), vec!["علی رضایی", "رضا کریمی"]);
+        assert_eq!(document.signing_plan_fingerprints(), vec![None, None]);
 
         let no_signers = Document::new(
             "d-none",
@@ -879,6 +904,6 @@ mod tests {
             0,
         )
         .unwrap();
-        assert_eq!(no_signers.signing_plan(), Vec::<String>::new());
+        assert!(no_signers.signing_plan_fingerprints().is_empty());
     }
 }

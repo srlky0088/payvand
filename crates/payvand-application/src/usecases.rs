@@ -346,32 +346,20 @@ pub struct SigningProgress {
     pub planned: usize,
 }
 
-/// Extract the common-name value from a signer subject string
-/// (`"CN=Alice, O=Org"` → `"Alice"`); bare names pass through.
-fn subject_common_name(subject_name: &str) -> &str {
-    for segment in subject_name.split(['+', ',']) {
-        let segment = segment.trim();
-        if let Some(rest) = segment.strip_prefix("CN=") {
-            return rest.trim();
-        }
-    }
-    subject_name.trim()
-}
-
-/// Whether a report signer's subject corresponds to a planned name.
-fn signer_name_matches(subject_name: &str, planned_name: &str) -> bool {
-    subject_common_name(subject_name).eq_ignore_ascii_case(planned_name.trim())
-}
-
-/// Match planned signer names against a report's signers, in plan
-/// order, each report signer satisfying at most one plan entry.
+/// Match planned signer identities against a report's signers, in plan
+/// order, each report signer satisfying at most one plan entry. Only the
+/// certificate fingerprint counts; names and subject strings never match.
+/// A plan slot with no fingerprint is never satisfied.
 #[must_use]
-pub fn signing_progress(plan: &[String], report: &VerificationReport) -> SigningProgress {
+pub fn signing_progress(plan: &[Option<String>], report: &VerificationReport) -> SigningProgress {
     let mut used = vec![false; report.signers.len()];
     let mut matched = 0usize;
     for expected in plan {
+        let Some(expected) = expected else {
+            continue;
+        };
         for (index, signer) in report.signers.iter().enumerate() {
-            if !used[index] && signer_name_matches(&signer.subject_name, expected) {
+            if !used[index] && signer.fingerprint_sha256_hex.eq_ignore_ascii_case(expected) {
                 used[index] = true;
                 matched += 1;
                 break;
@@ -389,7 +377,10 @@ pub fn signing_progress(plan: &[String], report: &VerificationReport) -> Signing
 /// signer is present, `PartiallySigned` while signatures exist but
 /// the plan is incomplete, otherwise `Draft`.
 #[must_use]
-pub fn assess_document_status(plan: &[String], report: &VerificationReport) -> DocumentStatus {
+pub fn assess_document_status(
+    plan: &[Option<String>],
+    report: &VerificationReport,
+) -> DocumentStatus {
     if plan.is_empty() {
         return if report.signers.is_empty() {
             DocumentStatus::Draft
@@ -517,7 +508,7 @@ impl AppendSignature<'_> {
         let mut document_status = None;
         if let Some(linked) = &mut document {
             let status =
-                assess_document_status(&linked.signing_plan(), &signed_pdf.report_after_signing);
+                assess_document_status(&linked.signing_plan_fingerprints(), &signed_pdf.report_after_signing);
             document_status = Some(status);
             if persist_status {
                 linked.status = status;
@@ -559,7 +550,7 @@ impl RecordSigningProgress<'_> {
             .load_document(document_id)
             .map_err(AppendSignatureError::Store)?
             .ok_or_else(|| AppendSignatureError::DocumentNotFound(document_id.to_owned()))?;
-        let status = assess_document_status(&document.signing_plan(), report);
+        let status = assess_document_status(&document.signing_plan_fingerprints(), report);
         document.status = status;
         self.store
             .save_document(&document)
@@ -1315,18 +1306,29 @@ mod tests {
     fn planned_document() -> Document {
         let mut document = sample_stored_document(DocumentStatus::Draft, 1);
         document.participants = vec![
-            Participant::new("p1", "تست", ParticipantRole::Signer).unwrap(),
-            Participant::new("p2", "دوم", ParticipantRole::Signer).unwrap(),
+            Participant::new("p1", "تست", ParticipantRole::Signer)
+                .unwrap()
+                .with_identity_fingerprint(&"ab".repeat(32))
+                .unwrap(),
+            Participant::new("p2", "دوم", ParticipantRole::Signer)
+                .unwrap()
+                .with_identity_fingerprint(&"09".repeat(32))
+                .unwrap(),
         ];
         document
     }
 
     #[test]
-    fn subject_cn_matching_handles_dn_and_bare_names() {
-        assert!(signer_name_matches("CN=علی رضایی, O=شرکت", "علی رضایی"));
-        assert!(signer_name_matches("علی رضایی", "علی رضایی"));
-        assert!(signer_name_matches("CN=Alice+O=Org", "alice"));
-        assert!(!signer_name_matches("CN=علی رضایی", "رضا کریمی"));
+    fn signer_matching_uses_fingerprint_not_name() {
+        let plan = vec![Some("ab".repeat(32))];
+        // Same display name, different key: must not satisfy the slot.
+        let impostor = report_with_signers(&[("CN=تست", &"cd".repeat(32))]);
+        assert_eq!(signing_progress(&plan, &impostor).matched, 0);
+        // Matching key, unrelated subject text: satisfies the slot.
+        let genuine = report_with_signers(&[("CN=هرچیز", &"AB".repeat(32))]);
+        assert_eq!(signing_progress(&plan, &genuine).matched, 1);
+        // An unbound slot is never satisfied.
+        assert_eq!(signing_progress(&[None], &genuine).matched, 0);
     }
 
     #[test]
