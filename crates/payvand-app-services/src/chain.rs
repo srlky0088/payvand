@@ -25,6 +25,13 @@ pub struct PublicIdentityDto {
     pub fingerprint_sha256_hex: String,
 }
 
+/// An identity that may be bound to a signer slot.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+pub struct SignerChoiceDto {
+    pub fingerprint_sha256_hex: String,
+    pub label: String,
+}
+
 /// Signing state of one position in a package.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
 pub struct PackageSignerDto {
@@ -99,6 +106,34 @@ impl Session {
         let mut path = self.db_path().to_path_buf();
         path.set_extension("self");
         path
+    }
+
+    /// Identities that may be bound to a signer slot: this installation's own
+    /// identity and imported public identities, one entry per fingerprint.
+    ///
+    /// # Errors
+    /// [`AppError`] when the registry or the people directory cannot be read.
+    pub fn signer_choices(&self) -> Result<Vec<SignerChoiceDto>, AppError> {
+        let mut choices: Vec<SignerChoiceDto> = Vec::new();
+        for identity in self.list_identities()? {
+            choices.push(SignerChoiceDto {
+                label: format!("{} (این دستگاه)", identity.subject_name),
+                fingerprint_sha256_hex: identity.fingerprint_sha256_hex,
+            });
+        }
+        for person in self.list_public_identities()? {
+            if choices
+                .iter()
+                .any(|c| c.fingerprint_sha256_hex == person.fingerprint_sha256_hex)
+            {
+                continue;
+            }
+            choices.push(SignerChoiceDto {
+                label: person.display_name,
+                fingerprint_sha256_hex: person.fingerprint_sha256_hex,
+            });
+        }
+        Ok(choices)
     }
 
     /// Record the public identity of a freshly created local identity.
@@ -382,6 +417,7 @@ impl Session {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::ParticipantSpec;
 
     fn scratch(name: &str) -> PathBuf {
         static NEXT: std::sync::atomic::AtomicUsize = std::sync::atomic::AtomicUsize::new(0);
@@ -489,6 +525,56 @@ mod tests {
         cleanup(&db_a);
         cleanup(&db_b);
         let _ = std::fs::remove_dir_all(&work);
+    }
+
+    #[test]
+    fn signer_binding_is_stored_and_choices_include_own_identity() {
+        let db = scratch("bind.json");
+        let session = Session::open(&db).unwrap();
+        let me = session
+            .create_identity("me-id", "Me", "me-pass-2026")
+            .unwrap();
+
+        let choices = session.signer_choices().unwrap();
+        assert!(
+            choices
+                .iter()
+                .any(|c| c.fingerprint_sha256_hex == me.fingerprint_sha256_hex),
+            "own identity must be offered as a signer"
+        );
+
+        let specs = vec![
+            ParticipantSpec {
+                name: "امضاکننده".to_owned(),
+                role_key: "signer".to_owned(),
+                identity_fingerprint: Some(me.fingerprint_sha256_hex.clone()),
+            },
+            ParticipantSpec {
+                name: "شاهد".to_owned(),
+                role_key: "witness".to_owned(),
+                identity_fingerprint: None,
+            },
+        ];
+        let doc = session
+            .create_document_with_participants("d-bind", "عنوان", "", "agreement", "متن", &specs, None)
+            .unwrap();
+        assert_eq!(
+            doc.participants[0].identity_fingerprint.as_deref(),
+            Some(me.fingerprint_sha256_hex.as_str())
+        );
+        assert_eq!(doc.participants[1].identity_fingerprint, None);
+
+        // A malformed fingerprint is refused, not silently dropped.
+        let bad = vec![ParticipantSpec {
+            name: "x".to_owned(),
+            role_key: "signer".to_owned(),
+            identity_fingerprint: Some("XYZ".to_owned()),
+        }];
+        assert!(
+            session
+                .create_document_with_participants("d-bad", "عنوان", "", "agreement", "متن", &bad, None)
+                .is_err()
+        );
     }
 
     #[test]

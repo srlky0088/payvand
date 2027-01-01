@@ -3,7 +3,7 @@
 use crate::widgets::{self, button, heading, hint, page_box, row_box, scrolled, text};
 use crate::{dialogs, unique_id, Ui};
 use gtk::prelude::*;
-use payvand_app_services::{DocumentDto, TemplateDto};
+use payvand_app_services::{DocumentDto, ParticipantSpec, SignerChoiceDto, TemplateDto};
 use std::cell::{Cell, RefCell};
 use std::path::PathBuf;
 use std::rc::Rc;
@@ -24,7 +24,7 @@ pub const ROLES: &[(&str, &str, &str)] = &[
     (
         "signer",
         "امضاکننده",
-        "امضا می‌کند و در ترتیب امضا قرار می‌گیرد. نام او باید دقیقاً با «نام عمومی» (CN) هویت امضا یکی باشد.",
+        "امضا می‌کند و در ترتیب امضا قرار می‌گیرد. هویت او را از فهرست انتخاب کنید؛ امضا فقط با همان هویت شمرده می‌شود.",
     ),
     ("author", "نویسنده", "سند را تنظیم کرده است؛ در ترتیب امضا نیست."),
     ("witness", "شاهد", "شاهد است؛ در ترتیب امضا نیست و امضای او الزامی نیست."),
@@ -86,6 +86,13 @@ pub struct PRow {
     pub container: gtk::Box,
     pub name: gtk::Entry,
     pub role: gtk::ComboBoxText,
+    /// Identity the participant must sign with ("" = none). Keyed by fingerprint.
+    pub identity: gtk::ComboBoxText,
+}
+
+/// Identities offered to a participant. Empty on a registry read error.
+pub fn signer_choices(ui: &Ui) -> Vec<SignerChoiceDto> {
+    ui.session.signer_choices().unwrap_or_default()
 }
 
 #[derive(Clone)]
@@ -130,7 +137,7 @@ impl Form {
             rows: Rc::new(RefCell::new(Vec::new())),
             next_row: Rc::new(Cell::new(1)),
             participants_note: hint(
-                "ترتیب امضا همان ترتیب ردیف‌هاست. نام امضاکننده باید با نام عمومی هویت او یکی باشد.",
+                "ترتیب امضا همان ترتیب ردیف‌هاست. هر امضاکننده را به هویتش متصل کنید؛ تطبیق بر اساس نام انجام نمی‌شود.",
             ),
             amount: widgets::entry("مبلغ (اختیاری)"),
             currency: widgets::entry("واحد پول (اختیاری)"),
@@ -170,7 +177,7 @@ impl Form {
         self.heading.set_text(&format!("سند جدید از الگو: {}", template.title));
     }
 
-    pub fn load_document(&self, doc: &DocumentDto) {
+    pub fn load_document(&self, doc: &DocumentDto, choices: &[SignerChoiceDto]) {
         self.clear();
         *self.editing.borrow_mut() = Some(doc.id.clone());
         self.heading.set_text(&format!("ویرایش سند: {}", doc.title));
@@ -191,11 +198,18 @@ impl Form {
                 .iter()
                 .find(|(_, label, _)| *label == participant.role_label)
                 .map_or("signer", |(key, _, _)| *key);
-            add_row(self, &participant.name, key);
+            add_row(
+                self,
+                &participant.name,
+                key,
+                participant.identity_fingerprint.as_deref(),
+                choices,
+            );
         }
         for row in self.rows.borrow().iter() {
             row.name.set_sensitive(false);
             row.role.set_sensitive(false);
+            row.identity.set_sensitive(false);
         }
         self.participants_note
             .set_text("طرف‌های سند پس از ساخت ثابت‌اند. برای تغییر طرف‌ها سند جدید بسازید.");
@@ -203,7 +217,13 @@ impl Form {
 }
 
 /// Add one participant row. Removing a row drops it from the form.
-pub fn add_row(form: &Form, name: &str, role_key: &str) {
+pub fn add_row(
+    form: &Form,
+    name: &str,
+    role_key: &str,
+    fingerprint: Option<&str>,
+    choices: &[SignerChoiceDto],
+) {
     let id = form.next_row.get();
     form.next_row.set(id + 1);
     let container = row_box();
@@ -216,9 +236,25 @@ pub fn add_row(form: &Form, name: &str, role_key: &str) {
     }
     role.set_active_id(Some(role_key));
     role.set_tooltip_text(Some(role_help(role_key)));
+    let identity = gtk::ComboBoxText::new();
+    identity.append(Some(""), "بدون هویت");
+    for choice in choices {
+        identity.append(Some(&choice.fingerprint_sha256_hex), &choice.label);
+    }
+    // A bound identity that is no longer offered stays visible, not silently dropped.
+    if let Some(fp) = fingerprint {
+        if !choices.iter().any(|c| c.fingerprint_sha256_hex == fp) {
+            identity.append(Some(fp), "هویت در این دستگاه نیست");
+        }
+    }
+    identity.set_active_id(Some(fingerprint.unwrap_or("")));
+    identity.set_tooltip_text(Some(
+        "هویتی که این طرف با آن امضا می‌کند. امضا فقط با همین اثرانگشت شمرده می‌شود.",
+    ));
     let remove = button("حذف", false);
     container.append(&name_entry);
     container.append(&role);
+    container.append(&identity);
     container.append(&remove);
     form.rows_box.append(&container);
 
@@ -227,6 +263,7 @@ pub fn add_row(form: &Form, name: &str, role_key: &str) {
         container: container.clone(),
         name: name_entry.clone(),
         role: role.clone(),
+        identity: identity.clone(),
     };
     form.rows.borrow_mut().push(row);
 
@@ -479,7 +516,11 @@ pub fn refresh_detail(ui: &Ui) {
     let mut signers = Vec::new();
     for participant in &doc.participants {
         let note = if participant.role_label == "امضاکننده" {
-            "در ترتیب امضا؛ با نام هویت امضا یکی باشد"
+            if participant.identity_fingerprint.is_some() {
+                "در ترتیب امضا؛ هویت متصل است"
+            } else {
+                "در ترتیب امضا؛ هویت متصل نیست، امضای او شمرده نمی‌شود"
+            }
         } else {
             "در ترتیب امضا نیست"
         };
@@ -552,7 +593,8 @@ fn detail_page(ui: &Ui) -> gtk::Box {
     let ui_edit = ui.clone();
     edit.connect_clicked(move |_| {
         if let Some(doc) = ui_edit.current_doc() {
-            ui_edit.form.load_document(&doc);
+            let choices = signer_choices(&ui_edit);
+            ui_edit.form.load_document(&doc, &choices);
             ui_edit.show("new");
         }
     });
@@ -638,7 +680,10 @@ fn form_page(ui: &Ui) -> gtk::Box {
     page.append(&form.participants_note);
     page.append(&form.rows_box);
     let ui_add = ui.clone();
-    add.connect_clicked(move |_| add_row(&ui_add.form, "", "signer"));
+    add.connect_clicked(move |_| {
+        let choices = signer_choices(&ui_add);
+        add_row(&ui_add.form, "", "signer", None, &choices);
+    });
 
     page.append(&heading("متن سند"));
     page.append(&scrolled(&form.body));
@@ -697,7 +742,7 @@ fn save_form(ui: &Ui) {
                 .kind
                 .active_id()
                 .map_or_else(|| "agreement".to_owned(), |k| k.to_string());
-            let participants: Vec<(String, String)> = form
+            let participants: Vec<ParticipantSpec> = form
                 .rows
                 .borrow()
                 .iter()
@@ -706,15 +751,24 @@ fn save_form(ui: &Ui) {
                     if name.is_empty() {
                         return None;
                     }
-                    let role = row
+                    let role_key = row
                         .role
                         .active_id()
                         .map_or_else(|| "signer".to_owned(), |r| r.to_string());
-                    Some((name, role))
+                    let identity_fingerprint = row
+                        .identity
+                        .active_id()
+                        .map(|fp| fp.to_string())
+                        .filter(|fp| !fp.is_empty());
+                    Some(ParticipantSpec {
+                        name,
+                        role_key,
+                        identity_fingerprint,
+                    })
                 })
                 .collect();
             let id = unique_id("doc");
-            match ui.session.create_document(
+            match ui.session.create_document_with_participants(
                 &id,
                 &title,
                 &subject,

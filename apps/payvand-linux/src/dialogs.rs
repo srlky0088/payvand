@@ -9,13 +9,17 @@ use std::cell::RefCell;
 use std::path::PathBuf;
 use std::rc::Rc;
 
-/// Signing order: the signer names in the document, in order.
-fn signing_order(doc: &DocumentDto) -> Vec<String> {
-    doc.participants
+/// Signing order: the signer names and their bound identity fingerprints, in order.
+fn signing_order(doc: &DocumentDto) -> (Vec<String>, Vec<Option<String>>) {
+    let signers: Vec<_> = doc
+        .participants
         .iter()
         .filter(|p| p.role_label == "امضاکننده")
-        .map(|p| p.name.clone())
-        .collect()
+        .collect();
+    (
+        signers.iter().map(|p| p.name.clone()).collect(),
+        signers.iter().map(|p| p.identity_fingerprint.clone()).collect(),
+    )
 }
 
 /// Sign a document as the selected identity. Each signer takes the previous
@@ -33,7 +37,7 @@ pub fn sign(ui: &Ui, doc: &DocumentDto) {
         ui.show("identities");
         return;
     }
-    let order = signing_order(doc);
+    let (order, order_fingerprints) = signing_order(doc);
     let (window, grid) = widgets::dialog(&ui.window, "امضای سند");
 
     let intro = heading(&format!("امضای «{}»", doc.title));
@@ -102,7 +106,7 @@ pub fn sign(ui: &Ui, doc: &DocumentDto) {
         let identity_combo = identity_combo.clone();
         let order_warning = order_warning.clone();
         let identities = identities.clone();
-        let order = order.clone();
+        let order_fingerprints = order_fingerprints.clone();
         move || {
             match input.borrow().as_ref() {
                 Some(path) => match file_sha256_hex(path) {
@@ -115,9 +119,15 @@ pub fn sign(ui: &Ui, doc: &DocumentDto) {
                 .active_id()
                 .and_then(|id| identities.iter().find(|i| i.id == id.as_str()));
             let warning = match chosen {
-                Some(identity) if !order.is_empty() && !order.contains(&identity.subject_name) => {
+                Some(identity)
+                    if !order_fingerprints.is_empty()
+                        && !order_fingerprints.iter().any(|fp| {
+                            fp.as_deref()
+                                .is_some_and(|fp| fp.eq_ignore_ascii_case(&identity.fingerprint_sha256_hex))
+                        }) =>
+                {
                     format!(
-                        "هشدار: نام «{}» در ترتیب امضا نیست. نام هویت باید دقیقاً با یکی از امضاکنندگان یکی باشد.",
+                        "هشدار: این هویت («{}») به هیچ امضاکنندهٔ این سند متصل نیست؛ امضای آن در وضعیت سند شمرده نمی‌شود.",
                         identity.subject_name
                     )
                 }

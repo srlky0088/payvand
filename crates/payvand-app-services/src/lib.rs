@@ -43,7 +43,7 @@ fn trust_path_for(db_path: &Path) -> PathBuf {
 #[cfg(feature = "signing")]
 mod chain;
 #[cfg(feature = "signing")]
-pub use chain::{PackageReportDto, PackageSignerDto, PublicIdentityDto};
+pub use chain::{PackageReportDto, PackageSignerDto, PublicIdentityDto, SignerChoiceDto};
 
 /// Managed copies of imported PDFs: `<db>.documents/<sha256>.pdf`.
 fn documents_dir_for(db_path: &Path) -> PathBuf {
@@ -125,6 +125,17 @@ pub struct ParticipantDto {
     pub id: String,
     pub name: String,
     pub role_label: String,
+    /// Bound signing identity (fingerprint), when one is attached.
+    pub identity_fingerprint: Option<String>,
+}
+
+/// One participant as entered in a form. A signer is bound to an identity by
+/// its fingerprint; the name is display text only.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct ParticipantSpec {
+    pub name: String,
+    pub role_key: String,
+    pub identity_fingerprint: Option<String>,
 }
 
 #[derive(Debug, Clone, Serialize)]
@@ -174,6 +185,7 @@ impl DocumentDto {
                     id: participant.id.clone(),
                     name: participant.display_name.clone(),
                     role_label: l10n::role_label(&participant.role),
+                    identity_fingerprint: participant.identity_fingerprint.clone(),
                 })
                 .collect(),
             financial: document.financial.as_ref().map(|financial| FinancialDto {
@@ -385,14 +397,45 @@ impl Session {
         participants: &[(String, String)],
         financial: Option<(String, String, String)>,
     ) -> Result<DocumentDto, AppError> {
+        let specs: Vec<ParticipantSpec> = participants
+            .iter()
+            .map(|(name, role_key)| ParticipantSpec {
+                name: name.clone(),
+                role_key: role_key.clone(),
+                identity_fingerprint: None,
+            })
+            .collect();
+        self.create_document_with_participants(id, title, subject, kind_key, body, &specs, financial)
+    }
+
+    /// Create a document whose participants may be bound to signing identities.
+    ///
+    /// # Errors
+    /// [`AppError::Domain`] for an unknown kind/role, an empty name, or a
+    /// malformed fingerprint; [`AppError::Store`] when saving fails.
+    #[allow(clippy::too_many_arguments)]
+    pub fn create_document_with_participants(
+        &self,
+        id: &str,
+        title: &str,
+        subject: &str,
+        kind_key: &str,
+        body: &str,
+        participants: &[ParticipantSpec],
+        financial: Option<(String, String, String)>,
+    ) -> Result<DocumentDto, AppError> {
         let kind = kind_from_key(kind_key).map_err(AppError::Domain)?;
         let mut built = Vec::with_capacity(participants.len());
-        for (index, (name, role_key)) in participants.iter().enumerate() {
-            let role = role_from_key(role_key).map_err(AppError::Domain)?;
-            built.push(
-                Participant::new(format!("p{index}"), name.clone(), role)
-                    .map_err(|err| AppError::Domain(err.to_string()))?,
-            );
+        for (index, spec) in participants.iter().enumerate() {
+            let role = role_from_key(&spec.role_key).map_err(AppError::Domain)?;
+            let mut participant = Participant::new(format!("p{index}"), spec.name.clone(), role)
+                .map_err(|err| AppError::Domain(err.to_string()))?;
+            if let Some(fingerprint) = &spec.identity_fingerprint {
+                participant = participant
+                    .with_identity_fingerprint(fingerprint)
+                    .map_err(|err| AppError::Domain(err.to_string()))?;
+            }
+            built.push(participant);
         }
         let financial = match financial {
             Some((amount, currency, terms)) => {
