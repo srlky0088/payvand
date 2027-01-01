@@ -547,7 +547,12 @@ impl JsonFileTrustStore {
             .unwrap_or_else(|| Path::new("."));
         std::fs::create_dir_all(parent)
             .map_err(|err| format!("cannot create trust store directory: {err}"))?;
-        let tmp_path = parent.join(format!(".payvand-trust.{}.tmp", std::process::id()));
+        static NEXT_TMP: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
+        let unique = NEXT_TMP.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+        let tmp_path = parent.join(format!(
+            ".payvand-trust.{}.{unique}.tmp",
+            std::process::id()
+        ));
         write_with_owner_only_permissions(&tmp_path, &text)?;
         if let Err(err) = std::fs::rename(&tmp_path, &self.path) {
             let _ = std::fs::remove_file(&tmp_path);
@@ -729,7 +734,13 @@ impl JsonFileIdentityRegistry {
             .unwrap_or_else(|| Path::new("."));
         std::fs::create_dir_all(parent)
             .map_err(|err| format!("cannot create identity registry directory: {err}"))?;
-        let tmp_path = parent.join(format!(".payvand-identities.{}.tmp", std::process::id()));
+        // Unique per write: threads of one process must never share a temp name.
+        static NEXT_TMP: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
+        let unique = NEXT_TMP.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+        let tmp_path = parent.join(format!(
+            ".payvand-identities.{}.{unique}.tmp",
+            std::process::id()
+        ));
         write_with_owner_only_permissions(&tmp_path, &text)?;
         if let Err(err) = std::fs::rename(&tmp_path, &self.path) {
             let _ = std::fs::remove_file(&tmp_path);

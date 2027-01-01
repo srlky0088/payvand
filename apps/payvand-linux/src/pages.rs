@@ -38,13 +38,6 @@ fn kind_help(key: &str) -> String {
         .map_or_else(String::new, |(_, label, desc)| format!("{label}: {desc}"))
 }
 
-fn role_label(key: &str) -> &'static str {
-    ROLES
-        .iter()
-        .find(|(k, _, _)| *k == key)
-        .map_or("امضاکننده", |(_, label, _)| *label)
-}
-
 fn role_help(key: &str) -> &'static str {
     ROLES
         .iter()
