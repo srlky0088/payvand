@@ -372,6 +372,44 @@ pub fn signing_progress(plan: &[Option<String>], report: &VerificationReport) ->
     }
 }
 
+/// Enforce the sequential order (SPEC section 8, ADR-0003): when a document
+/// has a signing plan, the signer must be a bound slot and every earlier
+/// slot must already be satisfied by a verified signature. An unbound earlier
+/// slot can never be satisfied, so it blocks the sequence until it is bound.
+///
+/// # Errors
+/// [`AppendSignatureError::NotPlannedSigner`] or
+/// [`AppendSignatureError::OutOfTurn`].
+pub fn check_signing_turn(
+    plan: &[Option<String>],
+    before: &VerificationReport,
+    signer_fingerprint_hex: &str,
+) -> Result<(), AppendSignatureError> {
+    if plan.is_empty() {
+        return Ok(());
+    }
+    let Some(position) = plan.iter().position(|slot| {
+        slot.as_deref()
+            .is_some_and(|fp| fp.eq_ignore_ascii_case(signer_fingerprint_hex))
+    }) else {
+        return Err(AppendSignatureError::NotPlannedSigner);
+    };
+    let mut used = vec![false; before.signers.len()];
+    for slot in &plan[..position] {
+        let Some(expected) = slot else {
+            return Err(AppendSignatureError::OutOfTurn);
+        };
+        let found = before.signers.iter().enumerate().position(|(index, signer)| {
+            !used[index] && signer.fingerprint_sha256_hex.eq_ignore_ascii_case(expected)
+        });
+        match found {
+            Some(index) => used[index] = true,
+            None => return Err(AppendSignatureError::OutOfTurn),
+        }
+    }
+    Ok(())
+}
+
 /// Derive a managed document's workflow status from its signing
 /// plan and a verification report: `FullySigned` once every planned
 /// signer is present, `PartiallySigned` while signatures exist but
@@ -408,6 +446,11 @@ pub enum AppendSignatureError {
     Signing(SignDocumentError),
     /// The linked document id does not exist.
     DocumentNotFound(String),
+    /// The signer is not one of the document's bound signers.
+    NotPlannedSigner,
+    /// An earlier signer in the sequence has not signed yet (or has no
+    /// identity bound), so this signer is not next.
+    OutOfTurn,
     Store(String),
 }
 
@@ -417,6 +460,10 @@ impl fmt::Display for AppendSignatureError {
             Self::DuplicateSigner => {
                 write!(f, "this identity has already signed this document")
             }
+            Self::NotPlannedSigner => {
+                write!(f, "this identity is not a bound signer of the document")
+            }
+            Self::OutOfTurn => write!(f, "an earlier signer has not signed yet"),
             Self::Verify(err) => write!(f, "{err}"),
             Self::Signing(err) => write!(f, "{err}"),
             Self::DocumentNotFound(id) => write!(f, "document not found: {id}"),
@@ -500,6 +547,13 @@ impl AppendSignature<'_> {
                     .map_err(AppendSignatureError::Store)?
                     .ok_or_else(|| AppendSignatureError::DocumentNotFound(id.to_owned()))?,
             );
+        }
+        if let Some(linked) = &document {
+            check_signing_turn(
+                &linked.signing_plan_fingerprints(),
+                &before,
+                &fingerprint_hex,
+            )?;
         }
         let signed_pdf = SignDocument {
             engine: self.engine,
@@ -1407,12 +1461,47 @@ mod tests {
     }
 
     #[test]
+    fn sequential_order_is_enforced() {
+        let a = "ab".repeat(32);
+        let b = "09".repeat(32);
+        let c = "cd".repeat(32);
+        let plan = vec![Some(a.clone()), Some(b.clone())];
+        let nothing = report_with_signers(&[]);
+        // Second slot first: refused.
+        assert_eq!(
+            check_signing_turn(&plan, &nothing, &b),
+            Err(AppendSignatureError::OutOfTurn)
+        );
+        // First slot: allowed.
+        assert!(check_signing_turn(&plan, &nothing, &a).is_ok());
+        // Second slot after the first has signed: allowed.
+        let after_first = report_with_signers(&[("x", a.as_str())]);
+        assert!(check_signing_turn(&plan, &after_first, &b).is_ok());
+        // A stranger is never a bound signer.
+        assert_eq!(
+            check_signing_turn(&plan, &after_first, &c),
+            Err(AppendSignatureError::NotPlannedSigner)
+        );
+        // An unbound earlier slot blocks the sequence.
+        let blocked = vec![None, Some(b.clone())];
+        assert_eq!(
+            check_signing_turn(&blocked, &nothing, &b),
+            Err(AppendSignatureError::OutOfTurn)
+        );
+        // No plan: no restriction.
+        assert!(check_signing_turn(&[], &nothing, &c).is_ok());
+    }
+
+    #[test]
     fn append_signature_partial_plan_then_record_progress() {
         let store = FakeDocumentStore {
             documents: std::cell::RefCell::new(Vec::new()),
         };
-        store.save_document(&planned_document()).unwrap();
-        let after = report_with_signers(&[("CN=تست", &"ab".repeat(32))]);
+        // The fake signer (fingerprint 09..) is the first slot here.
+        let mut first = planned_document();
+        first.participants.reverse();
+        store.save_document(&first).unwrap();
+        let after = report_with_signers(&[("CN=دوم", &"09".repeat(32))]);
         let engine = ScriptedEngine {
             before: report_with_signers(&[]),
             after: after.clone(),
